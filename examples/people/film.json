@@ -1,0 +1,298 @@
+{
+ "title": "人的測試",
+ "size": [
+  1280,
+  720
+ ],
+ "fps": 24,
+ "duration": 4,
+ "sky": {
+  "azimuth": 330,
+  "elevation": 40,
+  "sunPower": 1.0,
+  "skyPower": 5
+ },
+ "grade": {
+  "exposure": 0.6
+ },
+ "models": {
+  "floor": {
+   "make": "shape",
+   "material": "concrete",
+   "parts": [
+    {
+     "box": [
+      12,
+      0.1,
+      8
+     ],
+     "at": [
+      0,
+      -0.05,
+      0
+     ],
+     "round": 0
+    }
+   ]
+  },
+  "stool": {
+   "make": "shape",
+   "material": "wood",
+   "parts": [
+    {
+     "cylinder": [
+      0.17,
+      0.04
+     ],
+     "at": [
+      0,
+      0.43,
+      0
+     ]
+    },
+    {
+     "box": [
+      0.035,
+      0.42,
+      0.035
+     ],
+     "at": [
+      0.11,
+      0.21,
+      0.11
+     ],
+     "mirror": "xz"
+    }
+   ]
+  }
+ },
+ "place": [
+  {
+   "model": "floor"
+  },
+  {
+   "model": "stool",
+   "at": [
+    1.5,
+    0,
+    0.02
+   ]
+  }
+ ],
+ "actors": [
+  {
+   "id": "man",
+   "make": "human",
+   "at": [
+    -1.35,
+    0,
+    0
+   ],
+   "turn": 180,
+   "height": 1.8,
+   "body": {
+    "sex": "male"
+   },
+   "pose": "stand",
+   "beard": 0.012,
+   "wear": [
+    {
+     "kind": "pants",
+     "color": "#31405e",
+     "belt": true
+    },
+    {
+     "kind": "shirt",
+     "color": "#e6e2d8"
+    },
+    {
+     "kind": "shoes",
+     "color": "#5a3a24"
+    }
+   ]
+  },
+  {
+   "id": "girl",
+   "make": "human",
+   "at": [
+    -0.45,
+    0,
+    0
+   ],
+   "turn": 170,
+   "height": 1.65,
+   "pose": "stand",
+   "hairStyle": "ponytail",
+   "wear": [
+    {
+     "kind": "tshirt",
+     "color": "#c9463c",
+     "stripe": 0.03,
+     "color2": "#f0ece2",
+     "fit": "slim"
+    },
+    {
+     "kind": "skirt",
+     "color": "#2f4a6b",
+     "length": "knee"
+    },
+    {
+     "kind": "sneakers"
+    }
+   ],
+   "skinTone": "#8a5a3c",
+   "hairColor": "#17110e",
+   "eyeColor": "#2a1a10"
+  },
+  {
+   "id": "farmer",
+   "make": "human",
+   "at": [
+    0.5,
+    0,
+    0
+   ],
+   "turn": 180,
+   "height": 1.74,
+   "body": {
+    "sex": "male",
+    "weight": 0.5
+   },
+   "pose": "stand",
+   "wear": [
+    {
+     "kind": "shirt",
+     "color": "#a33b2e",
+     "stripe": 0.035,
+     "color2": "#23262e",
+     "check": true
+    },
+    {
+     "kind": "jeans",
+     "leg": "straight",
+     "belt": true
+    },
+    {
+     "kind": "boots",
+     "color": "#5a4030"
+    },
+    {
+     "kind": "hat",
+     "color": "#c9a865",
+     "color2": "#5a3a20",
+     "brim": 0.1
+    }
+   ],
+   "skinTone": "#b97f58"
+  },
+  {
+   "id": "sitter",
+   "make": "human",
+   "at": [
+    1.5,
+    0,
+    0
+   ],
+   "turn": 180,
+   "height": 1.68,
+   "pose": "sit",
+   "hairStyle": "bob",
+   "wear": [
+    {
+     "kind": "robe",
+     "color": "#6a7f5c",
+     "length": "calf"
+    },
+    {
+     "kind": "shoes"
+    }
+   ],
+   "hairColor": "#b0a89c"
+  },
+  {
+   "id": "boss",
+   "make": "human",
+   "at": [
+    -2.25,
+    0,
+    0.1
+   ],
+   "turn": 172,
+   "height": 1.78,
+   "body": {
+    "sex": "male",
+    "weight": 0.2
+   },
+   "pose": "stand",
+   "hairColor": "#1a1512",
+   "wear": [
+    {
+     "kind": "trousers",
+     "color": "#2c313c"
+    },
+    {
+     "kind": "shirt",
+     "color": "#dfe6ee"
+    },
+    {
+     "kind": "jacket",
+     "color": "#2c313c",
+     "material": "wool"
+    },
+    {
+     "kind": "shoes",
+     "color": "#201510"
+    }
+   ]
+  },
+  {
+   "id": "coat",
+   "make": "human",
+   "at": [
+    2.35,
+    0,
+    0.1
+   ],
+   "turn": 190,
+   "height": 1.7,
+   "pose": "stand",
+   "wear": [
+    {
+     "kind": "jeans",
+     "leg": "slim"
+    },
+    {
+     "kind": "sweater",
+     "color": "#e4dccb"
+    },
+    {
+     "kind": "coat",
+     "color": "#a8825a"
+    },
+    {
+     "kind": "boots",
+     "color": "#2b2320"
+    }
+   ],
+   "hairColor": "#8a3a1c",
+   "eyeColor": "#4a6a58"
+  }
+ ],
+ "shots": [
+  {
+   "from": 0,
+   "to": 4,
+   "at": [
+    0,
+    1.2,
+    6.2
+   ],
+   "look": [
+    0,
+    0.9,
+    0
+   ],
+   "fov": 29
+  }
+ ]
+}

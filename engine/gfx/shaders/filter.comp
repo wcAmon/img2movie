@@ -1,0 +1,124 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "images.glsl"
+// 去噪。mode 0：把累積值換成平均＋變異數；1：時間累積（只有即時模式）；2：à-trous 濾波一輪；3：合成
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform PC { ivec4 a; vec4 b; } pc;          // a：模式、步距、第幾輪、取樣數；b：強度…
+ivec2 SZ;
+ivec2 cl(ivec2 p) { return clamp(p, ivec2(0), SZ - 1); }
+
+void prepare(ivec2 p) {
+    float n = float(pc.a.w), k = 1.0 / n;
+    vec4 C = imageLoad(accC, p) * k, S = imageLoad(accS, p) * k, Fo = imageLoad(accF, p) * k, A = imageLoad(accA, p) * k;
+    vec3 al = max(A.rgb, vec3(0.012)), irr = C.rgb / al;
+    float vc = max(0.0, C.a - sq(luma(irr))), vs = max(0.0, S.a - sq(luma(S.rgb))), vf = max(0.0, Fo.a - sq(luma(Fo.rgb)));
+    if (pc.a.w >= 4) { vc *= k; vs *= k; vf *= k; }                    // 平均值的變異數
+    else { vc = -1.0; vs = -1.0; vf = -1.0; }                          // 取樣太少：改用鄰居估
+    imageStore(imC0, p, vec4(irr, vc)); imageStore(imS0, p, vec4(S.rgb, vs)); imageStore(imF0, p, vec4(Fo.rgb, vf));
+}
+float rejN(vec3 a, vec3 b) { return dot(a, b); }
+void temporal(ivec2 p) {
+    float k = 1.0 / float(pc.a.w);
+    vec4 C = imageLoad(imC0, p), S = imageLoad(imS0, p), Fo = imageLoad(imF0, p), N = imageLoad(accN, p) * k;
+    vec2 mv = imageLoad(imgMV, p).xy, q = vec2(p) + mv;
+    vec4 hC = vec4(0), hS = vec4(0), hF = vec4(0), hM = vec4(0); float w = 0.0;
+    ivec2 b = ivec2(floor(q)); vec2 f = q - vec2(b);
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = b + ivec2(i & 1, i >> 1);
+        if (any(lessThan(o, ivec2(0))) || any(greaterThanEqual(o, SZ))) continue;
+        vec4 hn = imageLoad(hisN, o);
+        float bw = ((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y);
+        if (abs(hn.w - N.w) > 0.06 * N.w + 0.05 || (dot(hn.xyz, N.xyz) < 0.35 && N.w < 900.0)) continue;
+        hC += imageLoad(hisC, o) * bw; hS += imageLoad(hisS, o) * bw; hF += imageLoad(hisF, o) * bw; hM += imageLoad(hisM, o) * bw; w += bw;
+    }
+    float l = luma(C.rgb), ls = luma(S.rgb);
+    float cnt = 0.0;
+    if (w > 0.05 && pc.b.x < 0.5) { hC /= w; hS /= w; hF /= w; hM /= w; cnt = min(hC.a, pc.b.y); } else { hC = C; hS = S; hF = Fo; hM = vec4(l, l * l, ls, ls * ls); }
+    // 鏡面與天空：把歷史夾在鄰居的範圍裡，免得拖影
+    vec3 m1 = vec3(0), m2 = vec3(0), c1 = vec3(0), c2 = vec3(0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 v = imageLoad(imS0, cl(p + ivec2(x, y))).rgb, u = imageLoad(imC0, cl(p + ivec2(x, y) * 2)).rgb; m1 += v; m2 += v * v; c1 += u; c2 += u * u; }
+    m1 /= 9.0; m2 = sqrt(max(vec3(0), m2 / 9.0 - m1 * m1)); c1 /= 9.0; c2 = sqrt(max(vec3(0), c2 / 9.0 - c1 * c1));
+    hS.rgb = clamp(hS.rgb, m1 - 1.25 * m2, m1 + 1.25 * m2);
+    hC.rgb = clamp(hC.rgb, c1 - 2.5 * c2, c1 + 2.5 * c2);
+    float a = max(1.0 / (cnt + 1.0), pc.b.z), am = max(1.0 / (cnt + 1.0), 0.2);
+    vec3 nC = mix(hC.rgb, C.rgb, a), nS = mix(hS.rgb, S.rgb, a), nF = mix(hF.rgb, Fo.rgb, max(1.0 / (cnt + 1.0), pc.b.z * 0.8));
+    vec4 nM = mix(hM, vec4(l, l * l, ls, ls * ls), am);
+    float vC = max(0.0, nM.y - nM.x * nM.x), vS = max(0.0, nM.w - nM.z * nM.z);
+    if (cnt < 3.0) {                                                    // 歷史太短：用空間上的鄰居估變異數
+        float s1 = 0.0, s2 = 0.0, t1 = 0.0, t2 = 0.0, n = 0.0;
+        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { float v = luma(imageLoad(imC0, cl(p + ivec2(x, y))).rgb), u = luma(imageLoad(imS0, cl(p + ivec2(x, y))).rgb); s1 += v; s2 += v * v; t1 += u; t2 += u * u; n += 1.0; }
+        vC = max(vC, (s2 / n - sq(s1 / n)) * 2.0); vS = max(vS, (t2 / n - sq(t1 / n)));
+    }
+    imageStore(imC1, p, vec4(nC, vC * a + 1e-6)); imageStore(imS1, p, vec4(nS, vS * a + 1e-6)); imageStore(imF1, p, vec4(nF, 1.0));
+    // 新的動差與累積格數先寄放在 accC／accS（這時候已經用不到了），濾完再存成歷史，免得同一輪裡讀寫打架
+    imageStore(accC, p, nM); imageStore(accS, p, vec4(cnt + 1.0));
+}
+float gW(int i) { return i == 0 ? 0.375 : abs(i) == 1 ? 0.25 : 0.0625; }
+void atrous(ivec2 p) {
+    int st = pc.a.y; bool odd = (pc.a.z & 1) == 1;
+    vec4 C = odd ? imageLoad(imC1, p) : imageLoad(imC0, p), S = odd ? imageLoad(imS1, p) : imageLoad(imS0, p), Fo = odd ? imageLoad(imF1, p) : imageLoad(imF0, p);
+    float k = 1.0 / float(pc.a.w);
+    vec4 N = imageLoad(accN, p) * k; vec3 A = imageLoad(accA, p).rgb * k;
+    // 變異數先抹平一點再拿來當門檻
+    float vC = 0.0, vS = 0.0, vF = 0.0, vw = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = cl(p + ivec2(x, y)); float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25); vC += w * (odd ? imageLoad(imC1, q).a : imageLoad(imC0, q).a); vS += w * (odd ? imageLoad(imS1, q).a : imageLoad(imS0, q).a); vF += w * (odd ? imageLoad(imF1, q).a : imageLoad(imF0, q).a); }
+    float lC = luma(C.rgb), lS = luma(S.rgb), lF = luma(Fo.rgb);
+    float sC = pc.b.x * sqrt(max(vC, 0.0)) + 1e-4, sS = pc.b.y * sqrt(max(vS, 0.0)) + 1e-4, sF = pc.b.z * sqrt(max(vF, 0.0)) + 1e-4 + (pc.a.w < 4 ? lF * 0.5 : 0.0);
+    // 深度的斜率：斜看的地面，相鄰像素深度本來就差很多
+    float zx = abs(imageLoad(accN, cl(p + ivec2(1, 0))).w - imageLoad(accN, cl(p - ivec2(1, 0))).w) * k * 0.5, zy = abs(imageLoad(accN, cl(p + ivec2(0, 1))).w - imageLoad(accN, cl(p - ivec2(0, 1))).w) * k * 0.5;
+    float zs = min(max(zx, zy), 0.05 * N.w) + 0.004 * N.w;
+    vec4 rC = vec4(0), rS = vec4(0), rF = vec4(0); float wC = 0.0, wS = 0.0, wF = 0.0;
+    float nl = max(length(N.xyz), 1e-4);
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+        ivec2 q = p + ivec2(x, y) * st;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, SZ))) continue;
+        vec4 c = odd ? imageLoad(imC1, q) : imageLoad(imC0, q), s = odd ? imageLoad(imS1, q) : imageLoad(imS0, q), f = odd ? imageLoad(imF1, q) : imageLoad(imF0, q);
+        vec4 n = imageLoad(accN, q) * k; vec3 a = imageLoad(accA, q).rgb * k;
+        float g = gW(x) * gW(y);
+        float dz = abs(n.w - N.w);
+        float wz = exp(-dz / (zs * float(st) * length(vec2(x, y)) + 1e-4));
+        float wn = pow(sat(dot(n.xyz, N.xyz) / (nl * max(length(n.xyz), 1e-4))), 24.0);
+        if (N.w > 900.0) wn = 1.0;
+        vec3 da = abs(a - A); float wa = exp(-(da.r + da.g + da.b) * pc.b.w);
+        float w = g * wz * wn;
+        float w1 = w * wa * exp(-abs(luma(c.rgb) - lC) / sC), w2 = w * wa * exp(-abs(luma(s.rgb) - lS) / sS);
+        float w3 = g * exp(-abs(log(max(n.w, 0.1) / max(N.w, 0.1))) * 6.0) * exp(-abs(luma(f.rgb) - lF) / sF);
+        rC += vec4(c.rgb * w1, c.a * w1 * w1); wC += w1; rS += vec4(s.rgb * w2, s.a * w2 * w2); wS += w2; rF += vec4(f.rgb * w3, f.a * w3 * w3); wF += w3;
+    }
+    rC = wC > 1e-6 ? vec4(rC.rgb / wC, rC.a / (wC * wC)) : C; rS = wS > 1e-6 ? vec4(rS.rgb / wS, rS.a / (wS * wS)) : S; rF = wF > 1e-6 ? vec4(rF.rgb / wF, rF.a / (wF * wF)) : Fo;
+    if (odd) { imageStore(imC0, p, rC); imageStore(imS0, p, rS); imageStore(imF0, p, rF); } else { imageStore(imC1, p, rC); imageStore(imS1, p, rS); imageStore(imF1, p, rF); }
+}
+void estimateVar(ivec2 p) {                                              // 取樣少又沒有歷史：變異數用 5×5 鄰居估
+    vec3 a = vec3(0), b = vec3(0); float n = 0.0;
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { ivec2 q = cl(p + ivec2(x, y)); vec3 l = vec3(luma(imageLoad(imC0, q).rgb), luma(imageLoad(imS0, q).rgb), luma(imageLoad(imF0, q).rgb)); a += l; b += l * l; n += 1.0; }
+    vec3 v = max(vec3(0), b / n - (a / n) * (a / n));
+    imageStore(imC1, p, vec4(imageLoad(imC0, p).rgb, v.x)); imageStore(imS1, p, vec4(imageLoad(imS0, p).rgb, v.y)); imageStore(imF1, p, vec4(imageLoad(imF0, p).rgb, v.z));
+}
+void combine(ivec2 p) {
+    bool odd = (pc.a.z & 1) == 1; float k = 1.0 / float(pc.a.w);
+    vec3 C = (odd ? imageLoad(imC1, p) : imageLoad(imC0, p)).rgb, S = (odd ? imageLoad(imS1, p) : imageLoad(imS0, p)).rgb, Fo = (odd ? imageLoad(imF1, p) : imageLoad(imF0, p)).rgb;
+    vec3 A = max(imageLoad(accA, p).rgb * k, vec3(0.012));
+    vec3 h = C * A + S + Fo;
+    uint d = F.opt.w;
+    vec4 N = imageLoad(accN, p) * k;
+    if (d == 1u) h = A; else if (d == 2u) h = N.xyz * 0.5 + 0.5; else if (d == 3u) h = vec3(N.w * 0.03); else if (d == 4u) h = C * 0.18; else if (d == 5u) h = S; else if (d == 6u) h = Fo;
+    imageStore(imHdr, p, vec4(h, 1.0));
+}
+void main() {
+    SZ = ivec2(F.size.xy);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, SZ))) return;
+    switch (pc.a.x) {
+        case 0: prepare(p); break;
+        case 1: temporal(p); break;
+        case 2: atrous(p); break;
+        case 3: combine(p); break;
+        case 4: {                                                        // 存成下一格的歷史（取濾過一輪的，比較穩）
+            float k = 1.0 / float(pc.a.w); bool odd = (pc.a.z & 1) == 1;
+            vec4 c = odd ? imageLoad(imC1, p) : imageLoad(imC0, p), s = odd ? imageLoad(imS1, p) : imageLoad(imS0, p), f = odd ? imageLoad(imF1, p) : imageLoad(imF0, p);
+            imageStore(hisC, p, vec4(c.rgb, imageLoad(accS, p).x)); imageStore(hisS, p, vec4(s.rgb, 1)); imageStore(hisF, p, vec4(f.rgb, 1)); break; }
+        case 5: estimateVar(p); break;
+        case 6: imageStore(hisN, p, imageLoad(accN, p) / float(pc.a.w)); imageStore(hisM, p, imageLoad(accC, p)); break;
+    }
+}

@@ -1,0 +1,7 @@
+build/
+out/
+*.o
+films/*/cache/
+examples/*/cache/
+examples/*/*.png
+__pycache__/

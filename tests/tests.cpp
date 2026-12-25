@@ -1,0 +1,98 @@
+// 測試：img2movie-tests [只跑名字含這個字的]。沒有框架，失敗會印出是哪一行。
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include <atomic>
+#include <filesystem>
+
+#include "../engine/anim/rig.h"
+#include "../engine/core/image.h"
+#include "../engine/geo/sdf.h"
+#include "../engine/net/http.h"
+#include "../engine/scene/export.h"
+using namespace i2m;
+
+static int gFail = 0, gRun = 0;
+#define CHECK(c, ...) do { gRun++; if (!(c)) { gFail++; LOG("  ✗ %s:%d  %s", __FILE__, __LINE__, #c); LOG("      " __VA_ARGS__); } } while (0)
+struct Test { const char* name; void (*fn)(); };
+static std::vector<Test>& all() { static std::vector<Test> t; return t; }
+struct Reg { Reg(const char* n, void (*f)()) { all().push_back({n, f}); } };
+#define TEST(id, name) static void id(); static Reg reg_##id(name, id); static void id()
+static std::string gFilm = "films/ruins/film.json";
+
+static std::string tmpDir() { static std::string d; if (d.empty()) { char b[] = "/tmp/i2m-test-XXXXXX"; d = mkdtemp(b); atexit([] { std::error_code e; std::filesystem::remove_all(d, e); }); } return d; }
+static Json J(const char* t) { std::string e; Json j = Json::parse(t, &e); CHECK(e.empty(), "%s", e.c_str()); return j; }
+static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender"};
+static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
+
+TEST(json1, "json 註解、結尾逗號、往返") {
+    Json j = J("{ // 註解\n \"a\": [1, 2.5, -3e2,], \"中文\": \"x\\n\\u4e2d\", }"); CHECK(j["a"].size() == 3 && j["a"][2].f() == -300); CHECK(j["中文"].str() == "x\n中"); Json k = J(j.dump().c_str()); CHECK(k.dump() == j.dump());
+    for (const char* bad : {"{\"a\":}", "[1,2", "{\"a\" 1}", "", "[1] x"}) { std::string e; Json::parse(bad, &e); CHECK(!e.empty(), "「%s」應該要報錯", bad); }
+}
+TEST(pool, "執行緒池 每個編號剛好一次") {
+    for (size_t n : {0u, 1u, 7u, 1000u, 100003u}) { std::vector<std::atomic<int>> c(n); parallelFor(n, [&](size_t i) { c[i]++; }, 3); size_t bad = 0; for (auto& x : c) bad += x != 1; CHECK(bad == 0, "n=%zu 有 %zu 個不對", n, bad); }
+    std::atomic<int> k{0}; parallelFor(40, [&](size_t) { parallelFor(50, [&](size_t) { k++; }); }); CHECK(k == 2000, "巢狀只跑了 %d", (int)k);
+}
+TEST(img, "圖檔 PNG 往返") {
+    Image a(37, 23); Rng r(5); for (auto& p : a.px) p = (u8)(r.f() * 255); std::string f = joinPath(tmpDir(), "a.png"); CHECK(writeImage(f, a)); Image b; std::string e; CHECK(loadImage(f, b, &e), "%s", e.c_str()); CHECK(b.w == 37 && b.h == 23 && b.px == a.px); CHECK(!loadImage("/沒有.png", b, &e));
+}
+TEST(trim, "快取 只刪舊的、只刪到上限") {
+    std::string d = joinPath(tmpDir(), "c"); makeDirs(d); std::string z(1000, 'x'); for (int i = 0; i < 6; i++) { std::string f = joinPath(d, strf("%d.mdl", i)); writeFile(f, z); struct utimbuf u; u.actime = u.modtime = time(nullptr) - 100000 + i * 1000; utime(f.c_str(), &u); } writeFile(joinPath(d, "keep.json"), z); writeFile(joinPath(d, "new.mdl"), z);
+    trimCache(d, {".mdl"}, 3000); CHECK(fileExists(joinPath(d, "keep.json")) && fileExists(joinPath(d, "new.mdl"))); CHECK(!fileExists(joinPath(d, "0.mdl")) && !fileExists(joinPath(d, "3.mdl"))); CHECK(fileExists(joinPath(d, "5.mdl")));
+}
+TEST(simp, "減面 球還是球") {
+    Mesh m = meshSdf([](Vec3 p) { return len(p) - 0.5f; }, Box3{Vec3(-0.7f), Vec3(0.7f)}, [] { SdfOpt o; o.h = 0.03f; return o; }()); size_t n = m.tris(); simplify(m, n / 5, 1e9f); CHECK(m.tris() <= n / 5 + 8 && m.tris() > n / 10, "%zu → %zu", n, m.tris()); f32 e = 0; for (auto& p : m.p) e = mmax(e, fabsf(len(p) - 0.5f)); CHECK(e < 0.01f, "最大差 %.4f", e);
+}
+TEST(examples, "範例 全部讀得進來、沒有多餘欄位") {
+    for (auto n : EX) { Film F; F.world.simTo = 0.1f; bool ok = F.load(ex(n)); CHECK(ok, "%s：%s", n, F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s", n); for (auto& w : F.warnings) LOG("      %s：%s", n, w.c_str()); }
+}
+TEST(errors, "錯誤 寫錯的檔案要講得出哪裡") {
+    std::string f = joinPath(tmpDir(), "bad.json"); auto err = [&](const std::string& body) { writeFile(f, body); Film F; bool ok = F.load(f); std::string a; for (auto& e : F.ctx.errors) a += e + "\n"; for (auto& e : F.warnings) a += e + "\n"; CHECK(!ok || !F.warnings.empty(), "應該要有錯：%s", body.c_str()); return a; };
+    const std::string sh = "\"duration\":1,\"shots\":[{\"from\":0,\"to\":1,\"at\":[0,1,5],\"look\":[0,1,0]}]"; CHECK(err("{" + sh + ",\"actors\":[{\"id\":\"a\",\"make\":\"dragon\"}]}").find("dragon") != std::string::npos); CHECK(err("{" + sh + ",\"models\":{\"m\":{\"make\":\"nope\"}},\"place\":[{\"model\":\"m\",\"at\":[0,0,0]}]}").find("nope") != std::string::npos);
+    CHECK(err("{" + sh + ",\"typo\":1}").find("typo") != std::string::npos); err("{\"duration\":1,\"shots\":[{\"from\":0,\"to\":1,\"look\":[0,1,0]}]}"); err("{" + sh + ",\"actors\":[{\"id\":\"p\",\"make\":\"prop\",\"glb\":\"沒有.glb\"}]}"); err("這不是 JSON");
+}
+// 同一個時間不管從哪裡跳過來，答案都一模一樣（暫停、倒退、重播的根本）
+TEST(order, "時間 任意順序取同一刻完全相同") {
+    for (auto n : {"motion-props", "vehicles", "blender"}) {
+        Film F; if (!F.load(ex(n))) { CHECK(false, "%s 讀不了", n); continue; }
+        auto snap = [&](f32 t) { F.evalActors(t); std::string h; auto add = [&](const void* p, size_t k) { h.append((const char*)p, k); }; Camera c = F.camera(t); add(&c.pos, 12); add(&c.q, 16); for (auto& a : F.actors) { auto P = a->parts(); for (size_t p = 0; p < P.size(); p++) if (P[p].hair) { std::vector<Vec3> v((size_t)P[p].hair->guides * P[p].hair->pts); std::vector<HairRootGpu> r(P[p].hair->guides); a->writeGuides((int)p, {v.data(), r.data()}); add(v.data(), v.size() * 12); } else { std::vector<Vec3> v(P[p].verts); std::vector<Renderer::DynMap::A> q(v.size()); a->write((int)p, {v.data(), q.data()}); add(v.data(), v.size() * 12); } auto R = a->rigids(); for (size_t k = 0; k < R.size(); k++) { Mat34 m = a->rigid((int)k); add(&m, sizeof m); } } return h; };
+        f32 D = F.duration; std::vector<f32> T = {0, D * 0.2f, D * 0.5f, D * 0.83f}; std::vector<std::string> A; for (f32 t : T) A.push_back(snap(t)); for (int i = 3; i >= 0; i--) CHECK(snap(T[(size_t)i]) == A[(size_t)i], "%s 倒著取 t=%.2f 不一樣", n, T[(size_t)i]); CHECK(A[0] != A[2], "%s 根本沒有在動", n); snap(T[3]); CHECK(snap(T[1]) == A[1], "%s 跳著取不一樣", n);
+    }
+}
+TEST(glb1, "GLB Blender 做的動畫、骨架、攝影機") {
+    Gltf g; std::string e; GenCtx c; CHECK(g.load(joinPath(I2M_ROOT, "examples/blender/demo.glb"), &e, true, &c), "%s", e.c_str()); CHECK(g.skin.size() == 1 && g.cam.size() == 1 && g.anim.size() >= 3, "骨架 %zu 攝影機 %zu 動畫 %zu", g.skin.size(), g.cam.size(), g.anim.size());
+    int box = -1, ball = -1, cam = -1; for (size_t i = 0; i < g.node.size(); i++) { if (g.node[i].name == "箱子") box = (int)i; if (g.node[i].name == "紅球") ball = (int)i; if (g.node[i].cam >= 0) cam = (int)i; } CHECK(box >= 0 && ball >= 0 && cam >= 0); if (box < 0 || ball < 0 || cam < 0) return;
+    std::vector<Mat34> W; g.pose(-1, 4, W); Vec3 b = W[(size_t)box].col(3), k = W[(size_t)cam].col(3); CHECK(dist(b, Vec3(-2, 0.5f, 2)) < 1e-3f, "箱子在 %.3f %.3f %.3f", b.x, b.y, b.z); CHECK(dist(k, Vec3(3, 2.5f, 7)) < 1e-3f, "攝影機在 %.3f %.3f %.3f", k.x, k.y, k.z); g.pose(-1, 2, W); CHECK(fabsf(W[(size_t)ball].col(3).y - 2.1f) < 1e-3f, "球高 %.3f", W[(size_t)ball].col(3).y);
+    std::string f = joinPath(tmpDir(), "x.glb"), d; readFile(joinPath(I2M_ROOT, "examples/blender/demo.glb"), d); Rng r(9); for (int i = 0; i < 300; i++) { std::string q = d; if (i % 3 == 0) q.resize((size_t)(r.f() * d.size())); else for (int m = 0; m < 6; m++) q[(size_t)(r.f() * mmin<size_t>(d.size(), i % 3 == 1 ? 4000 : d.size() - 1))] = (char)(r.f() * 255); writeFile(f, q); Gltf h; std::string er; h.load(f, &er, i % 10 == 0); } CHECK(true);      // 壞掉的檔案只能報錯，不能當掉
+}
+TEST(glb2, "GLB 匯出再讀回來") {
+    Film F; if (!F.load(ex("vehicles"))) { CHECK(false, "讀不了"); return; } GlbExport o; o.t = 1; std::string f = joinPath(tmpDir(), "s.glb"), e; CHECK(exportGlb(F, f, o, &e), "%s", e.c_str()); Gltf g; CHECK(g.load(f, &e, true), "%s", e.c_str()); CHECK(g.cam.size() == F.shots.size());
+    std::vector<Mat34> W; for (f32 t : {0.0f, 2.0f, 5.0f}) { g.pose(-1, t, W); F.evalActors(t); int n = 0; for (auto& a : F.actors) { auto R = a->rigids(); for (size_t k = 0; k < R.size(); k++) { std::string nm = a->id + (R.size() > 1 ? strf(".%zu", k + 1) : ""); for (size_t i = 0; i < g.node.size(); i++) if (g.node[i].name == nm) { n++; f32 d = dist(W[i].col(3), a->rigid((int)k).col(3)) + dist(W[i].col(0), a->rigid((int)k).col(0)); CHECK(d < 2e-3f, "%s t=%.1f 差 %.5f", nm.c_str(), t, d); } } } CHECK(n > 3, "只對到 %d 個", n); for (size_t i = 0; i < g.node.size(); i++) if (g.node[i].cam >= 0 && F.shots.size() == 1) CHECK(dist(W[i].col(3), F.camera(t).pos) < 2e-3f); }
+}
+TEST(cache1, "模型快取 存取一致（含換色的材質）") {
+    const char* d = "{\"make\":\"humanStatic\",\"wear\":[{\"kind\":\"shirt\",\"color\":\"#3366aa\"},{\"kind\":\"jeans\"}]}"; Json j = J(d); GenCtx c; c.materials = stdMaterials(); Model m; generators()["humanStatic"].fn(c, j, m, "m"); CHECK(c.errors.empty() && !m.mesh.p.empty()); std::string f = joinPath(tmpDir(), "m.mdl"); CHECK(m.save(f)); Model q; CHECK(q.load(f)); CHECK(q.mesh.p.size() == m.mesh.p.size() && q.mesh.idx == m.mesh.idx && q.matNames == m.matNames && q.mats.size() == m.mats.size()); for (size_t i = 0; i < q.mats.size() && i < m.mats.size(); i++) CHECK(!memcmp(&q.mats[i], &m.mats[i], sizeof(Material)), "材質 %s", m.matNames[i].c_str());
+}
+
+// 顯示卡展開的髮絲要和 CPU 版一樣
+TEST(hair_gpu, "顯示卡 髮絲展開") {
+    Film F; F.world.simFrom = 15.95f; F.world.simTo = 16.1f; if (!F.load(gFilm)) { CHECK(false, "讀不了影片"); return; }
+    Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }
+    R.resize(64, 36); std::vector<Material> mats(256); R.setMaterials(mats); SkyMap sm; bakeSky(F.sky, sm); R.setSky(sm);
+    for (f32 t : {16.0f, 16.05f}) {
+        F.evalActors(t);
+        for (auto& a : F.actors) { auto P = a->parts(); for (size_t p = 0; p < P.size(); p++) if (P[p].hair) {
+            size_t n = P[p].verts; std::vector<Vec3> cp(n), gp; std::vector<Renderer::DynMap::A> ca(n); a->write((int)p, {cp.data(), ca.data()});
+            int id = R.addHair(*P[p].hair); RInst in; in.mesh = id; a->writeGuides((int)p, R.mapHair(id)); R.frameScene({in}); R.trace(0, 1, true, RenderOpt()); R.readPositions(id, gp);
+            f32 e = 0; size_t bad = 0; for (size_t i = 0; i < n; i++) { f32 d = len(gp[i] - cp[i]); if (!(d < 1e-4f)) bad++; e = mmax(e, d); }
+            CHECK(gp.size() == n && bad == 0, "%s 第 %zu 塊：%zu 個頂點裡有 %zu 個差超過 0.1 公釐，最大差 %.6f 公尺", a->id.c_str(), p, n, bad, e); LOG("    %s[%zu] %zu 點，最大差 %.7f 公尺", a->id.c_str(), p, n, e);
+        } }
+    }
+}
+
+int main(int argc, char** argv) {
+    std::string only = argc > 1 ? argv[1] : ""; int n = 0;
+    for (auto& t : all()) { if (!only.empty() && std::string(t.name).find(only) == std::string::npos) continue; int f0 = gFail; f64 t0 = nowSec(); try { t.fn(); } catch (std::exception& e) { gFail++; LOG("  ✗ 例外：%s", e.what()); } LOG("%s %s（%.2f 秒）", gFail == f0 ? "✓" : "✗", t.name, nowSec() - t0); n++; }
+    LOG("%d 個測試、%d 項檢查，%d 項失敗", n, gRun, gFail); return gFail ? 1 : 0;
+}

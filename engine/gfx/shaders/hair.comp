@@ -1,0 +1,49 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+// 髮絲：在顯示卡上把「引導髮」展開成幾萬條髮絲的三角帶（每格只要傳幾十 KB 的引導髮，不用搬幾十 MB 的頂點）。
+// 算法和 engine/anim/rig.cpp 的 writeHair 一模一樣，兩邊要一起改；測試會比對兩邊的結果。
+layout(local_size_x = 64) in;
+const float TAU = 6.28318530718;
+struct Strand { uint g0, g1, g2; float w0, w1, w2; vec3 off; float len, curl, ph2, fz, wp, tw; uint rnd; };
+struct Root { vec4 q; vec3 n; float len; };                              // 引導髮的根：骨頭的旋轉、頭皮法線（世界座標）、長度
+struct Attr { uint n, c, uv, aux; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer StrandBuf { Strand v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer RootBuf { Root v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer PtBuf { vec3 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer PosOut { vec3 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer AttrOut { Attr v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Par { StrandBuf s; RootBuf r; PtBuf g; PosOut op; AttrOut oa; uint n, P, K, mat; float clump, wave, waveLen, width, taper; };
+layout(push_constant) uniform PC { Par p; } pc;
+
+float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+vec3 rot(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
+vec3 nrm(vec3 v) { float l = length(v); return l > 1e-20 ? v / l : v; }
+vec2 octEnc(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0); return n.xy; }
+vec3 pp[40];
+void main() {
+    uint s = gl_GlobalInvocationID.x; Par H = pc.p; if (s >= H.n) return;
+    Strand t = H.s.v[s]; int P = int(H.P), K = int(H.K); Root R = H.r.v[t.g0]; vec3 off = rot(R.q, t.off), nr = R.n;
+    vec3 sx = nrm(cross(nr, vec3(0.31, 0.9, 0.27))), sy = nr * 0.65;
+    for (int k = 0; k <= K; k++) {
+        float u = float(k) / float(K) * t.len, x = min(u, 1.0) * float(P - 1); int i = min(int(x), P - 2); float f = x - float(i), f2 = f * f, f3 = f2 * f;
+        vec4 c = vec4(-0.5 * f3 + f2 - 0.5 * f, 1.5 * f3 - 2.5 * f2 + 1.0, -1.5 * f3 + 2.0 * f2 + 0.5 * f, 0.5 * f3 - 0.5 * f2);
+        int i0 = max(i - 1, 0), i3 = min(i + 2, P - 1); vec3 q = vec3(0);
+        #define CR(GI, W) { uint b = (GI) * H.P; q += (H.g.v[b + i0] * c.x + H.g.v[b + i] * c.y + H.g.v[b + i + 1] * c.z + H.g.v[b + i3] * c.w) * (W); }
+        CR(t.g0, t.w0) CR(t.g1, t.w1) if (t.w2 > 0.0) CR(t.g2, t.w2)
+        if (u > 1.0) q += (q - pp[k - 1]) * ((u - 1.0) * 0.5);
+        float cl = 1.0 - H.clump * ease(u * 1.4), w = TAU * R.len * u / H.waveLen, am = H.wave * ease((u - 0.10) * 2.4), fr = t.fz * u * (0.6 + u);
+        q += off * (0.35 + 0.65 * cl) * (1.0 + 0.8 * u) + sx * (am * sin(w + t.wp) + fr * sin(w * 1.7 + t.curl)) + sy * (am * cos(w + t.wp) + fr * cos(w * 1.3 + t.curl * 2.0));
+        pp[k] = q;
+    }
+    uint o = s * uint(K + 1) * 2u;
+    for (int k = 0; k <= K; k++) {
+        vec3 T = nrm(pp[min(k + 1, K)] - pp[max(k - 1, 0)]), X = nrm(cross(T, nr)), Y = cross(T, X); float an = t.tw + float(k) * 0.55; vec3 sd = X * cos(an) + Y * sin(an);
+        float w = H.width * 0.5 * (k == K ? 0.12 : 1.0 - H.taper * float(k) / float(K)), u = float(k) / float(K); uint i = o + uint(k) * 2u;
+        H.op.v[i] = pp[k] - sd * w; H.op.v[i + 1u] = pp[k] + sd * w;
+        Attr a; a.n = packSnorm2x16(octEnc(nrm(cross(sd, T)))); a.c = 0xffffffffu; a.uv = packHalf2x16(octEnc(T)); a.aux = (H.mat & 255u) | uint(clamp(u, 0.0, 1.0) * 255.0 + 0.5) << 8 | t.rnd << 16;
+        H.oa.v[i] = a; H.oa.v[i + 1u] = a;
+    }
+}

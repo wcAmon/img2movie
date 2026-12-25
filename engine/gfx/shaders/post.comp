@@ -1,0 +1,67 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "images.glsl"
+// 鏡頭與底片：泛光（一層層縮小再放大）、曝光、AgX 色調曲線、調色、暗角、顆粒
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform PC { ivec4 a; vec4 b; } pc;          // a：模式、層、輸出寬、輸出高
+
+vec3 agxCurve(vec3 x) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
+vec3 agx(vec3 c) {
+    const mat3 M = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 I = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    c = M * max(c, vec3(1e-10));
+    c = clamp((log2(c) + 12.47393) / (4.026069 + 12.47393), 0.0, 1.0);
+    c = agxCurve(c);
+    // 調色在曲線之後、還原矩陣之前做（和常見的 AgX look 一樣）
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = pow(max(c * F.gain.rgb + F.lift.rgb, vec3(0)), vec3(F.post1.x));
+    l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = l + (c - l) * F.post1.y;
+    c = I * c;
+    return pow(max(c, vec3(0)), vec3(2.2));
+}
+vec3 hdrAt(vec2 uv) {                                               // Catmull-Rom 放大（即時模式的內部解析度比較低）
+    vec2 sz = vec2(F.size.xy), p = uv * sz - 0.5, f = fract(p), b = floor(p) + 0.5;
+    if (int(F.size.x) == pc.a.z) return textureLod(tHdr, uv, 0.0).rgb;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2, o12 = w2 / w12, t0 = (b - 1.0) / sz, t3 = (b + 2.0) / sz, t12 = (b + o12) / sz;
+    vec3 r = vec3(0);
+    r += textureLod(tHdr, vec2(t12.x, t0.y), 0.0).rgb * w12.x * w0.y; r += textureLod(tHdr, vec2(t0.x, t12.y), 0.0).rgb * w0.x * w12.y;
+    r += textureLod(tHdr, vec2(t12.x, t12.y), 0.0).rgb * w12.x * w12.y; r += textureLod(tHdr, vec2(t3.x, t12.y), 0.0).rgb * w3.x * w12.y; r += textureLod(tHdr, vec2(t12.x, t3.y), 0.0).rgb * w12.x * w3.y;
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, vec3(0));
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.a.x == 0) {                                               // 縮小
+        ivec2 sz = imageSize(img[BLOOM0 + pc.a.y]); if (any(greaterThanEqual(p, sz))) return;
+        vec2 uv = (vec2(p) + 0.5) / vec2(sz), t = 0.5 / vec2(sz); vec3 c = vec3(0);
+        if (pc.a.y == 0) { for (int i = 0; i < 4; i++) { vec3 s = textureLod(tHdr, uv + t * (vec2(i & 1, i >> 1) - 0.5) , 0.0).rgb; s = min(s, vec3(F.post0.x > 0.0 ? 30.0 / F.post0.x : 30.0)); c += s * 0.25; } }
+        else { for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += textureLod(tBloom[pc.a.y - 1], uv + t * vec2(x, y) * 1.4, 0.0).rgb * (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25); }
+        imageStore(img[BLOOM0 + pc.a.y], p, vec4(c, 1)); return;
+    }
+    if (pc.a.x == 1) {                                               // 放大並加回上一層
+        ivec2 sz = imageSize(img[BLOOM0 + pc.a.y]); if (any(greaterThanEqual(p, sz))) return;
+        vec2 uv = (vec2(p) + 0.5) / vec2(sz), t = 1.0 / vec2(textureSize(tBloom[pc.a.y + 1], 0)); vec3 c = vec3(0);
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += textureLod(tBloom[pc.a.y + 1], uv + t * vec2(x, y), 0.0).rgb * (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
+        imageStore(img[BLOOM0 + pc.a.y], p, vec4(mix(imageLoad(img[BLOOM0 + pc.a.y], p).rgb, c, 0.55), 1)); return;
+    }
+    ivec2 osz = pc.a.zw; if (any(greaterThanEqual(p, osz))) return;
+    vec2 uv = (vec2(p) + 0.5) / vec2(osz);
+    vec3 c = hdrAt(uv);
+    if (F.opt.w == 0u) {
+        c = mix(c, textureLod(tBloom[0], uv, 0.0).rgb, F.post0.y);
+        c *= F.post0.x;
+        vec2 q = (uv - 0.5) * vec2(1.0, float(osz.y) / float(osz.x)) * 2.0;
+        float r2 = dot(q, q); c *= 1.0 / sq(1.0 + F.post0.z * r2 * 0.55);
+        c *= vec3(1.0 + 0.12 * F.post1.z, 1.0 + 0.06 * F.post1.w, 1.0 - 0.14 * F.post1.z);
+        c = agx(c);
+        uint s = hash(uint(p.x) + hash(uint(p.y) + F.size.w * 1973u)); float g = (float(s >> 16) + float(hash(s) >> 16)) / 65536.0 - 1.0;
+        float l = luma(c); c += c * g * F.post0.w * (1.0 - 0.6 * sqrt(l)) + g * F.post0.w * 0.02;
+    }
+    c = sat(c);
+    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+    uint h = hash(uint(p.x) * 7u + hash(uint(p.y) + F.size.w)); c += (vec3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0 - 0.5) / 255.0;
+    outB.px[p.y * osz.x + p.x] = packUnorm4x8(vec4(sat(c), 1.0));
+}

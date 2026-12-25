@@ -1,0 +1,3 @@
+{ "title": "Blender 來回", "size": [640, 360], "fps": 24, "duration": 4, "sky": { "azimuth": 130, "elevation": 40, "sunPower": 1 }, "grade": { "exposure": 0.55 }, "ground": { "size": 40, "material": "concrete" },
+  "actors": [ { "id": "demo", "make": "prop", "glb": "demo.glb", "at": [0, 0, 0] } ],
+  "shots": [ { "name": "Blender 的攝影機", "from": 0, "to": 4, "glb": "demo.glb", "camera": "主鏡" } ] }

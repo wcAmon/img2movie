@@ -1,0 +1,71 @@
+# img2movie
+
+看一張圖，把它做成立體場景，再拍成影片的引擎。純 C++20，沒有第三方函式庫；畫面用 Vulkan 硬體光線追蹤（路徑追蹤）算出來。
+
+**不使用任何 text-to-3D 或 image-to-3D 模型。** 看圖的是 agent（或人）：看懂參考圖後，把場景寫成一個 JSON 檔，牆、柱、樹、藤蔓、人、馬、衣服都由程式產生。
+
+| | |
+|---|---|
+| 做場景 | 一個 `film.json`：地形、模型、角色、燈光、鏡頭 |
+| 看 | `look` 算單格、和參考圖並排；`check` 指出寫錯的地方 |
+| 播放 | `play` 在瀏覽器裡播放、暫停、倒退、拖時間軸，攝影機可以自由移動 |
+| 輸出 | `render` 輸出 mp4，中斷可以接著算，只改一個鏡頭就只重算那個鏡頭 |
+| 接 Blender | 場景匯出 `.glb`；Blender 做的模型、動畫、骨架、攝影機讀回來 |
+| 接 kimodo.cpp | `motion` 用文字描述做出人的骨架動作 |
+
+## 需要
+
+Linux、支援硬體光追的顯示卡（Vulkan 1.3，例如 RTX 系列）、g++（C++20）、cmake、ninja、`glslc`、Vulkan 標頭、`ffmpeg`。
+Blender 和 kimodo.cpp 是選用的。
+
+## 開始
+
+```sh
+cmake -S . -B build -G Ninja && cmake --build build
+
+./build/img2movie play films/ruins/film.json                 # 開 http://127.0.0.1:8095
+./build/img2movie look films/ruins/film.json --t 16 --compare # 和參考圖並排
+./build/img2movie render films/ruins/film.json --out out/film.mp4
+
+./build/img2movie new films/mine --ref 我的圖.jpg             # 從自己的圖開始
+```
+
+從別的裝置看播放器：`play … --tailnet`（只接受 Tailscale 與本機），或 `--allow 網段`。預設只有本機連得到。
+
+## 怎麼運作
+
+每一格都是時間的純函式：給定檔案和第 t 秒，畫面就確定了，沒有「上一格」。所以暫停、倒退、重播、跳到任何時間都不需要特別處理。布料、頭髮這類要模擬的東西先算好整段存起來，之後只是查表。
+
+播放器移動時用低取樣加去噪，暫停後會逐漸累積到接近成品的畫質。
+
+## 目錄
+
+- `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
+- `examples/`：小例子，各示範一類功能
+- `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器
+- [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**
+
+## 環境變數
+
+| | |
+|---|---|
+| `I2M_GPU` | 用哪張顯示卡（預設挑剩餘顯存最多、有光追的） |
+| `I2M_VRAM_MB` | 顯存上限 |
+| `I2M_THREADS` | CPU 執行緒數 |
+| `I2M_CACHE_GB`、`I2M_FRAMES_GB` | 模型與模擬快取（預設 2）、影格快取（預設 12）的上限 |
+| `I2M_KIMODO` | kimodo.cpp 的資料夾（預設 `../kimodo/kimodo.cpp`） |
+
+## 測試
+
+```sh
+./build/img2movie-tests            # 全部
+./build/img2movie-tests GLB        # 名字含「GLB」的
+```
+
+## 限制
+
+- 人臉是程式造形，遠景與中景可信，大特寫看得出是電腦做的；沒有表情與口型。
+- 四足動物目前只有馬（走路）。
+- Blender 的貼圖會烘成頂點顏色，細字和精細圖樣會糊；形狀鍵、Draco 壓縮不支援。
+- 匯出到 Blender 時，程式算的花紋只剩平均顏色；會變形的角色停在指定的那一刻。
+- 影片沒有自動配樂，可用 `render --audio 檔案` 加上聲音。

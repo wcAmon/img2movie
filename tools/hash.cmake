@@ -1,0 +1,10 @@
+# 把一批原始碼算成一個數字，寫成「static const unsigned NAME = 0x…u;」。改了程式，用到它的快取就自動換鍵
+string(REPLACE " " ";" IN "${IN}")
+set(ALL "")
+foreach(f ${IN})
+  file(SHA256 ${f} H)
+  string(APPEND ALL ${H})
+endforeach()
+string(SHA256 H "${ALL}")
+string(SUBSTRING ${H} 0 8 H)
+file(WRITE ${OUT} "static const unsigned ${NAME} = 0x${H}u;\n")

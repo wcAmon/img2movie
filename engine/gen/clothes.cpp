@@ -1,0 +1,158 @@
+// 一般的衣著：上衣、外套、長褲、裙、鞋、帽。每一件都是「離身體多遠」的殼，依序一層一層穿，外面的自動加上裡面的厚度。
+// 蓋住的皮膚不做（免得從衣服裡冒出來）；沒寫 wear 也沒寫 dress 的人會自動穿上素色衣褲。
+#include "human.h"
+
+namespace i2m {
+namespace {
+f32 pick(const Json& j, const char* key, const std::map<std::string, f32>& names, f32 d, GenCtx& c, const std::string& where) {
+    const Json& v = j[key]; if (v.isNum()) return v.f(); if (!v.isStr()) return d; auto it = names.find(v.str()); if (it != names.end()) return it->second;
+    std::string all; for (auto& n : names) all += (all.empty() ? "" : "、") + n.first; c.error(where + "." + key, "不認得「" + v.str() + "」；可以用數字或：" + all); return d;
+}
+// 顏色由 color 決定的材質：把底色換成白的，只留下深淺變化（皮革本來是深咖啡，不換的話什麼顏色乘上去都是黑的）；條紋、格紋也畫在這裡
+u32 tinted(GenCtx& c, Model& M, const Json& g, const char* key, const char* def, const std::string& at) {
+    std::string n = g.str(key, def); auto it = c.materials.find(n); if (it == c.materials.end()) return c.slot(M, n, at); const bool main = !strcmp(key, "material"); if (!g.has("color") && main && g.f("stripe", 0) <= 0) return c.slot(M, n, at);
+    Material m = it->second; auto lum = [](Vec3 v) { return mmax(1e-3f, dot(v, Vec3(0.3f, 0.59f, 0.11f))); }; f32 k = mclamp(lum(m.base2) / lum(m.base), 0.45f, 1.5f); m.base = Vec3(1); m.base2 = Vec3(k);
+    if (main && g.f("stripe", 0) > 0) { Vec3 a = g.color("color", Vec3(0.5f)), b = g.color("color2", a * 0.5f); m.x2 = g.f("stripe", 0.05f) * 2; m.x1 = g.boolean("check", false) ? 1.0f : 0.0f; m.c3 = Vec3(b.x / mmax(0.01f, a.x), b.y / mmax(0.01f, a.y), b.z / mmax(0.01f, a.z)); }
+    std::string q = n + "~" + strf("%08x", hashStr(at + key)); c.materials[q] = m; return c.slot(M, q, at);
+}
+// 常見衣物的簡寫 → 基本款＋預設值（自己寫的欄位優先）
+Json expand(const Json& g) {
+    static const std::map<std::string, const char*> K = {
+        {"tshirt", R"({"kind":"top","sleeve":"short","neck":"crew","material":"cotton"})"}, {"shirt", R"({"kind":"top","neck":"collar","buttons":7,"material":"cotton"})"}, {"sweater", R"({"kind":"top","material":"knit","fit":"loose","neck":"crew","thick":0.007})"}, {"vest", R"({"kind":"top","sleeve":"none","neck":"v","open":true,"thick":0.007})"},
+        {"jacket", R"({"kind":"top","open":true,"collar":true,"thick":0.008,"fit":0.011,"neck":"v","length":0.84})"}, {"coat", R"({"kind":"robe","open":true,"collar":true,"thick":0.009,"fit":0.014,"length":"knee","neck":"v","flare":0.12,"material":"knit"})"}, {"dress", R"({"kind":"robe","sleeve":"short","fit":"slim","length":"knee","flare":0.24,"neck":"round"})"}, {"shorts", R"({"kind":"pants","length":0.56,"leg":"wide"})"}, {"trousers", R"({"kind":"pants","material":"cotton"})"}, {"jeans", R"({"kind":"pants","material":"denim","color":"#2f4468"})"}, {"sneakers", R"({"kind":"shoes","material":"cotton","color":"#e8e6e0","sole":"#f4f4f0"})"}, {"cap", R"({"kind":"hat","brim":0.075,"frontOnly":1,"crown":0.085,"curl":0,"y":0.040,"material":"cotton"})"}, {"beanie", R"({"kind":"hat","brim":0,"crown":0.095,"y":0.030,"lift":0.014,"material":"knit"})"}};
+    auto it = K.find(g.str("kind", "")); if (it == K.end()) return g; std::string err; Json o = Json::parse(it->second, &err); for (size_t i = 0; i < g.k.size(); i++) if (g.k[i] != "kind") o.set(g.k[i], g.a[i]); return o;
+}
+// 領口：高過這條線的布都剪掉。線的高度只看左右位置 x：前中 yF、脖子側邊 yS（這裡離中線 a）、後中 yB；胸口和後頸都接近垂直，用高度切才會乾淨
+struct Neckline {
+    f32 yF = 1.45f, yS = 1.52f, yB = 1.52f, a = 0.08f, z0 = 0.005f; bool vee = false;
+    f32 cut(f32 x, bool front, f32* slope = nullptr) const {
+        x = fabsf(x) / a; f32 H = yS - (front ? yF : yB), k = front ? (vee ? 1.08f : 2.3f) : 2.0f, f = x < 1 ? powf(mmax(x, 1e-4f), k) : 1 + (x - 1) * k; if (slope) *slope = k * powf(mclamp(x, 1e-4f, 1.0f), k - 1) * H / a; return (front ? yF : yB) + H * f + mmax(0.0f, x - 1) * 0.04f; }
+    f32 hole(Vec3 p) const { f32 s, y = cut(p.x, p.z < z0, &s); return (p.y - y) / sqrtf(1 + s * s); }                // 正的＝在洞裡
+};
+f32 march(const SdfFn& f, Vec3 a, Vec3 b) { f32 lo = 0, hi = 1; for (int i = 0; i < 40; i++) { f32 t = i / 39.0f; if (f(lerp(a, b, t)) < 0) { hi = t; break; } lo = t; } for (int i = 0; i < 16; i++) { f32 m = (lo + hi) * 0.5f; (f(lerp(a, b, m)) < 0 ? hi : lo) = m; } return lo; }      // 從 a 往 b 走，碰到表面的比例
+// 領口在布面上真正的位置：從左前中繞過後面到右前中，n 個點，間距相等
+std::vector<Vec3> neckCurve(const Neckline& nl, const SdfFn& cloth, int n, f32 skip) {
+    std::vector<Vec3> r(241); parallelFor(r.size(), [&](size_t i) { f32 ph = (f32)i / 240 * TAU; Vec3 d(-sinf(ph), 0, -cosf(ph)); f32 lo = nl.yF - 0.004f, hi = 1.62f; Vec3 q; for (int k = 0; k < 22; k++) { f32 y = (lo + hi) * 0.5f; Vec3 o(0, y, nl.z0); f32 t = 0.17f * (1 - march(cloth, o + d * 0.17f, o)); q = o + d * t; (y < nl.cut(q.x, q.z < nl.z0) ? lo : hi) = y; } r[i] = q; }, 4);
+    std::vector<f32> L(r.size(), 0); for (size_t i = 1; i < r.size(); i++) L[i] = L[i - 1] + dist(r[i], r[i - 1]); std::vector<Vec3> o; f32 T = L.back(); size_t k = 1; for (int i = 0; i < n; i++) { f32 w = skip + (T - 2 * skip) * i / (n - 1); while (k + 1 < r.size() && L[k] < w) k++; o.push_back(lerp(r[k - 1], r[k], msat((w - L[k - 1]) / mmax(1e-6f, L[k] - L[k - 1])))); } return o;
+}
+// 一條有厚度的布帶：nu×nv 個點（u 方向的兩端也封起來）
+Mesh ribbon(const std::vector<Vec3>& P, int nu, int nv, f32 th) {
+    Mesh m; int W = nu + 1, H = nv + 1; std::vector<Vec3> N((size_t)(W * H)); auto at = [&](int i, int j) { return P[(size_t)(mclamp(j, 0, nv) * W + mclamp(i, 0, nu))]; };
+    for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) N[(size_t)(j * W + i)] = norm(cross(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)));
+    for (int s = 0; s < 2; s++) { u32 b = (u32)m.p.size(); for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) { Vec3 n = N[(size_t)(j * W + i)] * (s ? -1.0f : 1.0f); m.vert(P[(size_t)(j * W + i)] + n * (th * 0.5f), n, Vec2((f32)i / nu * 0.4f, (f32)j / nv * 0.09f)); } for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++) { u32 a = b + (u32)(j * W + i), c = a + 1, d = a + (u32)W, e = d + 1; if (s) { m.tri(a, d, c); m.tri(c, d, e); } else { m.tri(a, c, d); m.tri(c, e, d); } } }
+    auto rim = [&](int i0, int j0, int di, int dj, int n) { for (int k = 0; k < n; k++) { size_t p = (size_t)((j0 + dj * k) * W + i0 + di * k), q = (size_t)((j0 + dj * (k + 1)) * W + i0 + di * (k + 1)); Vec3 a = P[p] + N[p] * (th * 0.5f), b = P[q] + N[q] * (th * 0.5f), c = P[p] - N[p] * (th * 0.5f), d = P[q] - N[q] * (th * 0.5f), n = norm(cross(b - a, c - a)); u32 v = m.vert(a, n, Vec2(0, 0)); m.vert(b, n, Vec2(0.01f, 0)); m.vert(c, n, Vec2(0, 0.002f)); m.vert(d, n, Vec2(0.01f, 0.002f)); m.tri(v, v + 1, v + 2); m.tri(v + 1, v + 3, v + 2); } };
+    rim(0, 0, 1, 0, nu); rim(0, nv, 1, 0, nu); rim(0, 0, 0, 1, nv); rim(nu, 0, 0, 1, nv); return m;
+}
+f32 fold(Vec3 p, u32 s) { f32 a = gnoise(p, s), b = gnoise(p * 2.13f + Vec3(7.7f), s + 1); a = 1 - fabsf(a) * 2; return 0.72f * (a * fabsf(a)) + 0.35f * b; }                     // 有尖有圓的皺褶，大約 -0.4–1
+}  // namespace
+
+void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
+    const HumanShape* S = &B.shape; const f32 G = HUMAN_SOLE; Model& M = B.m; Json list = Json::arr(); if (j["wear"].isArr()) { j["wear"].markAll(); list = j["wear"]; } for (auto& g : list.a) g = expand(g);
+    auto has = [&](std::initializer_list<const char*> ks) { for (auto& g : list.a) for (auto k : ks) if (g.str("kind", "") == k) return true; return false; };
+    auto closed = [&](std::initializer_list<const char*> ks) { for (auto& g : list.a) for (auto k : ks) if (g.str("kind", "") == k && !g.boolean("open", false)) return true; return false; };      // 敞開的外套不算
+    if (!closed({"top", "robe"})) { Json g = Json::obj(); g.set("kind", "top"); g.set("color", "#d8d2c4"); list.a.insert(list.a.begin(), g); }                          // 至少有上衣和褲子
+    if (!closed({"pants", "skirt", "robe"})) { Json g = Json::obj(); g.set("kind", "pants"); g.set("color", "#3c4350"); list.a.insert(list.a.begin(), g); }
+    // 穿的順序：褲子先，上衣後（蓋在外面）；上衣寫 "tuck": true 就紮進去。配裙子的上衣預設紮進去
+    if (has({"skirt"})) { bool first = true; for (auto& g : list.a) if (g.str("kind", "") == "top" && !g.has("tuck") && !g.boolean("open", false) && first) { g.set("tuck", Json(true)); first = false; } }
+    std::stable_sort(list.a.begin(), list.a.end(), [](const Json& a, const Json& b) { auto o = [](const Json& g) { std::string k = g.str("kind", ""); return k == "pants" || k == "skirt" ? 1 : (k == "top" || k == "robe") && g.boolean("tuck", false) ? 0 : 2; }; return o(a) < o(b); });
+    for (size_t i = 0; i < list.size(); i++) {
+        const Json& g = list[i]; std::string at = where + strf(".wear[%zu]", i), kind = g.str("kind", ""); Garment w; w.kind = kind; w.col = g.color("color", Vec3(0.5f)); w.col2 = g.color("color2", w.col * 0.55f); w.stripe = g.f("stripe", 0); const u32 sd = (u32)g.i("seed", (int)i * 17 + 5); g.str("note", "");
+        const std::map<std::string, f32> HEM = {{"waist", 1.06f}, {"hip", 0.90f}, {"thigh", 0.72f}, {"knee", 0.50f}, {"calf", 0.30f}, {"ankle", 0.085f}, {"floor", 0.02f}}, FIT = {{"tight", 0.004f}, {"slim", 0.007f}, {"regular", 0.012f}, {"loose", 0.022f}, {"baggy", 0.034f}};
+        const std::vector<Garment> under = B.wear;                            // 裡面已經穿了什麼
+        auto below = [under](Vec3 p) { f32 o = 0; for (auto& u : under) { f32 r = u.region(p); if (r < 0.03f) o = mmax(o, mmin(u.tuck ? 0.0065f : 1.0f, u.off(p) + u.th * 0.5f) * msmooth(0.03f, 0.0f, r)); } return o; };
+        if (kind == "top" || kind == "robe") {
+            const bool robe = kind == "robe"; w.mat = tinted(c, M, g, "material", "cotton", at); w.tuck = g.boolean("tuck", false); const f32 hem = pick(g, "length", HEM, robe ? 0.12f : 0.90f, c, at) + G, fit = pick(g, "fit", FIT, robe ? 0.022f : 0.012f, c, at), sl = pick(g, "sleeve", {{"none", 0.0f}, {"short", 0.32f}, {"elbow", 0.52f}, {"long", 1.0f}}, 1.0f, c, at), sx = mlerp(0.186f, 0.712f, msat(sl)), th = mmax(0.0055f, g.f("thick", 0.0055f)), flare = g.f("flare", robe ? 0.16f : 0.06f), cuff = g.f("cuff", 0);
+            const std::string nk = g.str("neck", "crew"); const bool col = nk == "collar" || g.boolean("collar", false), open = g.boolean("open", false), vee = nk == "v" || nk == "deep" || open; w.th = th; w.hem = hem; const f32 wr = g.f("wrinkle", 1), gap = g.f("gap", 0.045f);
+            const f32 yF = pick(g, "neck", {{"crew", 1.448f}, {"round", 1.425f}, {"v", 1.350f}, {"deep", 1.30f}, {"boat", 1.462f}, {"high", 1.480f}, {"collar", 1.452f}}, 1.448f, c, at) + G - (open && nk != "high" ? (nk == "v" || nk == "deep" ? 0.10f : 0.0f) : 0.0f);
+            w.off = [=](Vec3 p) {
+                f32 a = fabsf(p.x), y = p.y - G, arm = msmooth(0.165f, 0.250f, a), A = wr * mclamp(fit * 0.36f, 0.0012f, 0.0070f), base = below(p) + fit * mlerp(mlerp(0.55f, 1.0f, msmooth(1.46f, 1.28f, y)), 0.85f, arm) + 0.0025f, r = 0;
+                if (arm > 0) { f32 el = gaussf(a - 0.445f, 0.060f), en = gaussf(a - sx + 0.03f, 0.05f); r += arm * (cuff * msmooth(sx - 0.05f, sx, a) + A * (0.30f + 1.2f * el + 0.9f * en) * fold(Vec3(a * 26, y * 7 + a * 6, p.z * 7), sd)); }
+                if (arm < 1) { f32 pit = gaussf(len(Vec2(a - 0.17f, y - 1.36f)), 0.085f), lo = gaussf(y - (hem - G) - 0.09f, 0.07f), wa = gaussf(y - 1.10f, 0.09f), ac = y * 0.86f + a * 0.52f, al = a * 0.86f - y * 0.52f; r += (1 - arm) * A * (0.28f + 0.9f * pit + 0.6f * lo + 0.35f * wa) * fold(Vec3(ac * 21, al * 6 + mclamp(p.x * 30, -3.0f, 3.0f), p.z * 5), sd); }
+                return base + r;
+            };
+            Neckline nl; { SdfFn sf = [&](Vec3 p) { return S->trunk(p) - w.off(p); }; nl.vee = vee; nl.yF = yF; nl.a = g.f("neckWidth", nk == "boat" ? 0.116f : nk == "high" ? 0.066f : nk == "round" ? 0.096f : col ? (open ? 0.080f : 0.067f) : vee ? 0.086f : 0.081f) * (1 + 0.10f * S->male); nl.yS = 1.64f - 0.24f * march(sf, Vec3(nl.a, 1.64f, nl.z0), Vec3(nl.a, 1.40f, nl.z0)); if (nk == "high") nl.yS = 1.548f + G; nl.yB = nl.yS + 0.004f; }
+            w.region = [=](Vec3 p) {
+                f32 a = fabsf(p.x), y = p.y, r = mmax(a - sx, hem - y); if (y > 1.05f + G && a < 0.14f) r = mmax(r, nl.hole(p));
+                if (sl <= 0.01f) r = mmax(r, a - mlerp(0.150f, 0.186f, msmooth(1.47f + G, 1.36f + G, y))); if (open && p.z < 0.02f && y < nl.yF + 0.06f) r = mmax(r, (gap + 0.035f * msmooth(1.20f + G, 0.85f, y) - a) * 0.9f); return r;
+            };
+            const f32 yb = 0.93f + G; f32 WX = 0.176f + 0.012f + fit, WZ = 0.112f + 0.012f + fit; if (hem < yb - 0.05f) for (auto& u : under) if (!u.head && !u.foot && u.made.idx.empty()) for (f32 y = mmax(hem, 0.56f); y < 0.92f; y += 0.04f) {      // 臀部以下的筒子要包得住裡面的褲子
+                f32 fl = flare * mmax(0.0f, yb - y), lx = 0.092f, x = 0.40f * (1 - march(u.dist, Vec3(0.40f, y, 0.012f), Vec3(0, y, 0.012f))) + 0.010f + th, zf = 0.35f * (1 - march(u.dist, Vec3(lx, y, -0.338f), Vec3(lx, y, 0.012f))) + 0.010f + th, zb = 0.35f * (1 - march(u.dist, Vec3(lx, y, 0.362f), Vec3(lx, y, 0.012f))) + 0.010f + th; WX = mmax(WX, x - fl); WZ = mmax(WZ, mmax(zf, zb) / powf(1 - powf(lx / (WX + fl), 2.5f), 0.4f) - fl * 0.9f); }
+            const bool tube = hem < yb - 0.03f; w.dist = [=, off = w.off](Vec3 p) {      // 臀部以下：身體再加上一個往外張的橢圓筒，兩者取聯集（不會貼著兩條腿）
+                f32 d = S->trunk(p), o = d < 0.12f ? off(p) : fit + 0.004f, b = d > 0.12f ? d - 0.05f : d - o; if (!tube || p.y > yb + 0.12f) return b; f32 dy = yb - p.y, dn = mmax(0.0f, dy), fl = dy > 0 ? flare * dy : 1.3f * dy, wx = mmax(0.02f, WX + fl), wz = mmax(0.02f, WZ + fl * 0.9f), z = p.z - 0.012f, rr = powf(powf(fabsf(p.x) / wx, 2.5f) + powf(fabsf(z) / wz, 2.5f), 0.4f), an = atan2f(p.x, -z), e = (rr - 1) * mmin(wx, wz);
+                if (dn > 0) e -= (0.004f * mmin(1.0f, dn * 12) + 0.030f * mmin(1.0f, dn * 1.6f) * mmin(1.0f, flare * 5)) * 0.5f * (sinf(an * 7 + 2 * gnoise(Vec3(sinf(an) * 3, p.y * 2, cosf(an) * 3), sd)) + 0.6f * gnoise(Vec3(sinf(an) * 6, p.y * 3, cosf(an) * 6), sd + 2)); return sd::smin(b, e, 0.035f); };
+            w.box.add(Vec3(-sx - 0.02f, hem - 0.01f, -0.24f - flare * mmax(0.0f, yb - hem))); w.box.add(Vec3(sx + 0.02f, 1.545f, 0.24f + flare * mmax(0.0f, yb - hem))); { f32 e = 0.26f + flare * mmax(0.0f, yb - hem); w.box.add(Vec3(-e, hem - 0.01f, -e)); w.box.add(Vec3(e, 1.545f, e)); } w.skirt = hem < yb - 0.05f; w.h = 0.0040f; B.wear.push_back(w);
+            if (col) {                                                        // 翻領：沿著領口先立起來，再往外翻下來貼在衣服上；開襟的外套，前面那段就是大翻領
+                SdfFn cloth = w.dist; const f32 hs = g.f("stand", open ? 0.026f : 0.030f), lp = g.f("lapel", 0.072f), sk = open ? gap * 0.9f : 0.008f; const int nu = 160, ns = 5, nf = 5, no = 10, nv = ns + nf + no; std::vector<Vec3> P((size_t)((nu + 1) * (nv + 1))); SdfFn skin = [&](Vec3 p) { return S->trunk(p); }; const f32 o0 = th * 0.35f + 0.0016f;
+                std::vector<Vec3> N = neckCurve(nl, cloth, nu + 1, sk); f32 Lc = 0; for (int i = 1; i <= nu; i++) Lc += dist(N[(size_t)i], N[(size_t)i - 1]);
+                parallelFor((size_t)(nu + 1), [&](size_t i) {
+                    Vec3 x = N[i], T = norm(N[mmin((size_t)nu, i + 2)] - N[i < 2 ? 0 : i - 2]), nn = norm(sdfGrad(cloth, x, 0.008f)), O = norm(cross(nn, T)); if (dot(O, Vec3(x.x, 0, x.z - nl.z0)) + 0.02f * -O.y < 0) O = -O;
+                    f32 s = Lc * mmin((f32)i / nu, 1 - (f32)i / nu), fr = msat((x.y - nl.yF) / mmax(0.01f, nl.yS - nl.yF)), side = msmooth(0.80f, 1.0f, fr);                  // s：離前緣多遠（公尺）；side：已經繞到脖子旁邊
+                    f32 h = hs * (open ? side : mlerp(0.70f, 1.0f, msmooth(0.0f, 0.10f, s))) + 0.0015f, Lf = open ? mlerp(lp * msmooth(0.0f, 0.62f, fr) * mlerp(1.0f, 0.72f, msmooth(0.74f, 0.80f, fr)), 0.044f, side) : s < 0.036f ? mlerp(0.010f, 0.054f, s / 0.036f) : mlerp(0.054f, 0.036f, msmooth(0.036f, 0.11f, s));      // 襯衫：前緣斜出去成一個尖角；外套：大翻領，下窄上寬
+                    std::vector<Vec3> q; Vec3 rad = norm(Vec3(x.x, 0, x.z - nl.z0)); for (int k = 0; k <= ns; k++) { f32 v = (f32)k / ns; Vec3 p = x + Vec3(0, h * v - 0.004f * (1 - v), 0) - O * (open ? 0.0040f : 0.0014f); f32 d = skin(p); if (d < 0.0050f) p += rad * (0.0050f - d) * 1.05f; q.push_back(p); }
+                    Vec3 base = x + nn * o0 - O * (open ? 0.0030f : 0.0f); for (int k = 1; k <= nf; k++) { f32 v = (f32)k / nf; q.push_back(lerp(q[(size_t)ns], base, v) + rad * (0.0042f * sinf(v * PI))); }
+                    Vec3 p = base, dir = O; for (int k = 1; k <= no; k++) { Vec3 g2 = norm(sdfGrad(cloth, p, 0.006f)); dir = norm(dir - g2 * dot(dir, g2)); p = toSurface(cloth, p + dir * (Lf / no), o0 + 0.0018f * sinf((f32)k / no * PI), 5); q.push_back(p); } for (int k = 0; k <= nv; k++) P[(size_t)k * (size_t)(nu + 1) + i] = q[(size_t)k];
+                }, 8);
+                for (int it = 0; it < 2; it++) { auto Q = P; for (int k = 1; k < nv; k++) for (int i = 1; i < nu; i++) { size_t a = (size_t)(k * (nu + 1) + i); P[a] = Q[a] * 0.5f + (Q[a - 1] + Q[a + 1] + Q[a - (size_t)(nu + 1)] + Q[a + (size_t)(nu + 1)]) * 0.125f; } }
+                Garment k; k.kind = "collar"; k.mat = w.mat; k.col = g.color("collarColor", w.col); k.hem = 9; k.made = ribbon(P, nu, nv, 0.0022f); k.off = [](Vec3) { return 0.0f; }; k.region = k.dist = [](Vec3) { return 1.0f; }; B.wear.push_back(k);
+            }
+            if (int n = g.i("buttons", 0)) { B.buttons.push_back({n, w.dist, mmin(yF, 1.43f + G) - 0.02f, mmax(hem, 0.95f) + 0.05f, c.slot(M, g.str("buttonMat", "plastic"), at), g.color("buttonColor", Vec3(0.75f, 0.72f, 0.66f))}); }
+        } else if (kind == "pants") {
+            w.mat = tinted(c, M, g, "material", "cotton", at); const f32 hem = pick(g, "length", HEM, 0.075f, c, at) + G, top = g.f("rise", 1.055f) + G, fit = pick(g, "fit", FIT, 0.009f, c, at), th = 0.0055f, wide = pick(g, "leg", {{"slim", 0.050f}, {"straight", 0.080f}, {"wide", 0.120f}, {"bell", 0.135f}}, 0.072f, c, at), wr = g.f("wrinkle", 1); w.th = th; w.hem = hem; const bool bell = g.str("leg", "") == "bell";
+            const Vec3 K = M.skel.b[HB_SHINR].at, F = M.skel.b[HB_FOOTR].at, Lg = M.skel.b[HB_LEGR].at;
+            w.off = [=](Vec3 p) { f32 y = p.y, A = wr * mclamp(fit * 0.36f, 0.0014f, 0.006f), kn = gaussf(y - K.y, 0.075f), cr = gaussf(y - 0.84f, 0.07f), an = gaussf(y - hem - 0.05f, 0.07f); return below(p) + 0.0025f + fit * mlerp(0.6f, 1.0f, msmooth(top, 0.90f, y)) + A * (0.18f + 0.9f * kn + 0.9f * cr + 1.3f * an) * fold(Vec3(p.x * 6, p.y * 25 + fabsf(p.x) * mlerp(4.0f, 14.0f, cr) + p.z * 6 * kn, p.z * 6), sd); };
+            w.region = [=](Vec3 p) { return mmax(mmax(hem - p.y, p.y - (top + 0.006f * p.z / 0.1f)), fabsf(p.x) - 0.40f); };
+            w.dist = [=, off = w.off](Vec3 p) {
+                f32 d = S->trunk(p); if (d > 0.20f) return d - 0.13f; f32 o = off(p); Vec3 q(fabsf(p.x), p.y, p.z); f32 e = d - o; if (p.y < 0.98f) { f32 kr = 0.090f * (1 + 0.5f * (S->male * 0.05f)) + fit * 0.6f; Vec3 a(Lg.x + 0.002f, 0.870f + G, Lg.z), b(F.x, hem - 0.02f, F.z - 0.012f); f32 t = msat((a.y - p.y) / (a.y - b.y)), r = mlerp(kr, wide, bell ? powf(t, 2.6f) : wide < 0.06f ? powf(t, 0.65f) : t); if (bell) r = mmax(r - 0.030f * gaussf(p.y - K.y - 0.04f, 0.14f), 0.066f); Vec3 cc = lerp(a, b, t); f32 leg = len(Vec2(q.x - cc.x, (q.z - cc.z) * 0.94f)) - r - (o - fit) * 0.8f; e = sd::smin(e, sd::smax(leg, (p.y - a.y) * 0.45f, 0.05f), 0.035f); }
+                return p.y < 0.86f ? sd::smax(e, mmin(0.0025f - fabsf(p.x), 0.795f + G - p.y), 0.010f) : e; };
+            f32 e = 0.24f + wide * 0.5f; w.box.add(Vec3(-e, hem - 0.01f, -e)); w.box.add(Vec3(e, top + 0.02f, e)); w.h = 0.0042f; B.wear.push_back(w);
+            if (g.boolean("belt", false) || g.has("beltColor")) { Garment k = w; k.kind = "belt"; k.mat = c.slot(M, g.str("beltMat", "leather"), at); k.col = g.color("beltColor", Vec3(1)); k.stripe = 0; k.th = 0.0050f; auto o2 = w.off; const f32 y0 = top - 0.052f; k.hem = 9; k.off = [=](Vec3 p) { return o2(p) + 0.0055f; }; k.region = [=](Vec3 p) { return mmax(y0 - p.y, p.y - y0 - 0.034f); }; k.dist = [=, off = k.off](Vec3 p) { f32 d = S->trunk(p); return d > 0.10f ? d - 0.05f : d - off(p); }; k.box = Box3(); k.box.add(Vec3(-0.21f, y0 - 0.01f, -0.18f)); k.box.add(Vec3(0.21f, y0 + 0.045f, 0.17f)); k.h = 0.0034f; B.wear.push_back(k); }
+        } else if (kind == "skirt") {
+            w.mat = tinted(c, M, g, "material", "cotton", at); const f32 hem = pick(g, "length", HEM, 0.50f, c, at) + G, top = g.f("rise", 1.07f) + G, flare = g.f("flare", 0.22f), th = 0.0055f; const int pl = mclamp(g.i("pleats", 14), 0, 80); w.th = th; w.hem = hem; w.skirt = true;
+            w.off = [=](Vec3 p) { return below(p) + 0.007f; }; w.region = [=](Vec3 p) { return mmax(mmax(hem - p.y, p.y - top), fabsf(p.x) - 0.60f); };
+            w.dist = [=, off = w.off](Vec3 p) { f32 y0 = 0.95f + G, k = msmooth(top - 0.02f, y0 - 0.02f, p.y), dy = mmax(0.0f, top - p.y), d = p.y > 0.80f ? S->trunk(p) : 1e9f, o = d < 0.1f ? off(p) : 0.008f, z = p.z - 0.010f, wx = 0.150f + 0.030f * msmooth(0, 0.12f, dy) + 0.012f + flare * dy, wz = 0.098f + 0.024f * msmooth(0, 0.12f, dy) + 0.012f + flare * dy, rr = sqrtf(sq(p.x / wx) + sq(z / wz)), an = atan2f(p.x, -z), e = (rr - 1) * mmin(wx, wz); f32 am = mmin(0.030f, 0.10f * dy * (0.3f + flare)); if (pl) e -= am * (0.5f * sinf(an * pl + 1.2f * gnoise(Vec3(an * 2, p.y * 1.5f, 1), sd)) + 0.35f * gnoise(Vec3(sinf(an) * 4, p.y * 2.5f, cosf(an) * 4), sd + 3)); if (d > 1e8f) return e; f32 b = d > 0.12f ? d - 0.05f : d - o; return sd::smin(mlerp(b, e, k), mmax(b, y0 - 0.06f - p.y), 0.02f); };
+            f32 e = 0.24f + flare * (top - hem) + 0.04f; w.box.add(Vec3(-e, hem - 0.01f, -e)); w.box.add(Vec3(e, top + 0.02f, e)); w.h = 0.0050f; B.wear.push_back(w);
+        } else if (kind == "shoes" || kind == "boots") {
+            const bool boot = kind == "boots"; w.mat = tinted(c, M, g, "material", "leather", at); w.mat2 = c.slot(M, g.str("soleMat", "plastic"), at); w.col = g.color("color", Vec3(1)); w.col2 = g.color("sole", Vec3(0.055f, 0.046f, 0.040f)); const f32 top = (boot ? g.f("height", 0.26f) : g.f("height", 0.082f)) + G, heel = g.f("heel", 0.022f); w.th = 0.005f; w.hem = 0; const Vec3 F = M.skel.b[HB_FOOTR].at; const f32 X = F.x;
+            auto foot = [=](Vec3 p) { Vec3 q(fabsf(p.x) - X, p.y, -p.z); f32 d = sd::cone(q, Vec3(0.000f, 0.046f + G, -0.038f), Vec3(0.004f, 0.036f + G, 0.090f), 0.0385f, 0.0370f); d = sd::smin(d, sd::ell(q - Vec3(-0.001f, 0.026f + G, 0.122f), Vec3(0.0465f, 0.0290f, 0.0600f)), 0.020f); d = sd::smin(d, sd::cone(q, Vec3(0.0f, 0.055f + G, -0.022f), Vec3(0.001f, 0.078f + G, 0.035f), 0.036f, 0.030f), 0.025f); f32 leg = S->body.eval(p) - (boot ? 0.011f : 0.0055f); return sd::smin(d, leg, 0.018f); };
+            w.off = [](Vec3) { return 0.006f; }; w.region = [=](Vec3 p) { f32 z = -p.z; return p.y - top - (boot ? 0.012f * sinf(z * 20) : z > 0.015f ? 0.55f * (z - 0.015f) : 0.10f * (0.015f - z)); };
+            w.dist = [=](Vec3 p) { f32 b = foot(p); return sd::smax(b, 0.0105f - p.y, 0.004f) - (boot ? 0.0016f * fold(Vec3(p.x * 10, p.y * 26, p.z * 10), sd) * msmooth(0.10f, 0.14f, p.y) : 0.0f); };
+            w.sole = [=](Vec3 p) { Vec2 q(fabsf(p.x) - X, -p.z); auto cap = [&](Vec2 a, Vec2 b, f32 ra, f32 rb) { Vec2 d = b - a; f32 t = msat(dot(q - a, d) / dot(d, d)); return len(q - a - d * t) - mlerp(ra, rb, t); }; f32 d = sd::smin(cap({0.000f, -0.038f}, {0.004f, 0.050f}, 0.0400f, 0.0385f), cap({0.003f, 0.080f}, {-0.002f, 0.138f}, 0.0490f, 0.0445f), 0.05f), t = -p.z < 0.022f ? heel * 0.55f + 0.004f : 0.0125f; d = sd::smax(d, mmax(p.y - 0.0135f, -p.y - 0.0f), 0.003f); (void)t; return d; };
+            w.box.add(Vec3(X - 0.10f, -0.002f, -0.24f)); w.box.add(Vec3(X + 0.10f, top + 0.05f, 0.13f)); w.foot = true; w.h = 0.0036f; B.wear.push_back(w);
+        } else if (kind == "hat") {
+            const FaceShape* F = &S->face; w.mat = tinted(c, M, g, "material", "felt", at); w.head = true; const f32 cr = g.f("crown", 0.115f), br = g.f("brim", 0.075f), curl = g.f("curl", 0.10f), up = g.f("lift", 0.020f), y0 = g.f("y", 0.048f), dent = g.f("dent", 0), front = g.f("frontOnly", 0), th = 0.0045f; w.th = th; w.hem = 9; w.bandY = y0;
+            w.off = [](Vec3) { return 0.0f; }; w.region = [](Vec3) { return 1.0f; };
+            w.dist = [=](Vec3 p) { Vec3 q = F->toQ(p); q = rot(qx(-0.10f), q - Vec3(0, y0, -0.012f)); f32 az = atan2f(q.x, q.z), r = len(Vec2(q.x, q.z)), a = 0.082f + up, b = 0.100f + up, e = a * b / sqrtf(sq(b * sinf(az)) + sq(a * cosf(az))), yy = q.y, taper = 1 - 0.16f * msat(yy / cr); f32 side = r - e * taper, tp = yy - cr + dent * expf(-sq(q.x / 0.022f)) * (0.5f + 0.5f * msat((q.z + 0.05f) / 0.12f)); f32 out = sd::smax(side, tp, 0.035f), shell = sd::smax(mmax(out, -out - th), -yy - 0.002f, 0.003f);
+                f32 rim = 1e9f; if (br > 0) { f32 w2 = br * (front > 0 ? msmooth(1.25f, 0.55f, fabsf(az)) : 1.0f), t = msat((r - e) / mmax(0.01f, br)), h = curl * br * t * t * (0.35f + 0.65f * sq(sinf(az))) - (front > 0 ? 0.20f * br * t : 0); rim = sd::smax(fabsf(yy - h) - th * 0.6f, mmax(r - e - w2, e - 0.012f - r), 0.004f); } return mmin(shell, rim); };
+            w.box.add(F->toP(Vec3(-0.12f - up - br, -0.03f, -0.13f - up - br))); w.box.add(F->toP(Vec3(0.12f + up + br, y0 + cr + 0.05f, 0.13f + up + br))); w.h = 0.0034f; B.wear.push_back(w);
+        } else c.error(at + ".kind", "不認得「" + kind + "」；可以用 top、robe、pants、skirt、shoes、boots、hat，或簡寫 tshirt、shirt、sweater、vest、jacket、coat、dress、shorts、trousers、jeans、sneakers、cap、beanie");
+    }
+}
+bool wearCovers(const HumanBuild& B, Vec3 p) {                                 // 這一塊皮膚有沒有被衣服蓋住
+    for (auto& g : B.wear) { if (g.head) continue; if (g.foot) { if (g.region(p) < -0.012f) return true; continue; } f32 r = g.region(p); if (r > -0.010f) continue; if (g.skirt && p.y < 0.90f && p.y < g.hem + 0.13f) continue; if (g.dist(p) < -0.002f) return true; } return false;
+}
+void buildWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string&) {
+    (void)c; Model& M = B.m; const HumanShape& S = B.shape; const int nb = HB_COUNT; const f32 dt = j.f("detail", 1.0f);
+    for (auto& g : B.wear) {
+        if (!g.made.idx.empty()) { Mesh m = g.made; m.setMat(g.mat); m.setColor(g.col); setWeights(m, nb, [&](Vec3 p, f32* w) { S.weights(p, w); }); smoothWeights(m, 4); M.mesh.append(m); continue; }
+        for (int side = 0; side < (g.foot ? 2 : 1); side++) for (int part = 0; part < (g.foot ? 2 : 1); part++) {
+            SdfOpt o; o.h = g.h * dt; o.lip = 1.9f; const f32 th = g.th; Box3 bx = g.box; if (side) { f32 a = bx.lo.x; bx.lo.x = -bx.hi.x; bx.hi.x = -a; } if (part) { bx.hi.y = 0.018f; o.h = 0.003f; }
+            Mesh m = meshSdf([&](Vec3 p) { if (part) return g.sole(p); f32 d = g.dist(p); if (g.head) return d; f32 r = g.region(p); return sd::smax(mmax(d, -d - mmax(th, 0.010f)), r, 0.002f); }, bx, o); if (m.idx.empty()) continue;
+            if (!part && !g.head) parallelFor(m.p.size(), [&](size_t i) {         // 邊緣的頂點移到「布面」和「剪裁線」真正的交線上，邊才會整齊
+                Vec3 p = m.p[i]; f32 d = g.dist(p), r = g.region(p); if (fabsf(d) > o.h * 0.75f || fabsf(r) > o.h * 0.75f) return; Vec3 q = p; for (int k = 0; k < 5; k++) { d = g.dist(q); Vec3 a = sdfGrad(g.dist, q, 0.002f); q -= a * (d / mmax(0.2f, dot(a, a))); r = g.region(q); a = sdfGrad(g.region, q, 0.002f); q -= a * (r / mmax(0.2f, dot(a, a))); } if (dist(p, q) < o.h * 1.3f) { m.p[i] = q; m.n[i] = norm(sdfGrad(g.dist, q, 0.004f)); }
+            }, 128);
+            const u32 mat = part ? g.mat2 : g.mat;
+            parallelFor(m.p.size(), [&](size_t i) { Vec3 p = m.p[i]; f32 a = atan2f(p.x, -p.z), ax = fabsf(p.x); m.uv[i] = g.head ? Vec2(a * 0.1f, p.y) : ax > 0.205f && p.y > 1.30f ? Vec2(atan2f(p.y - 1.45f, p.z) * 0.05f, ax) : Vec2(a * 0.15f, p.y); Vec3 col = part ? g.col2 : g.col; if (g.head && fabsf(S.face.toQ(p).y - g.bandY - 0.012f) < 0.012f) col = g.col2; m.c[i] = packRgba(col); m.aux[i] = packAux(mat); }, 512);
+            if (g.head) { Skin4 k; k.j[0] = k.j[1] = k.j[2] = k.j[3] = HB_HEAD; m.skin.assign(m.p.size(), k); }
+            else setWeights(m, nb, [&](Vec3 p, f32* w) {
+                if (g.foot) { bool L = p.x < 0; if (p.y > 0.095f) { S.body.weights(p, w); return; } f32 k = msmooth(0.085f, 0.125f, -p.z); w[L ? HB_FOOTL : HB_FOOTR] = 1 - k; w[L ? HB_TOEL : HB_TOER] = k; return; }
+                if (g.skirt && p.y < 0.96f) { Vec3 q(mmax(0.075f, fabsf(p.x) * 0.8f), mmax(p.y, 0.20f), p.z * 0.8f); f32 v[HB_COUNT] = {0}; S.weights(q, v); f32 th = v[HB_LEGR] + v[HB_LEGL], sh = v[HB_SHINR] + v[HB_SHINL] + v[HB_FOOTR] + v[HB_FOOTL], t = 0; for (int i = 0; i < HB_COUNT; i++) t += v[i]; th /= t; sh /= t; f32 r = msmooth(-0.13f, 0.13f, p.x); w[HB_HIPS] = mmax(0.0f, 1 - th - sh); w[HB_LEGR] = th * r; w[HB_LEGL] = th * (1 - r); w[HB_SHINR] = sh * r; w[HB_SHINL] = sh * (1 - r); return; }      // 大腿、小腿的比例照身體，左右之間抹開
+                S.weights(p, w); });
+            if (!g.head) smoothWeights(m, g.foot ? 2 : g.skirt ? 14 : 6);
+            M.mesh.append(m);
+        }
+    }
+    for (auto& b : B.buttons) for (int i = 0; i < b.n; i++) {                  // 鈕扣：沿著前襟一排
+        f32 y = mlerp(b.y0, b.y1, b.n > 1 ? (f32)i / (b.n - 1) : 0.5f), lo = -0.30f, hi = 0; for (int k = 0; k < 24; k++) { f32 m = (lo + hi) * 0.5f; (b.dist(Vec3(0, y, m)) < 0 ? hi : lo) = m; } Mesh m = mkLathe({{0, 0}, {0.0058f, 0}, {0.0062f, 0.0012f}, {0.0052f, 0.0024f}, {0, 0.0020f}}, 20); m.transform(mtrs(Vec3(0, y, lo - 0.0002f), qx(-PI * 0.5f))); m.setMat(b.mat); m.setColor(b.col); setWeights(m, nb, [&](Vec3 p, f32* w) { S.weights(p, w); }); M.mesh.append(m);
+    }
+}
+}  // namespace i2m

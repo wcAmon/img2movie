@@ -1,0 +1,30 @@
+{
+  "title": "會動的物件測試", "size": [1280, 720], "fps": 24, "duration": 8,
+  "sky": { "azimuth": 130, "elevation": 35, "sunPower": 1.0, "skyPower": 5, "clouds": 0.45, "puffy": 1 },
+  "grade": { "exposure": 0.55 },
+  "ground": { "size": 80, "material": "grassy" },
+  "materials": { "grassy": { "from": "asphalt", "color": "#6d6f70" }, "carpaint": { "from": "paint", "color": "#1f6fb5", "rough": 0.12 }, "seat": { "from": "plastic", "color": "#3a332e" } },
+  "paths": { "road": [[-14, 1], [-4, 0.5], [2, -1], [6, -6], [7, -16]] },
+  "models": {
+    "car": { "make": "shape", "material": "carpaint", "parts": [
+      { "extrude": [[-2.05,0.35],[2.05,0.35],[2.1,0.62],[2.0,0.80],[1.05,0.92],[-1.25,0.95],[-2.0,0.90],[-2.12,0.62]], "depth": 1.62, "turn": [0, 90, 0] },
+      { "box": [0.05, 0.62, 0.06], "at": [0.70, 1.14, -0.72], "turn": [38,0,0], "mirror": "x" }, { "box": [0.05, 0.56, 0.06], "at": [0.70, 1.16, 0.98], "turn": [-24,0,0], "mirror": "x" }, { "box": [0.05, 0.50, 0.06], "at": [0.72, 1.17, 0.2], "mirror": "x" },
+      { "box": [1.44, 0.05, 1.45], "at": [0, 1.42, 0.15], "round": 0.02 },
+      { "box": [1.36, 0.012, 0.62], "at": [0, 1.14, -0.72], "turn": [-52,0,0], "material": "glass" }, { "box": [0.012, 0.46, 1.5], "at": [0.70, 1.18, 0.15], "mirror": "x", "material": "glass" }, { "box": [1.36, 0.012, 0.56], "at": [0, 1.16, 0.98], "turn": [66,0,0], "material": "glass" },
+      { "box": [0.48, 0.12, 0.5], "at": [0.35, 0.98, 0.1], "mirror": "x", "material": "seat", "round": 0.04 }, { "box": [0.48, 0.5, 0.12], "at": [0.35, 1.16, 0.36], "mirror": "x", "material": "seat", "round": 0.04 },
+      { "ball": 0.09, "at": [0.6, 0.68, -2.05], "mirror": "x", "material": "light" }, { "box": [1.7, 0.14, 0.12], "at": [0, 0.42, -2.08], "mirror": "z", "material": "chrome", "round": 0.03 } ] },
+    "wheel": { "make": "shape", "parts": [ { "torus": [0.24, 0.085], "turn": [0,0,90], "material": "rubber" }, { "cylinder": [0.20, 0.12], "turn": [0,0,90], "material": "steel" }, { "box": [0.14, 0.32, 0.05], "at": [0,0,0], "material": "chrome", "repeat": { "count": 3, "turn": [60,0,0] } } ] },
+    "tower": { "make": "shape", "material": "plaster", "parts": [ { "cone": [1.1, 0.7, 5], "at": [0, 2.5, 0], "sides": 40 }, { "cone": [0.95, 0.02, 1], "at": [0, 5.5, 0], "material": "brick" }, { "box": [0.7, 1.7, 0.1], "at": [0, 0.85, -1.05], "material": "rubber" } ] },
+    "door": { "make": "shape", "material": "planks", "parts": [ { "box": [0.7, 1.7, 0.05], "at": [0.35, 0.85, 0] }, { "ball": 0.03, "at": [0.62, 0.85, -0.05], "material": "gold" } ] },
+    "blade": { "make": "shape", "material": "wood", "parts": [ { "box": [0.08, 2.3, 0.05], "at": [0, 1.15, 0], "repeat": { "count": 4, "turn": [0,0,90] } }, { "box": [0.5, 1.7, 0.015], "at": [0.24, 1.35, 0], "repeat": { "count": 4, "turn": [0,0,90] }, "material": "cloth", "color": "#efe6d0" }, { "cylinder": [0.12, 0.3], "turn": [90,0,0] } ] },
+    "chair": { "make": "shape", "material": "wood", "parts": [ { "box": [0.42, 0.04, 0.42], "at": [0, 0.45, 0] }, { "box": [0.04, 0.45, 0.04], "at": [0.18, 0.22, 0.18], "mirror": "xz" }, { "box": [0.42, 0.45, 0.04], "at": [0, 0.72, 0.19] } ] },
+    "set": { "make": "group", "items": [ { "model": { "make": "shape", "material": "wood", "parts": [ { "cylinder": [0.5, 0.04], "at": [0, 0.74, 0] }, { "cylinder": [0.05, 0.72], "at": [0, 0.36, 0] } ] } }, { "model": "chair", "turn": 180, "at": [0,0,0], "repeat": { "ring": 4, "radius": 0.75 } } ] }
+  },
+  "place": [ { "model": "tower", "at": [-3, 0, -6] }, { "model": "set", "at": [2.4, 0, 2.2] } ],
+  "actors": [
+    { "id": "car", "make": "prop", "path": "road", "speed": 3.2, "start": 3, "model": "car", "parts": [ { "id": "fl", "model": "wheel", "at": [0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [-0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [0.78, 0.325, 1.3], "roll": 0.325 }, { "model": "wheel", "at": [-0.78, 0.325, 1.3], "roll": 0.325 } ] },
+    { "id": "mill", "make": "prop", "at": [-3, 4.6, -4.95], "model": "blade", "parts": [], "keys": [ { "t": 0, "turn": [0,0,0] }, { "t": 8, "turn": [0,0,480] } ], "ease": 0 },
+    { "id": "door", "make": "prop", "at": [-3.35, 0, -4.86], "model": "door", "keys": [ { "t": 1, "turn": 0 }, { "t": 3, "turn": -100 } ] }
+  ],
+  "shots": [ { "from": 0, "to": 8, "at": [2.0, 1.9, 7.6], "look": [-1.2, 1.3, -1.5], "fov": 48 } ]
+}

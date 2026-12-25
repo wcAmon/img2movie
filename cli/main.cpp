@@ -1,0 +1,136 @@
+// img2movie：命令列工具。不帶參數會印出說明。
+#include <unistd.h>
+
+#include "../engine/scene/export.h"
+#include "cli.h"
+using namespace i2m;
+
+std::vector<f32> i2m::nums(const std::string& s) { std::vector<f32> r; const char* p = s.c_str(); while (*p) { char* e; f32 v = strtof(p, &e); if (e == p) { p++; continue; } r.push_back(v); p = e; } return r; }
+int i2m::report(Film& f) {
+    for (auto& e : f.ctx.errors) LOG("✗ %s", e.c_str());
+    for (auto& e : f.warnings) LOG("· %s", e.c_str());
+    return f.ctx.errors.empty() ? 0 : 1;
+}
+std::string i2m::selfPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1); return n > 0 ? std::string(b, (size_t)n) : "img2movie"; }
+bool i2m::useShots(Film& F, const std::string& file) {
+    Json j; std::string err; if (!Json::load(file, j, &err)) { LOG("%s", err.c_str()); return false; }
+    std::vector<Shot> s; const Json& list = j.isObj() ? j["shots"] : j; if (!F.parseShots(list, s, file) || s.empty()) { LOG("%s 裡沒有可以用的鏡頭", file.c_str()); report(F); return false; }
+    F.shots = s; return true;
+}
+bool i2m::openFilm(const Args& a, Film& F) {
+    for (auto& o : a.opt) if (o.first == "set") { size_t e = o.second.find('='); if (e != std::string::npos) F.overrides.push_back({o.second.substr(0, e), o.second.substr(e + 1)}); }
+    if (a.has("actors")) { std::string v = a.str("actors") + ","; for (size_t i = 0, e; (e = v.find(',', i)) != std::string::npos; i = e + 1) if (e > i) F.only.push_back(v.substr(i, e - i)); if (F.only.empty()) F.only.push_back("none"); }      // --actors horse,reins 或 none
+    F.world.useCache = !a.has("fresh"); bool ok = F.load(a.pos[0]); report(F);
+    return ok && (!a.has("shots") || useShots(F, a.str("shots")));
+}
+// 參考圖和算出來的圖：分成 4×3 格比平均亮度與顏色（線性），給人或 agent 調光用
+static void compareStats(const Image& a, const Image& b) {
+    auto lin = [](u8 v) { f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f); }; const int X = 4, Y = 3; LOG("亮度與顏色（左：參考、右：現在；倍率＝參考／現在）"); f64 ta = 0, tb = 0;
+    for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) { f64 s[2][3] = {{0, 0, 0}, {0, 0, 0}}; int n = 0; for (int v = a.h * y / Y; v < a.h * (y + 1) / Y; v += 3) for (int u = a.w * x / X; u < a.w * (x + 1) / X; u += 3) { for (int c = 0; c < 3; c++) { s[0][c] += lin(a.at(u, v)[c]); s[1][c] += lin(b.at(u, v)[c]); } n++; }
+        f64 l[2]; for (int k = 0; k < 2; k++) { for (int c = 0; c < 3; c++) s[k][c] /= n; l[k] = 0.2126 * s[k][0] + 0.7152 * s[k][1] + 0.0722 * s[k][2]; } ta += l[0]; tb += l[1]; LOG("  第 %d 列第 %d 欄  亮度 %.3f｜%.3f（×%.2f）  紅/綠 %.2f｜%.2f  藍/綠 %.2f｜%.2f", y + 1, x + 1, l[0], l[1], l[0] / mmax(l[1], 1e-4), s[0][0] / s[0][1], s[1][0] / s[1][1], s[0][2] / s[0][1], s[1][2] / s[1][1]); }
+    LOG("  整張  %.3f｜%.3f（×%.2f）", ta / 12, tb / 12, ta / mmax(tb, 1e-4));
+}
+// 世界座標 w 是什麼東西：範圍包得住它的物件裡，頂點離它最近的那個
+static std::string whatIs(Film& F, Vec3 w, f32 t) {
+    std::map<const Model*, std::string> names; for (auto& m : F.models) names[m.second.get()] = m.first;
+    struct Hit { f32 d; std::string s; }; std::vector<Hit> hits;
+    for (auto& it : F.items) {
+        auto test = [&](const Mesh& m, const Mat34& xf) {
+            if (m.idx.empty()) return; f32 sc = len(xf.col(1)); Vec3 q = inverse(xf).pt(w); Box3 b = m.bounds(); f32 e = 0.06f / mmax(sc, 1e-3f);
+            if (q.x < b.lo.x - e || q.y < b.lo.y - e || q.z < b.lo.z - e || q.x > b.hi.x + e || q.y > b.hi.y + e || q.z > b.hi.z + e) return;
+            f32 d = 1e9f; for (auto& p : m.p) d = mmin(d, len2(p - q)); hits.push_back({sqrtf(d) * sc, it.id.empty() ? names[it.model] : it.id + (names[it.model].empty() || names[it.model] == it.id ? "" : "（模型 " + names[it.model] + "）")});
+        };
+        test(it.model->mesh, it.xf); for (auto& p : it.model->parts) test(p.mesh, it.xf * mtrs(p.pivot));
+    }
+    F.evalActors(t);
+    for (auto& a : F.actors) { auto rs = a->rigids(); for (size_t k = 0; k < rs.size(); k++) { Film::Item it; it.model = rs[k].model; it.id = "角色 " + a->id; for (int e = -1; e < (int)it.model->parts.size(); e++) { const Mesh& m = e < 0 ? it.model->mesh : it.model->parts[(size_t)e].mesh; if (m.idx.empty()) continue; Mat34 xf = a->rigid((int)k) * mtrs(e < 0 ? Vec3() : it.model->parts[(size_t)e].pivot); Vec3 q = inverse(xf).pt(w); f32 sc = len(xf.col(1)), d = 1e9f; for (auto& p : m.p) d = mmin(d, len2(p - q)); if (sqrtf(d) * sc < 0.5f) hits.push_back({sqrtf(d) * sc, it.id}); } } }
+    for (auto& a : F.actors) { Xf r = a->root(t); Vec3 d = w - r.p; if (a->order() <= 1 && hypotf(d.x, d.z) < 1.3f && d.y > 0.02f && d.y < 2.6f) hits.push_back({0.05f, "角色 " + a->id + " 附近"}); }
+    std::sort(hits.begin(), hits.end(), [](const Hit& x, const Hit& y) { return x.d < y.d; });
+    std::string s; for (size_t i = 0, n = 0; i < hits.size() && n < 3; i++) { if (s.find(hits[i].s) != std::string::npos) continue; s += (n++ ? "；" : "") + hits[i].s + strf("（%.0f 公分）", hits[i].d * 100); }
+    return s.empty() ? "地面，或附近沒有東西" : s;
+}
+static int cmdLook(const Args& a) {
+    if (a.pos.empty()) { LOG("用法：img2movie look 影片.json [--t 秒] [--size 1280x720] [--spp 64] [--cam x,y,z,看x,看y,看z,視角] [--out 檔案]"); return 2; }
+    Film F; if (a.has("quick")) { auto q = nums(a.str("t", "0")); f32 lo = 1e9f, hi = 0; for (f32 v : q) { lo = mmin(lo, v); hi = mmax(hi, v); } F.world.simFrom = lo - 0.05f; F.world.simTo = hi + 0.1f; }      // 只模擬要看的那一段
+    if (!openFilm(a, F)) return 1;
+    Renderer R; std::string err; if (!R.init(&err)) { LOG("%s", err.c_str()); return 1; }
+    Stage S; if (!S.attach(R, F, &err)) { LOG("%s", err.c_str()); return 1; }
+    RenderJob j; auto sz = nums(a.str("size", strf("%d %d", F.width * 2 / 3, F.height * 2 / 3))); j.w = (int)sz[0] & ~1; j.h = sz.size() > 1 ? (int)sz[1] & ~1 : j.w * 9 / 16; j.spp = (int)a.num("spp", 64); j.slices = (int)a.num("slices", 1); j.debug = (int)a.num("debug", 0); j.batch = (int)a.num("batch", 4);
+    if (a.has("exposure")) { GradeDesc g = F.grade; g.exposure = a.num("exposure", g.exposure); R.setGrade(g); }
+    auto ts = nums(a.str("t", "0")); auto cv = nums(a.str("cam")); Image im; std::string out = a.str("out", "out/look.png");
+    for (size_t i = 0; i < ts.size(); i++) {
+        Camera c; if (cv.size() >= 6) { c.pos = {cv[0], cv[1], cv[2]}; c.q = qlook(Vec3(cv[3], cv[4], cv[5]) - c.pos); c.fovy = cv.size() > 6 ? cv[6] : 40; }
+        f64 t0 = nowSec(); renderFrame(S, ts[i], j, im, cv.size() >= 6 ? &c : nullptr);
+        // --pick "x,y x,y"：畫面上這幾點在世界的哪裡、是什麼（0–1 的比例，或像素）
+        if (a.has("pick")) { auto pk = nums(a.str("pick")); for (size_t k = 0; k + 1 < pk.size(); k += 2) { f32 u = pk[k], v = pk[k + 1]; if (u > 1 || v > 1) { u /= j.w; v /= j.h; } Vec3 w; f32 z = 0; if (R.pick((int)(u * j.w), (int)(v * j.h), &w, &z)) LOG("  (%.3f, %.3f) → [%.2f, %.2f, %.2f]，離鏡頭 %.2f 公尺：%s", u, v, w.x, w.y, w.z, z, whatIs(F, w, ts[i]).c_str()); else LOG("  (%.3f, %.3f) → 天空", u, v); } }
+        if (a.has("compare") && !F.refImage.empty()) {                       // 和參考圖並排（上：參考、下：算出來的）
+            Image ref; if (loadImage(joinPath(F.dir, F.refImage), ref, &err)) { Image q = resize(ref, j.w, j.h), sh(j.w, j.h * 2); compareStats(q, im); blit(sh, q, 0, 0); blit(sh, im, 0, j.h); im = sh; } else LOG("%s", err.c_str());
+        }
+        std::string o = out; if (ts.size() > 1) { size_t d = o.rfind('.'); o = o.substr(0, d) + strf("_%05.2f", ts[i]) + o.substr(d); }
+        writeImage(o, im); LOG("t=%.2f → %s（%d×%d、%d 次取樣、%.0f ms；每批 %d 次 %.1f ms）", ts[i], o.c_str(), im.w, im.h, j.spp, (nowSec() - t0) * 1e3, j.batch, R.stats.msTrace);
+    }
+    LOG("顯存用了 %.2f GB", R.vk.allocated / 1e9);
+    return 0;
+}
+// 單看一個模型：四個方向拼成一張
+static int cmdModel(const Args& a) {
+    if (a.pos.empty()) { LOG("用法：img2movie model '{\"make\":\"rock\"}' 或 影片.json 模型名 [--views 4] [--out 檔案] [--turn 度]"); return 2; }
+    GenCtx c; c.materials = stdMaterials(); Model m; Json doc, def; std::string err;
+    if (a.pos[0][0] == '{') { def = Json::parse(a.pos[0], &err); if (!err.empty()) { LOG("%s", err.c_str()); return 1; } }
+    else { if (!Json::load(a.pos[0], doc, &err)) { LOG("%s", err.c_str()); return 1; } for (auto& k : doc["materials"].k) { const Json& q = doc["materials"][k]; std::string b = q.str("from", k); c.materials[k] = parseMaterial(q, c.materials.count(b) ? c.materials[b] : Material()); } if (a.pos.size() < 2) { LOG("要寫模型名"); return 1; } def = doc["models"][a.pos[1]]; }
+    f64 t0 = nowSec(); generate(c, def, m, "model"); for (auto& e : c.errors) LOG("✗ %s", e.c_str());
+    if (m.mesh.idx.empty() && m.parts.empty()) return 1;
+    Box3 b = m.mesh.idx.empty() ? Box3() : m.mesh.bounds(); size_t nt = m.mesh.tris(); for (auto& p : m.parts) if (!p.mesh.idx.empty()) { Box3 q = p.mesh.bounds(); b.add(q.lo + p.pivot); b.add(q.hi + p.pivot); nt += p.mesh.tris(); }
+    LOG("%.3f M 三角形、%zu 塊，%.2f 秒；範圍 (%.2f %.2f %.2f)–(%.2f %.2f %.2f)", nt / 1e6, m.parts.size() + 1, nowSec() - t0, b.lo.x, b.lo.y, b.lo.z, b.hi.x, b.hi.y, b.hi.z);
+    Renderer R; if (!R.init(&err)) { LOG("%s", err.c_str()); return 1; }
+    std::vector<Material> mats = m.mats; Material fl; fl.base = Vec3(0.22f); fl.rough = 0.9f; mats.push_back(fl); R.setMaterials(mats);
+    std::vector<RInst> in; auto add = [&](const Mesh& q, Vec3 at, u32 mb) { if (q.idx.empty()) return; RInst r; r.mesh = R.addMesh(q); r.xf = r.prev = mtrs(at); r.matBase = mb; in.push_back(r); };
+    add(m.mesh, Vec3(), 0); for (auto& p : m.parts) add(p.mesh, p.pivot, 0); if (!a.has("nofloor")) add(mkGrid(60, 60, 2, 2), Vec3(0, b.lo.y, 0), (u32)m.mats.size()); R.buildStatic();
+    SkyDesc sd; sd.azimuth = a.num("sun", 130); sd.elevation = a.num("elevation", 42); sd.skyPower = a.num("sky", sd.skyPower); sd.sunPower = a.num("sunpower", sd.sunPower); SkyMap sm; bakeSky(sd, sm); R.setSky(sm); GradeDesc g; g.exposure = a.num("exposure", 0.17f); g.vignette = 0; g.grain = 0; R.setGrade(g);
+    auto tn = nums(a.str("turns")); int n = tn.empty() ? (int)a.num("views", 4) : (int)tn.size(), sz = (int)a.num("px", 720), cols = n <= 3 ? n : (n + 1) / 2, rows = (n + cols - 1) / cols; Image sheet(cols * sz, rows * sz), im; R.resize(sz, sz); RenderOpt o; o.debug = (int)a.num("debug", 0); int spp = (int)a.num("spp", 48);
+    auto fc = nums(a.str("focus")); Vec3 ct = b.center(); f32 rad = len(b.size()) * 0.5f; if (fc.size() >= 4) { ct = {fc[0], fc[1], fc[2]}; rad = fc[3]; }
+    for (int i = 0; i < n; i++) {
+        f32 an = (tn.empty() ? a.num("turn", 25) + i * 360.0f / n : tn[(size_t)i]) * DEG, el = a.num("pitch", 14) * DEG; Camera cm; cm.fovy = 28; Vec3 d(sinf(an) * cosf(el), sinf(el), cosf(an) * cosf(el)); cm.pos = ct + d * (rad / sinf(cm.fovy * DEG * 0.5f) * 1.02f); cm.q = qlook(-d); R.setCamera(cm); R.frameScene(in); for (int s = 0; s < spp; s += 8) R.trace(s, 8, s == 0, o); R.finish(spp, o, sz, sz); R.readback(im); blit(sheet, im, (i % cols) * sz, (i / cols) * sz);
+    }
+    std::string out = a.str("out", "out/model.png"); writeImage(out, sheet); LOG("→ %s", out.c_str());
+    return 0;
+}
+// 整個場景寫成 .glb：在 Blender 裡看、量尺寸、調攝影機（調好再匯出，影片檔的鏡頭寫 "glb": "檔案.glb" 就能用）
+static int cmdExport(const Args& a) {
+    if (a.pos.empty()) { LOG("用法：img2movie export-glb 影片.json [--t 秒] [--out 檔案.glb] [--still 不要動畫] [--keep 0.3 減面] [--only id,id] [--skip id,id] [--no-hair]"); return 2; }
+    Film F; F.path = a.pos[0]; f32 t = a.num("t", 0); if (!a.has("full")) { F.world.simFrom = mmax(0.0f, t - 0.6f); F.world.simTo = t + 0.1f; } if (!F.load(a.pos[0])) return report(F); if (a.has("full") == false && t <= 0) t = 0;
+    GlbExport o; o.t = t; o.anim = !a.has("still"); o.hair = !a.has("no-hair"); o.keep = mclamp(a.num("keep", 1), 0.005f, 1.0f); auto list = [](const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { size_t e = mmin(s.find(',', i), s.size()); if (e > i) v.push_back(s.substr(i, e - i)); i = e + 1; } return v; }; o.only = list(a.str("only")); o.skip = list(a.str("skip"));
+    std::string out = a.str("out", "out/scene.glb"), err, sum; if (!exportGlb(F, out, o, &err, &sum)) { LOG("%s", err.c_str()); return 1; } LOG("→ %s（%s）", out.c_str(), sum.c_str()); return 0;
+}
+static int cmdCheck(const Args& a) {
+    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--full 連布料模擬一起跑]"); return 2; }
+    gVerbose = true; Film F; if (!a.has("full")) { F.world.simFrom = 0; F.world.simTo = 0.1f; }      /* 只檢查，不跑整段模擬 */
+    F.load(a.pos[0]); int r = report(F); LOG(r ? "有錯" : "可以拍"); return r;
+}
+struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };
+static const Cmd CMDS[] = {
+    {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
+    {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
+    {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
+    {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
+    {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
+    {"look", cmdLook, "t size spp slices shutter cam compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--compare] [--pick \"x,y\"]"},
+    {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
+    {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
+    {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
+    {"export-glb", cmdExport, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
+};
+static bool goodOpts(const Cmd& c, const Args& a) {
+    bool ok = true; for (auto& o : a.opt) { std::string l = std::string(" ") + c.opts + " "; if (o.first == "help" || l.find(" " + o.first + " ") != std::string::npos) continue; LOG("%s 沒有 --%s 這個選項。可以用：%s", c.name, o.first.c_str(), *c.opts ? c.opts : "（沒有選項）"); ok = false; } return ok;
+}
+int main(int argc, char** argv) {
+    Args a; std::string cmd = argc > 1 ? argv[1] : "";
+    for (int i = 2; i < argc; i++) { std::string s = argv[i]; if (s == "-v") { gVerbose = true; continue; } if (s.rfind("--", 0) == 0) { std::string v; size_t eq = s.find('='); if (eq != std::string::npos) { a.opt.push_back({s.substr(2, eq - 2), s.substr(eq + 1)}); continue; } if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) v = argv[++i]; a.opt.push_back({s.substr(2), v}); } else a.pos.push_back(s); }
+    try {
+        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help")) a.pos.clear(); return c.fn(a); }
+    } catch (std::exception& e) { LOG("失敗：%s", e.what()); return 1; }
+    if (!cmd.empty() && cmd != "help" && cmd != "--help" && cmd != "-h") LOG("沒有「%s」這個指令", cmd.c_str());
+    LOG("img2movie 指令 …（指令 --help 看用法；-v 多印一點）"); for (auto& c : CMDS) LOG("  %-11s %s", c.name, c.help);
+    if (cmd.empty() || cmd == "help" || cmd == "--help" || cmd == "-h") return 0;
+    return 2;
+}

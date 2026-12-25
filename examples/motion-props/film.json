@@ -1,0 +1,21 @@
+{
+  "title": "動作測試", "size": [1280, 720], "fps": 24, "duration": 8,
+  "sky": { "azimuth": 320, "elevation": 42, "skyPower": 5 }, "grade": { "exposure": 0.6 },
+  "models": {
+    "floor": { "make": "shape", "material": "concrete", "parts": [ { "box": [30, 0.1, 30], "at": [0, -0.05, 0], "round": 0 } ] },
+    "cart": { "make": "shape", "material": "planks", "parts": [ { "box": [1.1, 0.08, 1.8], "at": [0, 0.55, 0] }, { "box": [0.9, 0.06, 0.35], "at": [0, 0.95, 0.3] }, { "box": [0.05, 0.36, 0.3], "at": [0.4, 0.76, 0.3], "mirror": "x" } ] },
+    "wheel": { "make": "shape", "material": "wood", "parts": [ { "torus": [0.34, 0.035], "turn": [0, 0, 90] }, { "cylinder": [0.05, 0.12], "turn": [0, 0, 90] }, { "box": [0.03, 0.66, 0.035], "repeat": { "count": 3, "step": [0, 0, 0], "turn": [60, 0, 0] } } ] },
+    "umbrella": { "make": "shape", "parts": [ { "cylinder": [0.008, 0.85], "at": [0, 0.36, 0], "material": "wood" }, { "lathe": [ [0.0, 0.82], [0.2, 0.79], [0.38, 0.70], [0.5, 0.58], [0.495, 0.58], [0.37, 0.69], [0.2, 0.78], [0.0, 0.81] ], "sides": 8, "color": "#b23a2e", "material": "cloth" } ] }
+  },
+  "place": [ { "model": "floor" } ],
+  "actors": [
+    { "id": "walker", "make": "human", "at": [-1.6, 2.2], "turn": 0, "motion": "stroll", "body": { "sex": "male" }, "wear": [ { "kind": "jeans" }, { "kind": "tshirt", "color": "#d8d2c0" }, { "kind": "sneakers" } ] },
+    { "id": "waver", "make": "human", "at": [0.0, 0.0], "turn": 180, "height": 1.62, "hairStyle": "ponytail", "wear": [ { "kind": "dress", "color": "#3f6b8a" }, { "kind": "shoes" } ],
+      "pose": [ { "t": 0, "base": "stand" }, { "t": 1.5, "base": "stand", "RightArm": [0, 20, 40], "RightForeArm": [0, 0, 70] }, { "t": 2.0, "base": "stand", "RightArm": [0, 20, 40], "RightForeArm": [0, 0, 100] }, { "t": 2.5, "base": "stand", "RightArm": [0, 20, 40], "RightForeArm": [0, 0, 60] }, { "t": 3, "base": "stand", "RightArm": [0, 20, 40], "RightForeArm": [0, 0, 100] }, { "t": 4.5, "base": "stand" } ] },
+    { "id": "cart", "make": "prop", "parts": [ { "id": "body", "model": "cart" }, { "id": "wl", "model": "wheel", "at": [-0.6, 0.36, 0], "roll": 0.36 }, { "id": "wr", "model": "wheel", "at": [0.6, 0.36, 0], "roll": 0.36 } ], "keys": [ { "t": 0, "at": [1.6, 0, 2.5], "turn": 0 }, { "t": 8, "at": [1.6, 0, -3.5], "turn": 0 } ], "ease": 0 },
+    { "id": "rider", "make": "human", "on": "cart", "at": [0, 0.59, 0.05], "pose": "sit", "seat": 0.39, "wear": [ { "kind": "trousers", "color": "#4a4038" }, { "kind": "sweater", "color": "#8a6a45" }, { "kind": "boots" }, { "kind": "cap", "color": "#5a6b4a" } ], "body": { "sex": "male" } },
+    { "id": "lady", "make": "human", "at": [-0.9, 0.4], "turn": 150, "pose": "stand", "hands": { "right": { "at": [0.22, 1.12, 0.30] } }, "wear": [ { "kind": "coat", "color": "#a8825a" }, { "kind": "boots" } ] },
+    { "id": "umb", "make": "prop", "model": "umbrella", "hold": { "of": "lady.hand.R", "upright": 0.9 } }
+  ],
+  "shots": [ { "from": 0, "to": 8, "at": [0.4, 1.5, 6.2], "look": [0.1, 0.9, 0], "fov": 36 } ]
+}

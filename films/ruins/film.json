@@ -1,0 +1,163 @@
+{
+  // 參考圖：牽馬的女子走過長滿植物的羅馬遺跡
+  "title": "遺跡裡的早晨",
+  "size": [1920, 1080], "fps": 24, "duration": 32,
+  "reference": { "image": "reference.jpg", "time": 16 },
+  "sky": { "azimuth": 322, "elevation": 37, "haze": 1.6, "sunSize": 0.9, "sunPower": 1.45, "sunTint": [1.0, 0.89, 0.70], "skyPower": 7.0, "skyTint": [1.20, 1.0, 0.76] },
+  "fog": { "density": 0.0030, "base": 0, "height": 10, "forward": 0.70, "color": [1.0, 0.97, 0.88], "ambient": 0.24, "maxDist": 80, "noise": 0.5, "noiseScale": 0.25 },
+  "grade": { "exposure": 0.88, "bloom": 0.07, "vignette": 0.25, "grain": 0.015, "contrast": 1.12, "saturation": 1.0, "warmth": 0.05 },
+  "render": { "spp": 64, "slices": 8, "shutter": 0.4 },
+  "wind": { "dir": [-1, 0, 0.35], "strength": 0.8, "gust": 0.7, "speed": 2.2 },
+  "paths": {
+    "walk": [[-7.5, -21.5], [-6.9, -18.3], [-5.5, -14.8], [-3.9, -11.6], [-3.05, -9.3], [-1.45, -6.85], [0.46, -4.4], [2.1, -2.1], [3.7, 0.4], [5.1, 3.4], [6.0, 7.0], [6.4, 11.0], [6.4, 15.5]],
+    "road": [[-7.7, -24], [-6.95, -18.3], [-5.55, -14.8], [-4.0, -11.6], [-3.15, -9.3], [-1.6, -6.85], [0.25, -4.45], [1.95, -2.1], [3.6, 0.4], [5.0, 3.4], [5.9, 7.0], [6.3, 11.0], [6.3, 18]]
+  },
+  "ground": {
+    "size": 120, "cell": 0.07, "inner": 15, "noise": 0.09, "noiseScale": 2.6, "seed": 4, "hillStart": 24, "hillHeight": 3.2, "pave": 0.012,
+    "roads": [{ "path": "road", "width": 2.0, "blend": 0.9 }],
+    "flats": [{ "at": [-7.6, 0.42, -19.2], "radius": 8.8, "blend": 1.0 }],
+    "bumps": [{ "at": [-4.2, 0, -5.4], "radius": 2.2, "height": 0.28 }, { "at": [4.4, 0, -9.5], "radius": 2.6, "height": 0.20 }, { "at": [2.6, 0, -6.2], "radius": 1.4, "height": 0.10 }]
+  },
+  "materials": {
+    "stone": { "color": "#aea084", "color2": "#5a5140", "color3": "#4a5520" },
+    "paving": { "from": "stone", "color": "#b09a78", "color2": "#75634a", "rough": 0.8 },
+    "white": { "from": "petal", "color": "#e8e6da", "color2": "#e8e6da" },
+    "soil": { "color": "#66523a", "color2": "#382c1d", "color3": "#46521f" }
+  },
+  "models": {
+    "road": { "make": "paving", "path": "road", "width": 2.3, "stone": 0.40, "gap": 0.010, "missing": 0.12, "material": "paving", "moss": 0.10, "seed": 3, "detail": 0.013 },
+    "steps": { "make": "stairs", "steps": 5, "width": 2.9, "rise": 0.084, "run": 0.34, "moss": 0.35, "seed": 2 },
+    "facadeLow": { "make": "wall", "length": 12, "height": 3.7, "thick": 0.9, "course": 0.36, "block": 0.75, "ruin": 0.1, "solid": 3.6, "detail": 0.026, "moss": 0.35, "seed": 11,
+      "openings": [{ "at": 0, "width": 2.0, "spring": 1.72, "ring": 0.34, "ringOut": 0.07, "impost": 0.2, "impostWidth": 0.42 },
+        { "at": -2.35, "width": 0.62, "base": 0.55, "spring": 1.35, "ring": 0.12, "depth": 0.3 }, { "at": 2.35, "width": 0.62, "base": 0.55, "spring": 1.35, "ring": 0.12, "depth": 0.3 },
+        { "at": -4.6, "width": 1.5, "spring": 1.5, "ring": 0.25, "impost": 0.18 }, { "at": 4.6, "width": 1.5, "spring": 1.5, "ring": 0.25, "impost": 0.18 }],
+      "piers": [{ "at": -1.52, "width": 0.5, "out": 0.34, "base": 2.88 }, { "at": 1.52, "width": 0.5, "out": 0.34, "base": 2.88 }],
+      "moldings": [{ "kind": "plinth", "y": 0, "h": 0.32, "out": 0.08 }, { "kind": "architrave", "y": 2.88, "h": 0.30, "out": 0.06 }, { "kind": "cornice", "y": 3.32, "h": 0.36, "out": 0.24 }] },
+    "facadeUp": { "make": "wall", "length": 9.6, "height": 2.4, "thick": 0.62, "course": 0.33, "block": 0.6, "ruin": 0.45, "solid": 1.75, "detail": 0.026, "moss": 0.3, "seed": 12,
+      "openings": [{ "at": -1.6, "width": 1.02, "base": 0.22, "spring": 1.05, "ring": 0.18, "impost": 0.13, "impostWidth": 0.29 }, { "at": 0, "width": 1.02, "base": 0.22, "spring": 1.05, "ring": 0.18, "impost": 0.13, "impostWidth": 0.29 }, { "at": 1.6, "width": 1.02, "base": 0.22, "spring": 1.05, "ring": 0.18, "impost": 0.13, "impostWidth": 0.29 }, { "at": -3.2, "width": 1.02, "base": 0.22, "spring": 1.05, "ring": 0.18, "impost": 0.13, "impostWidth": 0.29 }],
+      "moldings": [{ "kind": "band", "y": 0, "h": 0.2, "out": 0.05 }, { "kind": "band", "y": 1.86, "h": 0.16, "out": 0.08 }], "top": [[-4.8, 2.4], [2.2, 2.4], [2.9, 1.4], [4.8, 0.7]] },
+    "facadeCol": { "make": "column", "height": 2.86, "radius": 0.155, "flutes": 16, "moss": 0.2, "seed": 4 },
+    "backWall": { "make": "wall", "length": 9, "height": 3.4, "thick": 0.7, "ruin": 0.5, "solid": 2.2, "detail": 0.034, "moss": 0.4, "seed": 21, "openings": [{ "at": 0.6, "width": 1.4, "spring": 1.3, "ring": 0.25, "depth": 0.4 }, { "at": -2.4, "width": 1.4, "spring": 1.3, "ring": 0.25 }], "moldings": [{ "kind": "band", "y": 2.5, "h": 0.2, "out": 0.1 }] },
+
+    "podium": { "make": "wall", "length": 6.2, "height": 0.46, "thick": 4.0, "course": 0.23, "block": 0.8, "ruin": 0, "solid": 1, "moss": 0.5, "seed": 31, "moldings": [{ "kind": "band", "y": 0.34, "h": 0.12, "out": 0.05 }] },
+    "templeCol": { "make": "column", "height": 2.62, "radius": 0.155, "drum": 0.82, "moss": 0.12, "seed": 6 },
+    "entab": { "make": "wall", "path": [[0, 0], [4.9, 0], [4.9, -2.5]], "height": 0.84, "thick": 0.44, "course": 0.42, "block": 1.1, "ruin": 0.05, "solid": 0.3, "detail": 0.017, "wear": 0.8, "moss": 0.4, "seed": 41, "dentil": 0.085,
+      "top": [[0, 0.40], [0.7, 0.40], [0.75, 0.55], [1.5, 0.6], [1.55, 0.9], [2.3, 0.9], [2.35, 0.62], [2.9, 0.62], [2.95, 0.9], [9, 0.9]],
+      "moldings": [{ "kind": "architrave", "y": 0, "h": 0.36, "out": 0.055 }, { "kind": "cornice", "y": 0.50, "h": 0.34, "out": 0.27 }] },
+    "attic": { "make": "wall", "path": [[0, 0], [1.3, 0], [1.3, -2.3]], "height": 0.62, "thick": 0.4, "course": 0.31, "block": 0.62, "ruin": 0.42, "solid": 0.0, "moss": 0.5, "seed": 43 },
+    "cella": { "make": "wall", "path": [[0.2, -0.75], [2.55, -0.75], [2.55, -3.1]], "height": 2.7, "thick": 0.4, "course": 0.4, "block": 0.95, "ruin": 0.1, "solid": 2.5, "moss": 0.15, "seed": 45 },
+    "ceiling": { "make": "wall", "length": 4.4, "height": 0.16, "thick": 2.2, "course": 0.16, "block": 0.7, "ruin": 0, "solid": 1, "moss": 0.3, "seed": 46 },
+    "pier": { "make": "wall", "length": 0.78, "height": 3.65, "thick": 0.82, "course": 0.55, "block": 4, "ruin": 0.05, "solid": 3.5, "moss": 0.25, "seed": 47, "moldings": [{ "kind": "plinth", "y": 0, "h": 0.36, "out": 0.08 }, { "kind": "impost", "y": 3.12, "h": 0.26, "out": 0.1 }] },
+    "link": { "make": "wall", "length": 3.4, "height": 3.9, "thick": 0.6, "course": 0.42, "block": 0.9, "ruin": 0.5, "solid": 2.6, "moss": 0.4, "seed": 48 },
+
+    "arcade": { "make": "wall", "length": 12.4, "height": 3.6, "thick": 0.85, "course": 0.43, "block": 0.92, "ruin": 0.22, "solid": 3.3, "detail": 0.02, "moss": 0.35, "seed": 51,
+      "openings": [{ "at": -0.41, "width": 1.84, "spring": 2.0, "ring": 0.30, "ringOut": 0.06, "impost": 0.24, "impostWidth": 0.34 }, { "at": -3.38, "width": 1.84, "spring": 2.0, "ring": 0.30, "ringOut": 0.06, "impost": 0.24, "impostWidth": 0.34 }, { "at": 2.56, "width": 1.84, "spring": 2.0, "ring": 0.30, "ringOut": 0.06, "impost": 0.24, "impostWidth": 0.34 }],
+      "piers": [{ "at": -1.9, "width": 0.46, "out": 0.10 }, { "at": 1.08, "width": 0.46, "out": 0.10 }, { "at": -4.9, "width": 0.46, "out": 0.10 }, { "at": 4.1, "width": 0.46, "out": 0.10 }],
+      "moldings": [{ "kind": "attic", "y": 0, "h": 0.42, "out": 0.10 }, { "kind": "band", "y": 3.26, "h": 0.2, "out": 0.12 }] },
+
+    "leftWall": { "make": "wall", "length": 3.4, "height": 4.2, "thick": 0.7, "course": 0.45, "ruin": 0.6, "solid": 2.6, "moss": 0.4, "seed": 61 },
+    "brokenCol": { "make": "column", "height": 4.2, "radius": 0.19, "broken": 2.6, "moss": 0.4, "seed": 9 },
+    "slab": { "make": "rock", "size": [1.02, 0.36, 0.58], "cut": 0.86, "seed": 5, "moss": 0.12, "detail": 0.011 },
+    "blockA": { "make": "rock", "size": [0.8, 0.5, 0.62], "cut": 1, "seed": 7, "moss": 0.25, "detail": 0.011 },
+    "blockB": { "make": "rock", "size": [0.85, 0.32, 0.66], "cut": 0.75, "seed": 8, "moss": 0.55, "detail": 0.011 },
+    "rockA": { "make": "rock", "size": [0.78, 0.38, 0.62], "seed": 12, "moss": 0.6, "detail": 0.010 },
+    "rockB": { "make": "rock", "size": [0.6, 0.34, 0.54], "seed": 13, "moss": 0.75, "detail": 0.009 },
+    "rockC": { "make": "rock", "size": [0.5, 0.4, 0.44], "seed": 14, "moss": 0.4, "detail": 0.010 },
+
+    "trunkL": { "make": "trunk", "radius": 0.24, "radiusTop": 0.09, "flare": 0.7, "moss": 0.45, "seed": 3, "path": [[-3.55, -0.1, -6.15], [-3.42, 0.9, -6.1], [-3.2, 2.0, -6.02], [-2.82, 3.2, -5.9], [-2.5, 4.4, -5.9], [-2.55, 6.4, -6.1], [-2.9, 8.6, -6.3]], "branches": [{ "path": [[-2.84, 3.1, -5.9], [-2.2, 3.5, -5.95], [-1.4, 3.7, -6.2], [-0.7, 4.1, -6.4]], "radius": [0.07, 0.03] }, { "path": [[-3.0, 2.7, -5.95], [-3.6, 3.4, -5.6], [-4.4, 4.0, -5.3]], "radius": [0.08, 0.04] }] },
+    "trunkR": { "make": "trunk", "radius": 0.21, "radiusTop": 0.08, "flare": 0.7, "moss": 0.45, "seed": 6, "path": [[3.62, -0.1, -5.4], [3.32, 0.8, -5.46], [2.97, 1.6, -5.55], [2.56, 2.7, -5.6], [2.34, 3.8, -5.65], [2.45, 5.6, -5.8], [2.9, 7.8, -5.9]], "branches": [{ "path": [[2.50, 2.9, -5.6], [2.05, 3.4, -5.7], [1.5, 3.7, -6.0]], "radius": [0.05, 0.02] }] },
+    "treeA": { "make": "tree", "height": 11, "seed": 3, "dense": 1.0, "crook": 1.3, "firstBranch": 0.22, "limbs": 20 }, "treeB": { "make": "tree", "height": 9, "seed": 8, "crook": 1.8, "dense": 1.1, "firstBranch": 0.18, "limbs": 20, "trunk": 0.17 }, "treeC": { "make": "tree", "height": 13, "seed": 14, "spread": 3.8, "firstBranch": 0.30, "crook": 1.1, "trunk": 0.34, "limbs": 18 },
+    "sapA": { "make": "tree", "height": 4.6, "seed": 21, "trunk": 0.036, "spread": 1.55, "limbs": 18, "firstBranch": 0.10, "crook": 1.6, "leafSize": 0.080, "leafSpacing": 0.050, "wind": 0.03 }, "sapB": { "make": "tree", "height": 6.2, "seed": 22, "trunk": 0.055, "spread": 2.1, "limbs": 18, "firstBranch": 0.12, "crook": 1.4, "leafSize": 0.085, "leafSpacing": 0.055, "wind": 0.025 },
+    "limbA": { "make": "limb", "length": 1.7, "radius": 0.018, "leafSize": 0.06, "seed": 2 }, "limbB": { "make": "limb", "length": 2.2, "radius": 0.022, "leafSize": 0.06, "seed": 5 },
+    "fernA": { "make": "fern", "size": 0.72, "seed": 1 }, "fernB": { "make": "fern", "size": 0.62, "seed": 2, "fronds": 11 }, "fernC": { "make": "fern", "size": 0.85, "seed": 3, "upright": 1.12 },
+    "grassA": { "make": "grass", "height": 0.15, "seed": 1, "blades": 190 }, "grassB": { "make": "grass", "height": 0.22, "seed": 2, "blades": 170, "seedheads": 0.03 }, "grassC": { "make": "grass", "height": 0.32, "seed": 3, "blades": 130, "seedheads": 0.06, "bend": 0.8 }, "grassP": { "make": "grass", "height": 0.20, "radius": 0.62, "blades": 1300, "width": 0.0050, "seed": 9, "seedheads": 0.03 }, "grassS": { "make": "grass", "height": 0.07, "radius": 0.09, "blades": 60, "seed": 4 },
+    "clover": { "make": "herb", "kind": "clover", "size": 0.3, "count": 34, "seed": 1 }, "nettle": { "make": "herb", "kind": "nettle", "size": 0.36, "seed": 2 }, "dock": { "make": "herb", "kind": "dock", "size": 0.24, "count": 9, "seed": 3 }, "butter": { "make": "herb", "kind": "buttercup", "size": 0.27, "count": 9, "seed": 4 }, "umbel": { "make": "herb", "kind": "umbel", "size": 0.36, "count": 6, "seed": 5, "petal": "white" },
+    "bushA": { "make": "bush", "height": 0.8, "width": 1.0, "stems": 26, "leafSize": 0.066, "leafAspect": 0.66, "leafSpacing": 0.024, "seed": 1 }, "bushB": { "make": "bush", "height": 1.3, "width": 1.5, "stems": 26, "leafSize": 0.06, "seed": 2 }
+  },
+  "place": [
+    { "model": "road", "floor": true },
+    { "model": "steps", "at": [-3.12, 0.0, -9.75], "turn": 18, "floor": true },
+    { "id": "facadeLow", "model": "facadeLow", "at": [-7.55, 0.42, -20.6], "turn": 10 },
+    { "id": "facadeUp", "model": "facadeUp", "at": [-7.55, 4.12, -20.6], "turn": 10 },
+    { "id": "fcolL", "model": "facadeCol", "at": [-8.95, 0.42, -19.70] }, { "id": "fcolR", "model": "facadeCol", "at": [-5.95, 0.42, -20.23] },
+    { "id": "backWall", "model": "backWall", "at": [-11.5, 0.42, -31], "turn": 10 },
+
+    { "id": "podium", "model": "podium", "at": [-1.28, 0, -13.25], "turn": -60.6 },
+    { "id": "col1", "model": "templeCol", "at": [-1.08, 0.46, -9.5] }, { "id": "col2", "model": "templeCol", "at": [-1.75, 0.46, -10.68], "turn": 90 }, { "id": "col3", "model": "templeCol", "at": [-2.41, 0.46, -11.87], "turn": 180 }, { "id": "col4", "model": "templeCol", "at": [-3.08, 0.46, -13.05], "turn": 270 }, { "id": "col5", "model": "templeCol", "at": [-0.03, 0.46, -11.9], "turn": 45 },
+    { "id": "entab", "model": "entab", "at": [-3.48, 3.08, -13.77], "turn": -60.6 },
+    { "id": "attic", "model": "attic", "at": [-1.72, 3.92, -10.63], "turn": -60.6 },
+    { "id": "cella", "model": "cella", "at": [-3.48, 0.46, -13.77], "turn": -60.6 },
+    { "id": "ceiling", "model": "ceiling", "at": [-1.35, 3.42, -12.3], "turn": -60.6 },
+    { "id": "pier", "model": "pier", "at": [0.62, 0.38, -10.45], "turn": 29.4 },
+    { "id": "link", "model": "link", "at": [1.40, 0, -12.8], "turn": 72 },
+
+    { "id": "arcade", "model": "arcade", "at": [3.99, 0.05, -9.45], "turn": -65.2 },
+    { "id": "leftWall", "model": "leftWall", "at": [-5.6, 0.1, -7.6], "turn": 38 },
+    { "id": "brokenCol", "model": "brokenCol", "at": [-3.95, 0.35, -7.6] },
+    { "id": "pedestal", "model": "blockA", "at": [-3.95, 0.12, -7.55], "scale": [1.0, 0.7, 1.1], "turn": 10 },
+
+    { "id": "slab", "model": "slab", "at": [1.86, 0.27, -6.15], "turn": 12, "tilt": [2, -6] }, { "id": "slab2", "model": "blockB", "at": [1.42, 0, -5.8], "turn": -8, "scale": 0.8, "ground": true }, { "id": "slab3", "model": "blockB", "at": [2.12, -0.02, -5.62], "turn": 20, "scale": 0.95, "ground": true }, { "id": "slab4", "model": "rockC", "at": [2.74, 0.16, -6.45], "turn": 40, "scale": 1.05, "ground": true },
+    { "id": "blockL", "model": "blockA", "at": [-3.0, 0, -6.35], "turn": 8, "ground": true }, { "id": "rockL1", "model": "rockA", "at": [-2.0, 0, -5.2], "turn": 25, "ground": true }, { "id": "rockL2", "model": "rockB", "at": [-1.34, 0, -4.15], "turn": 70, "ground": true }, { "id": "rockL3", "model": "blockB", "at": [-2.75, 0, -5.35], "turn": -20, "ground": true },
+
+    { "id": "trunkL", "model": "trunkL" }, { "id": "trunkR", "model": "trunkR" },
+    { "model": "limbA", "at": [-2.85, 3.35, -5.9], "turn": -75 }, { "model": "limbB", "at": [-2.75, 3.0, -5.95], "turn": -100 }, { "model": "limbA", "at": [-2.35, 3.75, -6.0], "turn": -55 }, { "model": "limbB", "at": [-3.0, 2.6, -5.9], "turn": -120, "scale": 0.7 }, { "model": "limbB", "at": [1.85, 3.75, -6.0], "turn": 60 }, { "model": "limbA", "at": [1.6, 3.85, -6.0], "turn": 100 },
+    { "model": "limbA", "at": [-2.50, 4.60, -5.92], "turn": 205, "scale": 1.75 }, { "model": "limbB", "at": [-2.51, 4.92, -5.95], "turn": 144, "scale": 1.69 }, { "model": "limbA", "at": [-2.52, 5.25, -5.99], "turn": 170, "scale": 1.62 }, { "model": "limbB", "at": [-2.53, 5.57, -6.02], "turn": 235, "scale": 1.56 }, { "model": "limbA", "at": [-2.54, 5.90, -6.05], "turn": 197, "scale": 1.50 }, { "model": "limbB", "at": [-2.55, 6.22, -6.08], "turn": 120, "scale": 1.44 }, { "model": "limbA", "at": [-2.57, 6.55, -6.11], "turn": 190, "scale": 1.38 }, { "model": "limbB", "at": [-2.63, 6.88, -6.14], "turn": 241, "scale": 1.31 }, { "model": "limbA", "at": [-2.68, 7.20, -6.17], "turn": 33, "scale": 1.25 }, { "model": "limbB", "at": [-2.73, 7.53, -6.20], "turn": 161, "scale": 1.19 }, { "model": "limbA", "at": [-2.78, 7.85, -6.23], "turn": 307, "scale": 1.12 }, { "model": "limbB", "at": [-2.83, 8.18, -6.26], "turn": 60, "scale": 1.06 }, { "model": "limbA", "at": [-2.88, 8.50, -6.29], "turn": 209, "scale": 1.00 }, { "model": "limbA", "at": [2.38, 4.40, -5.70], "turn": 352, "scale": 1.75 }, { "model": "limbB", "at": [2.40, 4.70, -5.73], "turn": 138, "scale": 1.68 }, { "model": "limbA", "at": [2.41, 5.00, -5.75], "turn": 277, "scale": 1.61 }, { "model": "limbB", "at": [2.43, 5.30, -5.78], "turn": 37, "scale": 1.55 }, { "model": "limbA", "at": [2.45, 5.60, -5.80], "turn": 181, "scale": 1.48 }, { "model": "limbB", "at": [2.51, 5.90, -5.81], "turn": 320, "scale": 1.41 }, { "model": "limbA", "at": [2.57, 6.20, -5.83], "turn": 117, "scale": 1.34 }, { "model": "limbB", "at": [2.63, 6.50, -5.84], "turn": 250, "scale": 1.27 }, { "model": "limbA", "at": [2.70, 6.80, -5.85], "turn": 9, "scale": 1.20 }, { "model": "limbB", "at": [2.76, 7.10, -5.87], "turn": 166, "scale": 1.14 }, { "model": "limbA", "at": [2.82, 7.40, -5.88], "turn": 284, "scale": 1.07 }, { "model": "limbB", "at": [2.88, 7.70, -5.90], "turn": 76, "scale": 1.00 },
+    { "model": "sapB", "at": [-19.3, -30.2], "scale": 1.15 }, { "model": "sapB", "at": [-21.6, -33.2], "scale": 1.3, "turn": 130 }, { "model": "sapA", "at": [-18.4, -29.0], "scale": 1.2, "turn": 40 },      // 擋住「人與馬」那個鏡頭左邊樹叢縫隙裡的亮天空
+    { "model": "bushA", "at": [-1.62, -2.95], "scale": 0.95, "tint": [0.55, 0.60, 0.56] }, { "model": "bushA", "at": [-2.3, -3.6], "scale": 0.9, "turn": 120, "tint": [0.60, 0.66, 0.60] },
+
+    { "id": "ivyTrunkL", "model": { "make": "ivy", "on": ["trunkL"], "seed": 1, "leafSize": 0.062, "density": 0.9, "hang": 0.5, "strands": [{ "at": [-3.72, 0.6, -6.2], "box": [0.22, 0.7, 0.3], "count": 15, "length": 3.2, "toward": [0.05, 1, 0], "wander": 0.35 }, { "at": [-3.05, 2.9, -5.95], "box": [0.3, 0.8, 0.3], "count": 11, "length": 1.6, "toward": [0.1, 1, 0], "wander": 0.6 }, { "at": [-1.9, 3.7, -6.1], "box": [0.6, 0.3, 0.3], "count": 6, "length": 1.1, "toward": [1, -0.2, 0], "wander": 0.6 }] } },
+    { "id": "ivyTrunkR", "model": { "make": "ivy", "on": ["trunkR"], "seed": 2, "leafSize": 0.058, "density": 0.9, "hang": 0.7, "strands": [{ "at": [3.45, 0.7, -5.4], "box": [0.25, 0.7, 0.3], "count": 8, "length": 2.8, "toward": [-0.1, 1, 0], "wander": 0.4 }, { "at": [2.55, 2.8, -5.55], "box": [0.35, 0.8, 0.35], "count": 13, "length": 1.7, "toward": [0, 1, 0], "wander": 0.7 }, { "at": [1.9, 3.5, -5.8], "box": [0.5, 0.3, 0.3], "count": 9, "length": 1.2, "toward": [-0.6, -0.6, 0], "wander": 0.6 }] } },
+    { "id": "ivyTemple", "model": { "make": "ivy", "on": ["entab", "attic", "pier", "ceiling"], "seed": 3, "leafSize": 0.066, "hang": 1.1, "strands": [{ "at": [-0.25, 4.3, -9.9], "box": [0.4, 0.3, 0.4], "count": 16, "length": 2.2, "toward": [0.3, -1, 0.4], "wander": 0.4 }, { "at": [0.5, 4.0, -10.4], "box": [0.5, 0.3, 0.5], "count": 34, "length": 3.2, "toward": [0.4, -1, 0.3], "wander": 0.4 }, { "at": [-1.7, 4.0, -10.6], "box": [0.7, 0.3, 1.2], "count": 12, "length": 1.1, "toward": [-0.4, -1, 0.2], "wander": 0.5 }, { "at": [0.95, 2.4, -10.6], "box": [0.2, 1.4, 0.4], "count": 30, "length": 1.8, "toward": [0, -0.5, 0], "wander": 0.7 }] } },
+    { "id": "ivyLink", "model": { "make": "ivy", "on": ["link", "arcade"], "seed": 4, "leafSize": 0.070, "density": 1.15, "hang": 0.8, "strands": [{ "at": [1.5, 3.2, -12.6], "box": [0.6, 0.9, 1.5], "count": 90, "length": 3.2, "toward": [0, -1, 0], "wander": 0.55 }, { "at": [2.9, 3.5, -12.0], "box": [0.5, 0.2, 0.9], "count": 14, "length": 0.9, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [3.4, 3.5, -10.6], "box": [0.5, 0.2, 0.9], "count": 22, "length": 1.7, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [4.3, 3.5, -8.8], "box": [0.5, 0.2, 0.9], "count": 26, "length": 1.5, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [3.35, 1.4, -11.0], "box": [0.3, 1.2, 0.3], "count": 12, "length": 2.0, "toward": [0, 1, 0], "wander": 0.3 }] } },
+    { "id": "ivyFacade", "model": { "make": "ivy", "on": ["facadeLow", "facadeUp"], "seed": 5, "leafSize": 0.085, "hang": 0.9, "strands": [{ "at": [-9.6, 4.3, -20.0], "box": [1.2, 0.3, 0.5], "count": 50, "length": 2.4, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [-6.6, 4.3, -20.4], "box": [1.0, 0.3, 0.5], "count": 34, "length": 1.7, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [-4.6, 4.0, -20.8], "box": [1.0, 0.6, 0.6], "count": 60, "length": 3.0, "toward": [0, -1, 0], "wander": 0.5 }, { "at": [-11.4, 2.5, -19.7], "box": [1.0, 1.6, 0.6], "count": 50, "length": 2.4, "toward": [0, 1, 0], "wander": 0.5 }] } },
+    { "id": "ivyLeft", "model": { "make": "ivy", "on": ["leftWall", "brokenCol"], "seed": 6, "leafSize": 0.066, "hang": 0.6, "strands": [{ "at": [-4.6, 2.8, -7.2], "box": [1.3, 1.4, 0.8], "count": 70, "length": 2.6, "toward": [0, -1, 0], "wander": 0.55 }, { "at": [-3.95, 0.7, -7.5], "box": [0.3, 0.6, 0.3], "count": 12, "length": 1.6, "toward": [0, 1, 0], "wander": 0.5 }] } },
+    { "scatter": ["fernA", "fernB", "grassC", "grassB"], "on": ["arcade"], "in": { "box": [2.0, -14.5, 6.6, -4.0] }, "height": [3.0, 5], "density": 5, "scale": [0.45, 0.85], "align": 0.3, "tilt": 25, "seed": 21 },
+    { "scatter": ["grassB", "grassC", "bushA"], "on": ["entab", "attic", "pier", "link"], "in": { "box": [-4.5, -14.5, 3, -8.8] }, "height": [3.4, 6], "density": 6, "scale": [0.4, 0.8], "align": 0.3, "tilt": 20, "seed": 22 },
+    { "scatter": ["fernA", "grassC", "bushA"], "on": ["facadeLow", "facadeUp"], "in": { "box": [-13.5, -22.5, -1.5, -18.5] }, "height": [3.9, 8], "density": 2.5, "scale": [0.5, 1.0], "align": 0.3, "tilt": 15, "seed": 23 },
+    { "scatter": ["fernA", "fernC"], "in": { "along": "road", "near": 1.5, "far": 3.2 }, "count": 60, "minDist": 0.5, "avoid": [[-1, -11.6, 3.2], [1.8, -5.9, 1.0], [-6.0, -11.4, 1.3]], "scale": [0.6, 1.05], "seed": 24 },
+    { "scatter": ["fernA", "fernB", "fernC"], "in": { "box": [1.9, -9.8, 3.6, -5.6] }, "count": 46, "minDist": 0.32, "avoid": [[1.75, -5.9, 0.62], [2.12, -5.62, 0.5]], "scale": [0.65, 1.1], "seed": 25 },
+    { "scatter": ["treeA", "treeB", "treeC"], "in": { "ring": [0, -8, 13, 42] }, "count": 150, "minDist": 2.6, "scale": [0.8, 1.35], "avoidPath": { "walk": 3.4 }, "avoid": [[-7.5, -20, 6.5], [-1, -12, 5.5], [4, -9.5, 4], [-9, -26, 6.5], [-12, -35, 7], [1, 3, 9], [-7, 0, 6], [6, 16, 6.5], [8, 23, 5.5]], "align": 0, "tilt": 5, "sink": 0.1, "seed": 5 },
+    { "scatter": ["sapA", "sapB"], "in": { "ring": [0, -6, 11, 36] }, "count": 330, "minDist": 1.5, "scale": [0.7, 1.35], "avoidPath": { "walk": 3.2 }, "avoid": [[-7.5, -20, 6.5], [-1, -12, 5.0], [3.6, -9.5, 3.4], [-9, -26, 6.0], [-12, -34, 5], [1, 1, 7.5], [-5, 0, 5], [3.5, 6, 6], [6, 15, 6.5], [8, 22.5, 5.5]], "align": 0, "tilt": 8, "sink": 0.05, "seed": 31 },
+    { "scatter": ["grassA", "grassB"], "in": { "ring": [0, -7, 0, 14] }, "count": 17000, "clump": 0.22, "clumpSize": 1.7, "avoidPath": { "road": 1.02 }, "scale": [0.7, 1.3], "seed": 1 },
+    { "scatter": ["grassB", "grassC"], "in": { "ring": [0, -7, 0, 15] }, "count": 2600, "clump": 0.55, "clumpSize": 2.2, "avoidPath": { "road": 1.25 }, "scale": [0.7, 1.3], "seed": 2 },
+    { "scatter": ["grassP"], "in": { "along": "road", "near": 1.35, "far": 8 }, "count": 2600, "clump": 0.25, "clumpSize": 2.0, "avoid": [[0, -7, 11]], "scale": [0.75, 1.3], "seed": 32 },
+    { "scatter": ["fernA", "fernC", "nettle", "dock", "clover"], "in": { "along": "road", "near": 1.6, "far": 7 }, "count": 900, "clump": 0.5, "clumpSize": 1.8, "avoid": [[0, -7, 12], [-6.0, -11.4, 1.3]], "scale": [0.7, 1.3], "seed": 33 },
+    { "id": "litter", "model": { "make": "litter", "at": [1.2, 0, -3.4], "radius": 4.6, "count": 2600, "twigs": 260, "leafSize": 0.042, "dry": 0.92, "seed": 4 } },
+    { "id": "fuzz", "model": { "make": "moss", "on": ["rockL1", "rockL2", "rockL3", "slab2", "slab3", "slab4"], "cover": 0.55, "height": 0.011, "density": 26000, "seed": 2 } },
+    { "scatter": ["grassS"], "in": { "along": "road", "near": 0, "far": 1.05 }, "count": 4200, "gaps": ["road"], "clump": 0.42, "clumpSize": 0.8, "scale": [0.6, 1.3], "seed": 3 },
+    { "scatter": ["fernA", "fernB", "fernC"], "in": { "ring": [0, -8, 0, 17] }, "count": 420, "minDist": 0.35, "clump": 0.6, "clumpSize": 2.4, "avoidPath": { "road": 1.9 }, "avoid": [[-6.0, -11.4, 1.3]], "scale": [0.7, 1.25], "seed": 4 },
+    { "scatter": ["clover", "nettle", "dock"], "in": { "ring": [0, -7, 0, 14] }, "count": 3400, "clump": 0.42, "clumpSize": 1.4, "avoidPath": { "road": 1.15 }, "scale": [0.6, 1.2], "seed": 6 },
+    { "scatter": ["butter", "umbel"], "in": { "ring": [0, -7, 0, 13] }, "count": 260, "clump": 0.55, "clumpSize": 1.8, "avoidPath": { "road": 1.1 }, "scale": [0.7, 1.2], "seed": 7 },
+    { "scatter": ["bushA", "bushB"], "in": { "ring": [0, -8, 9, 30] }, "count": 420, "minDist": 0.7, "avoidPath": { "walk": 2.4 }, "avoid": [[-7.5, -20, 4.5], [-1, -11.6, 3.4], [-8.8, -25, 3.6], [-0.4, 0, 2.4], [0.8, 3, 2.6], [2.2, 5.4, 2.6], [3.4, 7.6, 2.2], [8, 22.6, 3]], "scale": [0.8, 1.7], "seed": 8 }
+  ],
+  "actors": [
+    { "id": "horse", "make": "horse", "path": "walk", "start": -0.38, "side": 0.55, "speed": 1.13, "stride": 1.60 },
+    { "id": "woman", "make": "human", "dress": true, "path": "walk", "motion": "motion/stroll-s2", "start": 0.90, "speed": 1.13, "strideScale": 0.90,
+      "hands": { "right": { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 }, "left": { "at": [-0.27, 0.84, 0.18] } } },
+    { "id": "reins", "make": "reins", "from": ["horse.bit.L", "horse.bit.R"], "hold": "woman.R", "end": "woman.L" }
+  ],
+  "shots": [
+    { "name": "拱門", "from": 0, "to": 6, "ease": 0.5, "exposure": 1.7, "keys": [
+      { "t": 0, "at": [-5.55, 0.95, -10.2], "look": [-7.1, 1.65, -20.5], "fov": 30 },
+      { "t": 6, "at": [-5.15, 1.25, -10.9], "look": { "of": "woman", "offset": [0.45, 1.30, 0] }, "fov": 33 }] },
+    { "name": "腳步", "from": 6, "to": 9, "fstop": 2.8, "exposure": 1.6, "shake": 0.25, "keys": [
+      { "t": 6, "at": { "of": "horse", "offset": [0.75, 0.30, 3.6] }, "look": { "of": "horse", "offset": [-0.22, 0.46, 0.6] }, "focus": "horse.hoof.FR", "fov": 26 },
+      { "t": 9, "at": { "of": "horse", "offset": [0.35, 0.36, 3.5] }, "look": { "of": "horse", "offset": [-0.26, 0.52, 0.6] }, "focus": "horse.hoof.FR", "fov": 26 }] },
+    { "name": "人與馬", "from": 9, "to": 13, "fstop": 2.8, "shake": 0.35, "exposure": 1.25, "keys": [
+      { "t": 9, "at": { "of": "woman", "offset": [0.62, 1.42, 2.9] }, "look": { "of": "woman", "offset": [0.36, 1.42, 0.1] }, "focus": "woman.head", "fov": 27 },
+      { "t": 13, "at": { "of": "woman", "offset": [0.65, 1.48, 2.7] }, "look": { "of": "woman", "offset": [0.34, 1.45, 0.1] }, "focus": "woman.head", "fov": 27 }] },
+    { "name": "參考圖", "from": 13, "to": 18, "ease": 0.3, "keys": [
+      { "t": 13, "at": [-0.35, 1.18, 0.75], "look": [-0.55, 1.20, -10], "fov": 34.8, "focus": 7.0 },
+      { "t": 16, "at": [0, 1.26, 0], "look": [0, 1.135, -10], "fov": 34.8, "focus": 4.6 },
+      { "t": 18, "at": [0.14, 1.30, -0.20], "look": [0.55, 1.15, -10], "fov": 34.8, "focus": 3.6 }] },
+    { "name": "側面跟拍", "from": 18, "to": 23, "ease": 0.4, "fstop": 4, "shake": 0.3, "keys": [
+      { "t": 18, "at": { "of": "horse", "offset": [4.3, 0.95, 1.3] }, "look": { "of": "horse", "offset": [-0.2, 1.10, 0.45] }, "focus": "horse.head", "fov": 36 },
+      { "t": 23, "at": { "of": "horse", "offset": [3.3, 1.30, 4.5] }, "look": { "of": "horse", "offset": [-0.25, 1.22, 0.95] }, "focus": "woman.head", "fov": 34 }] },
+    { "name": "臉", "from": 23, "to": 26.5, "fstop": 2.0, "shake": 0.35, "keys": [
+      { "t": 23, "at": { "of": "woman", "offset": [1.05, 1.56, 2.05] }, "look": { "of": "woman", "offset": [0.10, 1.53, 0] }, "focus": "woman.face", "fov": 20 },
+      { "t": 26.5, "at": { "of": "woman", "offset": [0.70, 1.58, 1.95] }, "look": { "of": "woman", "offset": [0.06, 1.54, 0] }, "focus": "woman.face", "fov": 20 }] },
+    { "name": "升起", "from": 26.5, "to": 32, "ease": 0.8, "keys": [
+      { "t": 26.5, "at": [7.4, 1.10, 14.6], "look": { "of": "woman", "offset": [0.35, 1.30, 0] }, "fov": 36, "focus": "woman.head" },
+      { "t": 32, "at": [8.4, 4.7, 22.6], "look": [5.0, 1.75, 7.5], "fov": 36, "focus": "woman.head" }] }
+  ]
+}

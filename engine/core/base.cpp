@@ -1,0 +1,155 @@
+#include "base.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <mutex>
+#include <thread>
+
+namespace i2m {
+
+bool gVerbose = false;
+
+f64 nowSec() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (f64)ts.tv_sec + ts.tv_nsec * 1e-9; }
+
+void logf_(const char* fmt, ...) {
+    va_list a; va_start(a, fmt);
+    char b[4096]; vsnprintf(b, sizeof b, fmt, a);
+    va_end(a);
+    fprintf(stderr, "%s\n", b);
+}
+std::string strf(const char* fmt, ...) {
+    va_list a; va_start(a, fmt);
+    char b[4096]; int n = vsnprintf(b, sizeof b, fmt, a);
+    va_end(a);
+    return std::string(b, (size_t)mclamp(n, 0, (int)sizeof b - 1));
+}
+
+namespace {
+struct Pool {
+    std::vector<std::thread> th;
+    std::mutex m;
+    std::condition_variable cv, done;
+    const std::function<void(size_t)>* fn = nullptr;
+    std::atomic<size_t> next{0};
+    size_t n = 0, grain = 1;
+    int active = 0;
+    u64 gen = 0;
+    bool quit = false;
+    static thread_local bool inside;
+    int want;
+    Pool() {
+        want = (int)mclamp(std::thread::hardware_concurrency(), 1u, 64u);
+        if (const char* e = getenv("I2M_THREADS")) want = mclamp(atoi(e), 1, 64);
+        start();
+    }
+    void start() {
+        for (int i = 1; i < want; i++) th.emplace_back([this] {
+            inside = true;
+            u64 seen = 0;
+            for (;;) {
+                std::unique_lock<std::mutex> l(m);
+                cv.wait(l, [&] { return quit || gen != seen; });
+                if (quit) return;
+                seen = gen;
+                active++;
+                l.unlock();
+                work();
+                l.lock();
+                if (--active == 0) done.notify_all();
+            }
+        });
+    }
+    void stop() { { std::lock_guard<std::mutex> l(m); quit = true; } cv.notify_all(); for (auto& t : th) t.join(); th.clear(); quit = false; }
+    ~Pool() { stop(); }
+    void work() {
+        for (;;) {
+            size_t a = next.fetch_add(grain);
+            if (a >= n) return;
+            size_t b = mmin(n, a + grain);
+            for (size_t i = a; i < b; i++) (*fn)(i);
+        }
+    }
+    std::mutex runM;
+    void run(size_t n_, const std::function<void(size_t)>& f, size_t g) {
+        if (inside || n_ <= g || want == 1) { for (size_t i = 0; i < n_; i++) f(i); return; }
+        std::lock_guard<std::mutex> rl(runM);
+        {
+            std::unique_lock<std::mutex> l(m);
+            done.wait(l, [&] { return active == 0; });     // 上一批晚醒的執行緒可能還在 work() 裡：等它離開才能換工作，不然它會拿舊編號去做新工作（同一段做兩次）
+            fn = &f; n = n_; grain = mmax<size_t>(1, g); next = 0; gen++;
+        }
+        cv.notify_all();
+        inside = true;
+        work();
+        inside = false;
+        std::unique_lock<std::mutex> l(m);
+        done.wait(l, [&] { return active == 0; });
+        n = 0;
+    }
+};
+thread_local bool Pool::inside = false;
+Pool& pool() { static Pool p; return p; }
+}  // namespace
+
+void parallelFor(size_t n, const std::function<void(size_t)>& fn, size_t grain) { if (n) pool().run(n, fn, grain); }
+int threadCount() { return pool().want; }
+void setThreadCount(int n) { Pool& p = pool(); p.stop(); p.want = mclamp(n, 1, 64); p.start(); }
+
+bool readFile(const std::string& path, std::string& out) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+    bool ok = !ferror(f);
+    fclose(f);
+    return ok;
+}
+bool writeFile(const std::string& path, const void* data, size_t n) {
+    // 先寫到旁邊再換名：同時跑的另一個程序不會讀到寫一半的檔案
+    std::string tmp = path + strf(".%d.tmp", (int)getpid());
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    size_t w = fwrite(data, 1, n, f);
+    if (fclose(f) != 0 || w != n || rename(tmp.c_str(), path.c_str()) != 0) { remove(tmp.c_str()); return false; }
+    return true;
+}
+bool fileExists(const std::string& path) { struct stat s; return stat(path.c_str(), &s) == 0; }
+std::string dirOf(const std::string& path) { size_t s = path.rfind('/'); return s == std::string::npos ? "." : s == 0 ? "/" : path.substr(0, s); }
+std::string joinPath(const std::string& a, const std::string& b) { return b.empty() ? a : b[0] == '/' ? b : a.empty() ? b : a + "/" + b; }
+bool makeDirs(const std::string& path) {
+    for (size_t i = 1; i <= path.size(); i++)
+        if (i == path.size() || path[i] == '/') { std::string p = path.substr(0, i); if (!fileExists(p) && mkdir(p.c_str(), 0775) != 0 && errno != EEXIST) return false; }
+    return true;
+}
+
+std::string fileHash(const std::string& path) {
+    std::string d; if (!readFile(path, d)) return ""; u64 h = 0xcbf29ce484222325ULL ^ d.size(); size_t i = 0; for (; i + 8 <= d.size(); i += 8) { u64 v; memcpy(&v, d.data() + i, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ULL; h ^= h >> 32; } for (; i < d.size(); i++) h = (h ^ (u8)d[i]) * 0x100000001b3ULL; return strf("%016llx", (unsigned long long)h);
+}
+void touchFile(const std::string& path) { utimensat(AT_FDCWD, path.c_str(), nullptr, 0); }
+size_t trimCache(const std::string& dir, const std::vector<std::string>& ext, u64 maxBytes, f64 minAge) {
+    namespace fs = std::filesystem; struct E { fs::path p; u64 n; f64 age; }; std::vector<E> v; std::error_code ec; u64 total = 0; size_t gone = 0; auto now = fs::file_time_type::clock::now();
+    auto ageOf = [&](const fs::path& p) { std::error_code e; auto t = fs::last_write_time(p, e); return e ? 0.0 : std::chrono::duration<f64>(now - t).count(); };
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e; if (it->is_symlink(e)) continue;
+        if (ext.empty()) { if (!it->is_directory(e)) continue; u64 n = 0; f64 age = ageOf(it->path()); for (fs::directory_iterator k(it->path(), e), z; !e && k != z; k.increment(e)) { std::error_code q; if (k->is_regular_file(q)) { n += k->file_size(q); age = mmin(age, ageOf(k->path())); } } v.push_back({it->path(), n, age}); total += n; continue; }
+        if (!it->is_regular_file(e)) continue; std::string x = it->path().extension().string(); bool ok = false; for (auto& q : ext) ok |= q == x; if (!ok) continue; u64 n = it->file_size(e); v.push_back({it->path(), n, ageOf(it->path())}); total += n;
+    }
+    std::sort(v.begin(), v.end(), [](const E& a, const E& b) { return a.age > b.age; });
+    for (auto& q : v) { if (total <= maxBytes || q.age < minAge) break; std::error_code e; if (fs::remove_all(q.p, e) > 0 && !e) { total -= q.n; gone++; } }
+    return gone;
+}
+
+}  // namespace i2m
