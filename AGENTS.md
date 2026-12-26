@@ -96,7 +96,7 @@ img2movie list                                           # 所有生成器、角
 - `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`。沒寫就穿素色衣褲。
 - `dress: true` 是參考片那套會飄的多層洋裝（布料模擬）；`wear` 的衣服跟著身體動，不做模擬。
 - `hairStyle`：long、short、bob、ponytail、bun、none。
-- `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。眨眼和細微的眼動是自動的。
+- `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。沒寫會帶一點點笑意，`{}` 是面無表情。眨眼和細微的眼動是自動的。
 - `gaze`：看著誰（`"小美.head"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }]`。
 - `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
 - `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。

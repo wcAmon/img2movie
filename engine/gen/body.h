@@ -37,7 +37,7 @@ struct BodyBase {                                                             //
 };
 
 struct BodyShape {
-    const BodyBase* b = nullptr; f32 male = 0, height = HUMAN_HEIGHT, k = 1;   // k＝內部座標 / 公尺
+    const BodyBase* b = nullptr; f32 male = 0, height = HUMAN_HEIGHT, k = 1, vary = 0; u32 seed = 0;      // k＝內部座標 / 公尺；seed 0＝平均的人
     std::vector<f32> z;                                                       // 反解出來的係數（身體＋臉）
     std::vector<Vec3> raw; std::vector<Vec3> rawJ;                             // 檔案姿勢，真實的公尺
     std::vector<Vec3> p; std::vector<f32> local;                               // 綁定姿勢，內部座標；local：頭部每個頂點附近比底模放大多少（表情的位移跟著縮放，已含 k）

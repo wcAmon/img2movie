@@ -53,10 +53,12 @@ Pin Dummy::pin(Vec3 p) const { u32 t; Vec3 b; skin.exact(p, 1e9f, &t, &b); retur
 // ── 一個人 ──
 static Grip gripOf(const std::string& n) {                                    // 手指彎幾度（從底模的手勢再彎多少）
     Grip g{}; f32 cu[5]; for (f32& x : cu) x = n == "open" ? 0.0f : n == "relaxed" ? 0.27f : 1.0f; if (n == "point") cu[0] = 0.8f, cu[1] = 0.02f;
-    for (int f = 0; f < 5; f++) { f32 c = n == "relaxed" ? cu[f] * (1 + 0.18f * (f - 1)) : cu[f]; if (f) { g.a[f][0] = 58 * c; g.a[f][1] = 88 * c; g.a[f][2] = 48 * c; } else { g.a[0][0] = 22 * c; g.a[0][1] = 34 * c; g.a[0][2] = 42 * c; } } g.spread = n == "open" ? 1.0f : 0; g.thumb = 38 * cu[0]; return g;
+    for (int f = 0; f < 5; f++) { f32 c = n == "relaxed" ? cu[f] * (1 + 0.18f * (f - 1)) : cu[f]; if (f) { g.a[f][0] = 58 * c; g.a[f][1] = 88 * c; g.a[f][2] = 48 * c; } }
+    // 大拇指。握拳：指腹剛好壓在食指和中指的中間那節外面（在標準的手上解出來的，不會穿過手指）
+    struct T { f32 op, tuck, a[3]; }; const T t = n == "open" ? T{0, 4, {0, 0, 0}} : n == "relaxed" ? T{12, 16, {4, 8, 12}} : n == "point" ? T{53, 13, {-19, 5, 80}} : T{68, -1, {-19, 0, 80}}; g.oppose = t.op; g.tuck = t.tuck; for (int i = 0; i < 3; i++) g.a[0][i] = t.a[i]; return g;
 }
 bool HumanShape::build(GenCtx& c, const Json& j, const std::string& where) {
-    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); face.line = j.f("hairline", 0) * 0.01f * me.k; { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);
+    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); { Rng q(me.seed * 977ull + 3); face.line = j.f("hairline", 0.35f * me.vary * mclamp(q.gauss(), -1.6f, 1.6f)) * 0.01f * me.k; } { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);      // 沒寫髮際線：每個人高低差幾公釐
     for (int i = 0; i < 2; i++) { const Json& h = j["hands"][i ? "left" : "right"]; std::string g = h.str("grip", h.has("at") || h.has("near") ? "fist" : "relaxed"); if (g != "fist" && g != "open" && g != "relaxed" && g != "point") { c.error(where + (i ? ".hands.left.grip" : ".hands.right.grip"), "不認得「" + g + "」；可以用 fist、open、relaxed、point"); g = "relaxed"; ok = false; } hold[i] = g; grip[i] = gripOf(g); }
     return ok;
 }
@@ -68,7 +70,7 @@ void HumanShape::wear(Mesh& m, bool pants, f32 hang) const {
 const MeshField& HumanShape::own() const { std::call_once(own_->once, [this] { const Dummy& D = Dummy::get(); own_->f.build(D.neckless(me, me.tpose()), D.cut); own_->f.bake(); }); return own_->f; }
 
 // 皮膚的顏色：在標準頭上決定，再照頂點搬到每個人臉上。底色之外都是「血色」和陰影，跟著膚色走
-struct Tones { Vec3 skin, red, lips, blush, scalp; f32 stubble; };
+struct Tones { Vec3 skin, red, lips, blush, scalp; f32 stubble, lid; std::vector<Vec3> rim[2]; };      // lid：上眼皮邊緣（睫毛根部）多深；rim：那條線在標準臉上的位置
 static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool head, f32 lip, f32 ear, f32* oil) {
     if (mat == BodyBase::SOCK) { *oil = 0.9f; return Vec3(0.150f, 0.032f, 0.028f); } if (mat == BodyBase::GUMS) { *oil = 1; return Vec3(0.40f, 0.125f, 0.115f); } if (mat == BodyBase::TONGUE) { *oil = 0.8f; return Vec3(0.42f, 0.135f, 0.125f); }
     Vec3 col = T.skin * (1 + 0.05f * fbm(p * 22, 3, 3)); { f32 n = 0.35f * gnoise(p * 70, 5) + 0.25f * gnoise(p * 160, 6); col = col * (Vec3(1) + Vec3(0.07f, 0.10f, 0.10f) * n); } *oil = 0.25f; auto mix = [&](Vec3 to, f32 k) { col = lerp(col, to, msat(k)); };
@@ -78,6 +80,7 @@ static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool h
     blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush); blob({0, -0.0340f, 0.1160f}, 0.012f, 0.40f, T.blush); blob({0.0185f, -0.0022f, 0.0812f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0421f, -0.0035f, 0.0778f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0305f, -0.0125f, 0.0800f}, 0.011f, 0.14f, T.skin * Vec3(0.72f, 0.60f, 0.62f));      // 臉頰、鼻頭、眼角、眼下
     mix(T.red, 0.35f * ear); f32 fr = msmooth(0.03f, 0.06f, q.z); *oil += 0.30f * gaussf(a, 0.016f) * msmooth(0.0f, 0.03f, q.y) * fr + 0.35f * expf(-len2(q - Vec3(0, -0.034f, 0.1160f)) / (0.012f * 0.012f));
     if (T.stubble > 0) { f32 d = msat((-0.0485f - q.y) / 0.010f) * msat((q.y + 0.142f) / 0.02f) * msat((q.z - 0.012f) / 0.03f) * (1 - lip); mix(T.skin * Vec3(0.42f, 0.44f, 0.50f), T.stubble * d); }
+    if (q.z > 0.05f && a > 0.010f && a < 0.056f && fabsf(q.y) < 0.022f) { f32 e = 1e9f; for (const Vec3& r : T.rim[q.x > 0]) e = mmin(e, len2(r - p)); mix(T.skin * Vec3(0.20f, 0.13f, 0.12f), T.lid * expf(-e / sq(0.0011f))); }
     mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), 0.85f * lip); *oil = mmax(*oil, 0.85f * lip);
     f32 hl = q.y - F.hairline(atan2f(a, q.z)); mix(T.scalp, 0.90f * msat(hl / 0.007f) * msat(1 - 4 * ear)); return col;
 }
@@ -94,7 +97,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     { std::string e; if (!BodyBase::get(&e)) { c.error(where, e); return false; } }
     Model& M = B.m; HumanShape& S = B.shape; S.build(c, j, where); if (S.me.p.empty()) return false; const Dummy& D = Dummy::get(); const BodyBase& BB = *S.me.b; const BodyShape& me = S.me; me.skeleton(M.skel); const FaceShape& F = S.face; const f32 G = HUMAN_SOLE;
     u32 skin = c.slot(M, j.str("skin", "skin"), where), eyeM = j.has("eyeColor") ? c.slot(M, "eye", j.color("eyeColor", Vec3(0.1f)), where) : c.slot(M, j.str("eyes", "eye"), where), toothM = c.slot(M, "teeth", where);
-    Tones T; T.skin = j.color("skinTone", srgb(0xcf9d7f)); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.80f, 0.50f, 0.52f), Vec3(0.84f, 0.60f, 0.60f), S.male)); T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
+    Tones T; T.skin = j.color("skinTone", srgb(0xcf9d7f)); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male)); T.lid = mlerp(0.75f, 0.35f, S.male); for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lidUp.R" : "lidUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.rim[s].push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
     const bool general = j.has("wear") || !j.boolean("dress", false), shawl = j.boolean("shawl", true) && !general;      // general：一般衣著（不是那一套洋裝）
     if (general) planWear(c, j, B, where);
     // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來
@@ -121,8 +124,10 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     const auto& J = me.jt; const f32 hs = dist(J[HB_HANDR], J[HB_MIDR]) / dist(D.b.jt[HB_HANDR], D.b.jt[HB_MIDR]); auto mk = [&](const char* n, int b, Vec3 p) { M.marks[n] = {b, p}; };
     mk("head", HB_HEAD, F.toP(Vec3(0, 0, 0.04f) * F.k)); mk("face", HB_HEAD, F.toP(Vec3(0, -0.02f, 0.09f) * F.k)); mk("neck", HB_NECK1, J[HB_NECK1]); mk("chest", HB_CHEST, me.point("chest")); mk("waist", HB_SPINE1, Vec3(0, J[HB_SPINE1].y + 0.03f, 0)); mk("hips", HB_HIPS, Vec3(0, J[HB_HIPS].y - 0.07f, 0));
     for (int s = 0; s < 2; s++) {
-        const f32 g = s ? -1.0f : 1.0f; const int H = s ? HB_HANDL : HB_HANDR, E = s ? HB_EYEL : HB_EYER, A = s ? HB_FOOTL : HB_FOOTR; const Vec3 W = J[H]; mk(s ? "eye.L" : "eye.R", HB_HEAD, J[E] + Vec3(0, 0, -0.0145f * F.k));
-        mk(s ? "hand.L" : "hand.R", H, W + Vec3(g * 0.088f, -0.030f, 0.002f) * hs); mk(s ? "thumb.L" : "thumb.R", H, W + Vec3(g * 0.088f, -0.030f, -0.040f) * hs); mk(s ? "pinky.L" : "pinky.R", H, W + Vec3(g * 0.088f, -0.030f, 0.046f) * hs); mk(s ? "foot.L" : "foot.R", A, Vec3(J[A].x, 0.04f, J[A].z - 0.06f));      // 拳頭的中心與兩端（握的東西從這裡穿過）
+        const int H = s ? HB_HANDL : HB_HANDR, E = s ? HB_EYEL : HB_EYER, A = s ? HB_FOOTL : HB_FOOTR; const int f0 = s ? HB_FINGERL : HB_FINGERR; mk(s ? "eye.L" : "eye.R", HB_HEAD, J[E] + Vec3(0, 0, -0.0145f * F.k));
+        // 握拳時中間那個洞：掌心前面 2.6 公分、從指根往手腕退 2 公分；兩端在食指和小指外側
+        const Vec3 lon = norm(J[f0 + 6] - J[H]), pal = norm(cross(rot(me.c[H], BB.flex[f0 + 6]), lon)), hole = (J[f0 + 6] + J[f0 + 9]) * 0.5f + (pal * 0.026f - lon * 0.020f) * hs, half = norm(J[f0 + 12] - J[f0 + 3]) * (0.043f * hs);
+        mk(s ? "hand.L" : "hand.R", H, hole); mk(s ? "thumb.L" : "thumb.R", H, hole - half); mk(s ? "pinky.L" : "pinky.R", H, hole + half); mk(s ? "foot.L" : "foot.R", A, Vec3(J[A].x, 0.04f, J[A].z - 0.06f));      // 拳頭的中心與兩端（握的東西從這裡穿過）
     }
     if (general) buildWear(c, j, B, where);
     if (j.boolean("sandals", !general)) {                                     // 涼鞋

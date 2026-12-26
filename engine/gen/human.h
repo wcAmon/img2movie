@@ -30,7 +30,7 @@ struct Dummy {
     void weights(Vec3 p, f32* w) const;                                       // 最近的那一點皮膚跟著哪些骨頭
     Pin pin(Vec3 p) const;
 };
-struct Grip { f32 a[5][3]; f32 spread, thumb; };                              // 五根手指各三節彎幾度；spread：張開；thumb：大拇指往掌心轉幾度
+struct Grip { f32 a[5][3]; f32 oppose, tuck; };                               // 五根手指各三節彎幾度；大拇指根部另外兩個轉法：oppose 往掌心前面轉、tuck 往食指靠（度）
 struct HumanShape {
     BodyShape me; FaceShape face; f32 male = 0; Grip grip[2]; SurfaceWrap toBind; std::string hold[2];      // [0] 右手、[1] 左手
     bool build(GenCtx& c, const Json& j, const std::string& where);

@@ -27,7 +27,7 @@ struct FaceRig {                                                              //
     f32 lidX(int e, f32 u) const { return mlerp(eye[e].x0, eye[e].x1, u); }
 private:
     struct Edge { u32 v; f32 f, m; bool up; };                                // 眼睛附近的一個頂點：跟著眼皮邊緣走幾成、離眼球表面多遠、上眼皮還是下眼皮
-    struct Eye { Vec3 c; f32 x0 = 0, x1 = 0, r = 0; const std::vector<u32>*up = nullptr, *lo = nullptr; std::vector<f32> prof; std::vector<Edge> e; } eye[2];
+    struct Eye { Vec3 c; f32 x0 = 0, x1 = 0, r = 0; const std::vector<u32>*up = nullptr, *lo = nullptr; std::vector<f32> prof; std::vector<Edge> e; std::vector<std::pair<u32, f32>> near; } eye[2];      // near：眼睛附近的細分頂點、原本離眼球表面多遠
     std::vector<Vec3> d; std::vector<u32> cv, fv, nv, nq, no, ni; std::vector<Vec3> qn;      // d：底模頂點的位移；cv、fv：會動的底模頂點、細分頂點；其餘是重算法線用的四邊形和鄰接表
     f32 ball(const Eye& e, f32 ang) const;                                    // 眼球在離視線 ang 的方向有多凸（公尺）
     Vec2 edge(const HumanBuild& B, const std::vector<u32>& L, f32 x) const;   // 眼皮邊緣在 x 這一欄的（高, 前後）

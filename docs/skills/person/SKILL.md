@@ -88,7 +88,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 
 ## 每個人都不一樣：`seed`
 
-同一個 `seed` 永遠是同一個人；沒寫就用 `id`。想換一張臉，換 `seed` 最快：試 5–10 個再挑。`vary`（預設 0.6）是和平均臉差多遠，0 是平均臉，1 以上特徵很強；`asymmetry` 是左右不對稱的程度。
+同一個 `seed` 永遠是同一個人；沒寫就用 `id`。想換一張臉，換 `seed` 最快：試 5–10 個再挑。它管臉型、五官、眉形、髮際線；胖瘦高矮幾乎不受影響，那些用 `weight` 和尺寸寫。`vary`（預設 1）是和平均臉差多遠：0 是平均臉，0.6 柔和，1.5 特徵很強；`asymmetry` 是左右不對稱的程度。
 
 ## 超出真人範圍：`edit`
 
@@ -125,7 +125,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 
 - `hairStyle`：long、short、bob、ponytail、bun、none。`hairLength`（公尺）、`hairVolume`（蓬度，1 是一般）、`hairWave`（捲的幅度，公尺；0.003 直、0.026 大波浪）、`hairWaveLength`、`hairFrizz`、`hairPart`（分線離中間幾公尺）、`hairline`（髮際線往上幾公分，正的＝額頭高）。
 - `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍）；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面）、goatee（嘴唇上面和下巴）。
-- 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。金髮、白髮的人眉毛通常深一點，`browColor` 要另外寫。
+- 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。眉毛和睫毛會自動比頭髮深（白髮、金髮也看得到），要別的顏色才寫 `browColor`。
 - 顏色用 `palette 圖.jpg --at "x,y"` 從照片取，挑中間調，不要取反光或陰影。
 
 ## 衣服：`wear`
@@ -155,7 +155,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 ```
 
 - 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic`）。
-- 自然的強度是 0.2–0.6；1.0 是舞台劇。平常的人不要完全沒表情，給 `smile: 0.1–0.2`。
+- 自然的強度是 0.2–0.6；1.0 是舞台劇。`expression` 整個沒寫，會帶一點點笑意（0.12）；真的要面無表情就寫 `"expression": {}`。
 - 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`。
 
 ## 姿勢、動作、手
@@ -163,14 +163,16 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 - 站著：`"pose": "stand"`；坐著：`"pose": "sit", "seat": 0.45`（椅面高度，公尺）。
 - 動起來：`"motion": "talk"`（bow、cheer、clap、dance、idle、look-around、pickup、point、run、stroll、talk、walk、wave），或用 `img2movie motion` 從文字做新的。沒事做的人用 `idle`，比 `stand` 自然。
 - 走路線：`path`、`start`、`speed`、`motion`（stroll 或 walk）。腳步照走過的距離擺，什麼速度都不會滑，但差太多會像快轉：stroll 約 1.1、walk 約 1.3 最自然。`run` 不能走路線，用 `at`＋`motion` 直接播。
-- 手：`"hands": { "right": { "at": [0.22, 1.12, 0.3], "grip": "fist" } }`，`at` 是相對於人的 [右, 高, 前]（公尺）；`grip`：fist、open、relaxed、point。拿東西是在那個東西上寫 `"hold": "阿明.hand.R"`。
+- 手：`"hands": { "right": { "at": [0.22, 1.12, 0.3], "grip": "fist" } }`，`at` 是相對於人的 [右, 高, 前]（公尺）；`grip`：fist（握住東西也用這個，拳頭中間留了一個直徑約 2 公分的洞）、open、relaxed、point。拿東西是在那個東西上寫 `"hold": "阿明.hand.R"`。
+- 手跟著別的角色身上的點：`"right": { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 }`。手腕會自己轉到拇指那一端朝著它，牽繩就從拳頭的一端進、另一端出。
 
 ## 毛病和原因
 
 | 看到 | 多半是 |
 |---|---|
 | 臉不像、但說不出哪裡 | 先比臉長寬比，再比眼距、鼻長、下顎寬；一次改一項 |
-| 臉像蠟像 | 光太平、沒有表情。給 0.15 的 smile，換有方向的光 |
+| 臉像蠟像 | 光太平、沒有表情。給 0.2 的 smile，換有方向的光 |
+| 頭髮在大太陽下反光太亮 | 影片的 `materials` 裡寫 `"hair": { "spec": 0.5 }` |
 | 眼袋腫、嘴變形 | 臉的公分寫到極端。改回自然範圍，用 `edit` 放大 |
 | 全身比例怪 | 身高和腿長不配（腿約是身高的 0.46–0.47），或頭太大（身高約 7.5–8 個頭） |
 | 皮膚穿出衣服 | 衣服太緊又疊兩層：外層 `fit` 放寬一級 |

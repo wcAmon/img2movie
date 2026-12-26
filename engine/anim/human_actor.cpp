@@ -9,7 +9,7 @@ namespace {
 
 struct HumanActor : Actor {
     HumanBuild B; WalkClip clip; const World* W = nullptr; Follow path; Rig rig; Pose cur; Cloth cl; PointCache hc; Mesh hm, bandM; HairDesc hd; std::vector<Vec3> hg, cp; std::string key; f32 evT = -1e9f; f32 gx = 0, gy = 0; SurfaceWrap fit; std::vector<Mat34> bm; FaceRig face; FaceTrack mood;
-    struct Look { f32 t; Vec3 at; bool world; std::string who; const Actor* a = nullptr; }; std::vector<Look> gaze; struct Hand { Vec3 at; std::string near; Vec3 off; f32 follow = 0.5f; bool use = false; std::vector<Vec2> weight; std::vector<Vec3> tab; } hand[2]; f32 tabFps = 12; int rope0 = -1, ropeN = 0, pOver = -1; std::vector<int> pieceIdx; bool haveCloth = false; std::vector<int> shId; int shU = 0, shV = 0; static constexpr int SKX = 60, SKY = 66; static constexpr f32 SKH = 0.020f, SKX0 = -0.60f, SKY0 = -1.05f; std::vector<u32> tkS, tkI; mutable std::vector<f32> skZ; mutable f32 skT = -1e9f;      // shId：披肩的格子（頭髮要披在它外面）
+    struct Look { f32 t; Vec3 at; bool world; std::string who; const Actor* a = nullptr; }; std::vector<Look> gaze; struct Hand { Vec3 at; std::string near; Vec3 off, dir; f32 follow = 0.5f; bool use = false; std::vector<Vec2> weight; std::vector<Vec3> tab; } hand[2]; f32 tabFps = 12; int rope0 = -1, ropeN = 0, pOver = -1; std::vector<int> pieceIdx; bool haveCloth = false; std::vector<int> shId; int shU = 0, shV = 0; static constexpr int SKX = 60, SKY = 66; static constexpr f32 SKH = 0.020f, SKX0 = -0.60f, SKY0 = -1.05f; std::vector<u32> tkS, tkI; mutable std::vector<f32> skZ; mutable f32 skT = -1e9f;      // shId：披肩的格子（頭髮要披在它外面）
     // 不走路線的時候（free）：照時間播放 Take，站在 at0、面向 turn0，或跟著 carrier（坐在車上）。SC：身高 / 預設身高；內部一律用預設身高的座標，輸出時才乘上去
     bool free = false, onFloor = false; Take take; Vec3 at0; f32 turn0 = 0, SC = 1; std::string on; const Actor* carrier = nullptr; Polyline pathS;
     int order() const override { return 1; }
@@ -201,11 +201,19 @@ struct HumanActor : Actor {
         if (!carrier) for (int m = 0; m < 2; m++) sole(P, m, rot(rq, Vec3(0, 0, -1)));
         arms(t, 0, bs, P, tpose);
     }
+    // 手伸到 grip（拳頭中間的洞）。跟著別人身上的點時（例如牽馬），手腕轉到拇指那一端朝著它：握的東西從拳頭的一端進、另一端出
+    void reach(Pose& P, int m, Vec3 grip, const Xf& bs) const {
+        const int sh = m ? HB_SHOULDERR : HB_SHOULDERL; const size_t H = (size_t)sh + 3; auto mk = [&](const char* n) { return B.m.marks.at(strf("%s.%s", n, m ? "R" : "L")).p; }; const Vec3 gl = mk("hand") - at((int)H), th = mk("thumb") - mk("pinky"), hint = bs.dir(m ? Vec3(0.30f, -1, 0.55f) : Vec3(-0.55f, -1, 0.45f)); const Quat q0 = m ? qz(-0.10f) * qx(-0.35f) : qz(0.18f) * qx(-0.55f); Quat hq = q0; f32 tw = 0; Vec3 wr = grip;
+        for (int k = 0; k < 5; k++) {
+            aimArm(P, B.m.skel, sh + 1, m ? 1.0f : -1.0f, wr, hint, &hq); if (k == 4) break;
+            if (len2(hand[m].dir) > 1e-4f) { const Vec3 a = rot(hq, th), b = rot(conj(P.w[H - 1].q), bs.dir(norm(hand[m].dir))); if (sq(b.y) + sq(b.z) > 0.04f) { tw = mclamp(tw + atan2f(a.y * b.z - a.z * b.y, a.y * b.y + a.z * b.z), -1.35f, 1.35f); hq = qx(tw) * q0; } }
+            wr = grip - rot(P.w[H - 1].q * hq, gl); }
+    }
     void arms(f32 t, f32 d, const Xf& bs, Pose& P, f32 tpose) const {        // 手要碰的地方；weight 小於 1 就和動作片段裡的手臂混合
         const Skeleton& sk = B.m.skel;
         for (int m = 0; m < 2; m++) {
-            int sh = m ? HB_SHOULDERR : HB_SHOULDERL; f32 sg = m ? 1.0f : -1.0f, w = hand[m].use ? hand[m].weight.empty() ? 1.0f : msat(lut(hand[m].weight, t)) : 0.0f; auto chain = [&](const Pose& Q, f32 k) { for (int e = 1; e <= 5; e++) { size_t b = (size_t)(sh + e); P.w[b].q = nlerp(P.w[b].q, Q.w[b].q, k); P.w[b].p = P.w[(size_t)sk.b[b].parent].pt(sk.b[b].at - sk.b[(size_t)sk.b[b].parent].at); } };
-            if (w > 0) { Vec3 grip = bs.pt(handTarget(m, t, d)), hint = bs.dir(m ? Vec3(0.30f, -1, 0.55f) : Vec3(-0.55f, -1, 0.45f)); Quat hq = m ? qz(-0.10f) * qx(-0.35f) : qz(0.18f) * qx(-0.55f); Vec3 gl(sg * 0.088f, -0.030f, 0.002f), wr = grip; Pose Q = P; for (int k = 0; k < 4; k++) { aimArm(Q, sk, sh + 1, sg, wr, hint, &hq); wr = grip - rot(Q.w[(size_t)sh + 3].q, gl); } if (w >= 1) P = Q; else chain(Q, w); }
+            int sh = m ? HB_SHOULDERR : HB_SHOULDERL; f32 w = hand[m].use ? hand[m].weight.empty() ? 1.0f : msat(lut(hand[m].weight, t)) : 0.0f; auto chain = [&](const Pose& Q, f32 k) { for (int e = 1; e <= 5; e++) { size_t b = (size_t)(sh + e); P.w[b].q = nlerp(P.w[b].q, Q.w[b].q, k); P.w[b].p = P.w[(size_t)sk.b[b].parent].pt(sk.b[b].at - sk.b[(size_t)sk.b[b].parent].at); } };
+            if (w > 0) { Pose Q = P; reach(Q, m, bs.pt(handTarget(m, t, d)), bs); if (w >= 1) P = Q; else chain(Q, w); }
             if (tpose > 0) for (int k = 1; k <= 5; k++) { size_t b = (size_t)(sh + k); Quat q = k == 1 ? P.w[(size_t)sh].q : P.w[(size_t)sk.b[b].parent].q; P.w[b].q = slerp(P.w[b].q, q, tpose); P.w[b].p = P.w[(size_t)sk.b[b].parent].pt(sk.b[b].at - sk.b[(size_t)sk.b[b].parent].at); }
         }
     }
@@ -234,7 +242,8 @@ struct HumanActor : Actor {
     // 手指照握法彎（握拳、張開、放鬆、指）；副骨把手腕、肩膀轉的角度分給中間的皮膚
     void pose(f32 t, Pose& P, f32 tpose = 0) const {
         f32 flat[2] = {0, 0}; if (free) { poseFree(t, P, tpose); if (tpose <= 0) onLap(P, flat); } else poseWalk(t, P, tpose); const BodyShape& me = B.shape.me; const Skeleton& sk = B.m.skel;
-        for (int s = 0; s < 2; s++) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * (1 - tpose) * (1 - flat[s])); P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } }
+        for (int s = 0; s < 2; s++) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; const f32 on = 1 - tpose, bend = on * (1 - flat[s]); const Vec3 lon = norm(at(f0 + 6) - at(H)), pal = norm(cross(rot(me.c[H], me.b->flex[f0 + 6]), lon)); const f32 sd = dot(cross(lon, at(f0) - at(H)), pal) > 0 ? 1.0f : -1.0f;      // lon：手的長軸；pal：掌心朝哪裡
+            for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * bend); if (!i) q = qaxis(lon, g.oppose * DEG * sd * bend) * qaxis(pal, mlerp(16.0f, g.tuck, 1 - flat[s]) * DEG * -sd * on) * q; P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } }
         me.twist(P);
     }
     void poseWalk(f32 t, Pose& P, f32 tpose) const {
@@ -255,7 +264,7 @@ struct HumanActor : Actor {
         // 手
         if (!hand[0].use || !hand[0].weight.empty() || !hand[1].use || !hand[1].weight.empty()) { arms(t, d, bs, P, tpose); return; }      // 有一隻手只是偶爾伸出去，或完全照動作
         for (int m = 0; m < 2; m++) {
-            int sh = m ? HB_SHOULDERR : HB_SHOULDERL; f32 sg = m ? 1.0f : -1.0f; Vec3 grip = bs.pt(handTarget(m, t, d)), hint = bs.dir(m ? Vec3(0.30f, -1, 0.55f) : Vec3(-0.55f, -1, 0.45f)); Quat hq = m ? qz(-0.10f) * qx(-0.35f) : qz(0.18f) * qx(-0.55f); Vec3 gl(sg * 0.088f, -0.030f, 0.002f), wr = grip; Pose Q = P; for (int k = 0; k < 3; k++) { aimArm(Q, sk, sh + 1, sg, wr, hint, &hq); wr = grip - rot(Q.w[(size_t)sh + 3].q, gl); } aimArm(P, sk, sh + 1, sg, wr, hint, &hq);
+            int sh = m ? HB_SHOULDERR : HB_SHOULDERL; reach(P, m, bs.pt(handTarget(m, t, d)), bs);
             if (tpose > 0) for (int k = 1; k <= 5; k++) { size_t b = (size_t)(sh + k); Quat q = k == 1 ? P.w[(size_t)sh].q : P.w[(size_t)sk.b[b].parent].q; P.w[b].q = slerp(P.w[b].q, q, tpose); P.w[b].p = P.w[(size_t)sk.b[b].parent].pt(sk.b[b].at - sk.b[(size_t)sk.b[b].parent].at); }
         }
     }
@@ -265,7 +274,7 @@ struct HumanActor : Actor {
         if (free) { dep += hashOf(take.f.data(), take.f.size() * sizeof(Take::Frame)); for (int i = 0; i < 9; i++) { Vec3 p = baseT(w.duration * i / 8).p; dep += strf("%.3f,%.3f,%.3f;", p.x, p.y, p.z); } } else { dep += hashOf(clip.f.data(), clip.f.size() * sizeof(WalkClip::Frame)); for (auto& p : path.line->p) dep += strf("%.2f,%.2f;", p.x, p.z); }
         for (int s = 0; s < 2; s++) if (!hand[s].near.empty()) {              // 手跟著別的角色身上的點（例如馬銜環）：先抽成一張表，後面才能平行查
             std::string n = hand[s].near; size_t dot_ = n.find('.'); Actor* o = nullptr; for (auto& a : all) if (a->id == n.substr(0, dot_)) o = a.get(); if (!o || dot_ == std::string::npos) continue; int N = (int)((w.duration + 4) * tabFps) + 2; std::vector<Vec3> raw((size_t)N); Vec3 mean; for (int i = 0; i < N; i++) { f32 t = i / tabFps - 2; o->eval(t); Vec3 q; if (!o->mark(n.substr(dot_ + 1), &q)) break; raw[(size_t)i] = baseT(t).inv(q * (1 / SC)); mean += raw[(size_t)i] / (f32)N; }
-            hand[s].tab.assign((size_t)N, Vec3()); for (int i = 0; i < N; i++) { Vec3 m; f32 k = 0; for (int e = -2; e <= 2; e++) { int q = mclamp(i + e, 0, N - 1); f32 g = 1.0f / (1 + e * e); m += raw[(size_t)q] * g; k += g; } hand[s].tab[(size_t)i] = (m / k - mean) * hand[s].follow; } Vec3 a = mean + hand[s].off; if (len2(hand[s].off) > 0) hand[s].at = a; dep += strf("|%.3f %.3f %.3f", hand[s].at.x, hand[s].at.y, hand[s].at.z);
+            hand[s].tab.assign((size_t)N, Vec3()); for (int i = 0; i < N; i++) { Vec3 m; f32 k = 0; for (int e = -2; e <= 2; e++) { int q = mclamp(i + e, 0, N - 1); f32 g = 1.0f / (1 + e * e); m += raw[(size_t)q] * g; k += g; } hand[s].tab[(size_t)i] = (m / k - mean) * hand[s].follow; } Vec3 a = mean + hand[s].off; if (len2(hand[s].off) > 0) hand[s].at = a; hand[s].dir = mean - hand[s].at; dep += strf("|%.3f %.3f %.3f", hand[s].at.x, hand[s].at.y, hand[s].at.z);
         }
         f64 t0 = nowSec();
         if (haveCloth) { std::string f = cacheKey(w, id + "-cloth", dep); if (!(w.useCache && cl.load(f, w))) { const f32 pre = 3.6f, T0 = w.simT0(); auto pf = [&](f32 t, Pose& p) { f32 k = 1 - ease((t - T0 + pre - 0.15f) / 1.0f); pose(t, p, k); }; Pose p0; pf(T0 - pre, p0); placeCloth(p0); cl.simulate(B.m.skel, w, pf, pre, [&](f32 t) { return baseT(t).p + Vec3(0, 0.8f, 0); }); if (w.useCache) cl.save(f); VLOG("  衣服：%zu 個質點、%zu 條約束，%.1f 秒", cl.x.size(), cl.dist.size(), nowSec() - t0); } }

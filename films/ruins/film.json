@@ -133,7 +133,7 @@
   "actors": [
     { "id": "horse", "make": "horse", "path": "walk", "start": -0.38, "side": 0.55, "speed": 1.13, "stride": 1.60 },
     { "id": "woman", "make": "human", "dress": true, "path": "walk", "motion": "motion/stroll-s2", "start": 0.90, "speed": 1.13, "strideScale": 0.90,
-      "height": 1.72, "seed": 12, "body": { "shoulders": 36.5, "neckLength": 15, "neck": 29.5, "chest": 85, "waist": 63, "hips": 92, "upperArm": 24.5 },
+      "height": 1.72, "seed": 12, "vary": 0.6, "hairline": 0, "body": { "shoulders": 36.5, "neckLength": 15, "neck": 29.5, "chest": 85, "waist": 63, "hips": 92, "upperArm": 24.5 },
       "face": { "width": 13.0, "jaw": 9.2, "cheeks": 11.6, "eyeWidth": 2.85, "eyeOpen": 1.05, "brow": 1.4, "noseWidth": 2.95, "mouth": 4.9, "lips": 1.7 }, "browColor": "#8a6750", "browHairs": 400,
       "hairVolume": 2.1, "hairWave": 0.026, "hairWaveLength": 0.11, "hairFrizz": 0.013, "expression": { "smile": 0.2 }, "gaze": [{ "t": 0, "at": [-0.3, 1.5, 6] }],
       "hands": { "right": { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 }, "left": { "at": [-0.27, 0.84, 0.18] } } },

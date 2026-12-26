@@ -83,8 +83,9 @@ void FaceRig::init(const HumanBuild& B) {
         e.e.clear(); for (u32 v : b.head) { if (b.mat[v] != BodyBase::SKIN && b.mat[v] != BodyBase::SOCKET) continue; const Vec3 q = me.p[v] - e.c; if (len(q) > 2.4f * e.r) continue; const f32 u = near(*e.up, me.p[v]), l = near(*e.lo, me.p[v]), z = mmin(u, l); if (z > far_ || q.z > 0.4f * e.r) continue; mv[v] = 1; const f32 q1 = len(q); e.e.push_back({v, 1 - smooth01(z / far_), q1 - ball(e, acosf(mclamp(-q.z / q1, -1.0f, 1.0f))), u < l}); }
     }
     cv.clear(); for (u32 v = 0; v < mv.size(); v++) if (mv[v]) cv.push_back(v);
-    // 會動的細分頂點，和法線要重算的範圍（多一圈鄰居）
+    // 會動的細分頂點，和法線要重算的範圍（多一圈鄰居）。眼睛附近的另外記下來：底模的點都在眼球外面，兩點中間的皮膚還是可能切進去
     const size_t N = sd.size(); std::vector<u8> f(N, 0), g(N, 0); fv.clear(); nv.clear(); nq.clear(); for (size_t i = 0; i < N; i++) for (u32 k = sd.off[i]; k < sd.off[i + 1]; k++) if (mv[sd.id[k]]) { f[i] = 1; fv.push_back((u32)i); break; }
+    for (auto& e : eye) { e.near.clear(); for (u32 i : fv) { const Vec3 q = m.p[i] - e.c; const f32 l = len(q); if (l > 1.6f * e.r || q.z > 0.4f * e.r || B.m.mats[m.aux[i] & 255].kind != K_SKIN) continue; const f32 g = l - ball(e, acosf(mclamp(-q.z / l, -1.0f, 1.0f))); if (g > -0.03f * e.r) e.near.push_back({i, mmin(g, 0.02f * e.r)}); } }
     for (size_t k = 0; k + 3 < sd.quads.size(); k += 4) { const u32* q = &sd.quads[k]; if (f[q[0]] || f[q[1]] || f[q[2]] || f[q[3]]) for (int c = 0; c < 4; c++) g[q[c]] = 1; }
     std::vector<u32> cnt(N + 1, 0); for (size_t k = 0; k + 3 < sd.quads.size(); k += 4) { const u32* q = &sd.quads[k]; if (!(g[q[0]] || g[q[1]] || g[q[2]] || g[q[3]])) continue; nq.insert(nq.end(), q, q + 4); for (int c = 0; c < 4; c++) if (g[q[c]]) cnt[q[c] + 1]++; }
     std::vector<u32> pos(N, ~0u); no.assign(1, 0); for (size_t i = 0; i < N; i++) if (g[i]) { pos[i] = (u32)nv.size(); nv.push_back((u32)i); no.push_back(no.back() + cnt[i + 1]); } ni.resize(no.back()); std::vector<u32> w(no.begin(), no.end() - 1); for (size_t k = 0; k < nq.size(); k++) if (g[nq[k]]) ni[w[pos[nq[k]]]++] = (u32)(k / 4); qn.resize(nq.size() / 4);
@@ -100,7 +101,7 @@ void FaceRig::pose(const HumanBuild& B, const FaceState& s) {
         // 拉鍊：一欄一欄量上下眼皮的距離，閉眼的時候修正到剛好是「張開時的距離 ×（1 − 閉多少）」；別的表情讓它們疊過頭也在這裡拉開
         Vec2 open[K], fix[K]; auto X = [&](int i) { return mlerp(e.x0, e.x1, (i + 0.5f) / K); }; auto gapAt = [&](int i) { return edge(B, *e.up, X(i)) - edge(B, *e.lo, X(i)); };
         for (int i = 0; i < K; i++) open[i] = gapAt(i); sum(SHUT[z], shut);
-        for (int pass = 0; pass < 3; pass++) {                                  // 頂開眼球之後邊緣會再錯開一點，所以多對幾次
+        for (int pass = 0; pass < 6; pass++) {                                  // 頂開眼球之後邊緣會再錯開一點，所以多對幾次
         for (int i = 0; i < K; i++) { const Vec2 now = gapAt(i); fix[i] = Vec2(mmax(0.0f, open[i].x), open[i].y) * (1 - shut) - now; if (shut <= 0) fix[i].y = 0; }
         for (auto& q : e.e) {
             const f32 u = mclamp((me.p[q.v].x + d[q.v].x - e.x0) / (e.x1 - e.x0), 0.0f, 1.0f) * K - 0.5f; const int i = mclamp((int)floorf(u), 0, K - 2); const f32 t = msat(u - i); const Vec2 c = lerp(fix[i], fix[i + 1], t) * ((q.up ? 0.85f : -0.15f) * q.f); d[q.v] += Vec3(0, c.x, c.y);
@@ -109,6 +110,7 @@ void FaceRig::pose(const HumanBuild& B, const FaceState& s) {
         } }
     }
     const Mesh& m = B.m.mesh; parallelFor(fv.size(), [&](size_t k) { const u32 i = fv[k]; Vec3 x; for (u32 c = sd.off[i]; c < sd.off[i + 1]; c++) x += d[sd.id[c]] * sd.w[c]; p[i] = m.p[i] + x; }, 2048);
+    for (auto& e : eye) for (auto& q : e.near) { const Vec3 x = p[q.first] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + q.second; if (l < need) p[q.first] = e.c + x * (need / l); }
     parallelFor(qn.size(), [&](size_t k) { const u32* q = &nq[k * 4]; qn[k] = cross(p[q[2]] - p[q[0]], p[q[3]] - p[q[1]]); }, 4096); parallelFor(nv.size(), [&](size_t k) { Vec3 x; for (u32 c = no[k]; c < no[k + 1]; c++) x += qn[ni[c]]; n[nv[k]] = norm(x); }, 4096);
     // 眉毛跟著皮膚走；睫毛還要跟著眼皮繞著眼球轉
     parallelFor((B.stuck.size() + 31) / 32, [&](size_t bl) { for (size_t k = bl * 32; k < mmin(B.stuck.size(), bl * 32 + 32); k++) {
@@ -119,7 +121,7 @@ Vec3 FaceRig::moved(const HumanBuild& B, const Pin& at) const { Vec3 x; (void)B;
 
 // ───────────────────────────── 時間軸 ─────────────────────────────
 bool FaceTrack::load(GenCtx& c, const Json& j, const std::string& where) {
-    seed = j["seed"].isNum() ? (u32)j["seed"].i() : hashStr(j.str("id", "")); lively = j.boolean("blink", true); const Json& x = j["expression"]; if (x.isNull()) return true; bool ok = true;
+    seed = j["seed"].isNum() ? (u32)j["seed"].i() : hashStr(j.str("id", "")); lively = j.boolean("blink", true); const Json& x = j["expression"]; if (x.isNull()) { FaceState s; if (s.add("smile", 1)) tracks.push_back({"smile", {{0, 0.12f, 0}}}); return true; } bool ok = true;      // 沒寫表情：一點點笑意。完全沒表情的臉看起來像在生氣；真的不要就寫 "expression": {}
     auto one = [&](const Json& k, f32 t, bool first, const std::string& at) {
         const f32 over = mmax(0.01f, k.f("over", 0.35f)); for (size_t i = 0; i < k.k.size(); i++) {
             const std::string& n = k.k[i]; if (n == "t" || n == "over" || n == "step" || n == "note" || n.rfind("//", 0) == 0) continue; k.a[i].used = true;

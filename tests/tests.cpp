@@ -100,6 +100,33 @@ TEST(beard, "鬍子 三種都長在該長的地方") {
     CHECK(!roots("goatee", n, side, low, high) && n > 3000 && side < 0.042f && low < -0.100f, "山羊鬍不長到兩頰：%d 根、往旁邊 %.1f 公分", n, side * 100);
     CHECK(!roots("full", n, side, low, high) && n > 15000 && side > 0.055f && high > 0.0f, "落腮鬍要接到鬢角：%d 根、最高 %.1f 公分", n, high * 100); CHECK(roots("abc", n, side, low, high) == 1, "打錯字要說");
 }
+TEST(shoulder, "姿勢 手臂放下，鎖骨跟著往下；手臂的方向照寫的") {
+    auto ang = [](const char* pose, f32& clav, Vec3& arm) { Film F; F.world.useCache = false; std::string e; Json d = Json::parse(strf("{\"title\":\"x\",\"duration\":1,\"actors\":[{\"id\":\"a\",\"make\":\"human\",\"at\":[0,0],\"hairStyle\":\"none\",\"pose\":%s}]}", pose), &e); if (!F.open(d, "x.json")) return false;
+        F.evalActors(0.5f); Xf s, a, f; F.actors[0]->frame("RightShoulder", &s); F.actors[0]->frame("RightArm", &a); F.actors[0]->frame("RightForeArm", &f); clav = asinf(norm(a.p - s.p).y) / DEG; arm = norm(f.p - a.p); return true; };
+    f32 c, k; Vec3 a, b; CHECK(ang("\"stand\"", c, a) && c < -12 && c > -24, "站著的時候鎖骨 %.1f 度（真人 -10 到 -20）", c); CHECK(ang("\"sit\"", c, b) && c < -8, "坐著的時候鎖骨 %.1f 度", c);
+    CHECK(ang("{\"base\":\"stand\",\"RightShoulder\":[0,0,-4]}", k, b) && k > -8 && dot(a, b) > 0.95f, "自己寫了肩膀就照寫的：%.1f 度", k); CHECK(ang("{\"base\":\"stand\",\"RightArm\":[0,0,64]}", c, b) && c > 4 && b.y > 0.8f, "舉手的時候鎖骨往上：%.1f 度、手臂朝上 %.2f", c, b.y);
+}
+TEST(follow, "衣服 袖口跟著手腕、褲腳跟著腳踝") {
+    Film F; F.world.useCache = false; if (!F.open(J(R"({"title":"x","duration":1,"actors":[
+        {"id":"a","make":"human","at":[0,0],"hairStyle":"none","seed":3,"wear":["shirt","trousers"],"pose":"stand"},
+        {"id":"b","make":"human","at":[2,0],"hairStyle":"none","seed":9,"body":{"sex":"male","weight":0.6},"wear":["jacket","jeans"],"pose":{"base":"stand","RightArm":[0,0,64]}},
+        {"id":"c","make":"human","at":[4,0],"hairStyle":"none","seed":4,"height":1.55,"wear":["coat","trousers"],"pose":"sit"}]})"), "x.json")) { CHECK(false, "讀不進來"); return; }
+    F.evalActors(0.5f); for (auto& a : F.actors) {
+        const Mesh* m = a->parts()[0].rest; std::vector<Vec3> P(m->p.size()); std::vector<Renderer::DynMap::A> A(P.size()); a->write(0, {P.data(), A.data()});
+        for (auto& q : std::initializer_list<std::pair<const char*, f32>>{{"LeftHand", 0.075f}, {"RightHand", 0.075f}, {"LeftFoot", 0.15f}, {"RightFoot", 0.15f}}) {
+            Xf x; if (!a->frame(q.first, &x)) { CHECK(false, "沒有 %s", q.first); continue; } int n = 0; for (size_t i = 0; i < P.size(); i++) { const int k = (int)a->mats[m->aux[i] & 255].kind; n += k != K_SKIN && k != K_EYE && k != K_HAIR && dist(P[i], x.p) < q.second; }
+            CHECK(n > 30, "%s 的 %s 旁邊只有 %d 個衣服的點", a->id.c_str(), q.first, n); } }
+}
+TEST(grip, "手 握拳時中間留一個洞給拿的東西；牽著的時候拇指那一端朝著對方") {
+    Film F; F.world.useCache = false; if (!F.open(J(R"({"title":"x","duration":1,"models":{"球":{"make":"shape","parts":[{"ball":0.05}]}},"actors":[
+        {"id":"a","make":"human","at":[0,0],"hairStyle":"none","seed":3,"wear":["tshirt","trousers"],"pose":"stand","hands":{"right":{"grip":"fist"},"left":{"at":[-0.25,1.0,0.3]}}},
+        {"id":"b","make":"human","at":[2,0],"hairStyle":"none","seed":9,"body":{"sex":"male","hand":21},"wear":["tshirt","trousers"],"pose":"stand","hands":{"right":{"near":"c.head","offset":[-0.10,-0.16,0.16]}}},
+        {"id":"c","make":"human","at":[2.5,-0.35],"height":1.3,"hairStyle":"none","wear":["tshirt","trousers"],"pose":"stand"}]})"), "x.json")) { CHECK(false, "讀不進來"); return; }
+    F.evalActors(0.5f); for (int k = 0; k < 2; k++) for (const char* s : {"R", "L"}) {
+        if (k && *s == 'L') continue; Actor& a = *F.actors[(size_t)k]; const Mesh* m = a.parts()[0].rest; std::vector<Vec3> P(m->p.size()); std::vector<Renderer::DynMap::A> A(P.size()); a.write(0, {P.data(), A.data()}); std::vector<u32> tri; for (size_t i = 0; i < m->idx.size(); i += 3) if (a.mats[m->aux[m->idx[i]] & 255].kind == K_SKIN) tri.insert(tri.end(), {m->idx[i], m->idx[i + 1], m->idx[i + 2]});
+        Vec3 h, t, p; CHECK(a.mark(strf("hand.%s", s), &h) && a.mark(strf("thumb.%s", s), &t) && a.mark(strf("pinky.%s", s), &p)); Bvh b; b.build(P, tri); const f32 L = dist(t, p); CHECK(L > 0.07f && L < 0.11f, "拳頭兩端相距 %.1f 公分", L * 100); const Hit x = b.ray(t, norm(p - t), L); CHECK(!x.ok(), "%s.%s：從拇指端走 %.1f 公分就撞到手指", a.id.c_str(), s, x.t * 100);
+        if (k) { Vec3 c; F.actors[2]->mark("head", &c); const f32 d = dot(norm(t - p), norm(c - h)); CHECK(d > 0.6f, "拇指那一端沒有朝著對方：%.2f", d); } }
+}
 TEST(body2, "人體 骨架擺成 T 字，皮膚就是 T 字") {
     GenCtx c; BodyShape s; s.build(c, J(R"({"height":1.72,"seed":5,"body":{"sex":"male"}})"), "p"); Skeleton k; s.skeleton(k); CHECK(k.b.size() == HB_COUNT); Pose P; P.w.resize(HB_COUNT); for (int i = 0; i < HB_COUNT; i++) P.w[(size_t)i] = Xf(s.jt[i], Quat()); s.twist(P); std::vector<Mat34> M; s.bones(P, M); auto T = s.tpose(); f32 e = 0; for (size_t v = 0; v < T.size(); v++) { Vec3 q; for (int n = 0; n < 4; n++) q += M[s.b->skin[v].j[n]].pt(s.p[v]) * s.b->skin[v].w[n]; e = mmax(e, dist(q, T[v])); } CHECK(e < 2e-5f, "最多差 %.5f 公釐", e * 1000);
 }
@@ -120,9 +147,9 @@ TEST(face1, "表情 眼皮剛好閉合、眼球不穿出來、張嘴看得到牙
         auto look = [&](const FaceState& s) { std::vector<Vec3> p = F.p; for (size_t i = 0; i < p.size(); i++) if (B.m.mats[m.aux[i] & 255].kind == K_EYE) { const Vec3 e = B.shape.me.jb[p[i].x > 0 ? HB_EYER : HB_EYEL]; p[i] = e + rot(qy(s.gx) * qx(s.gy), p[i] - e); } Bvh b; b.build(p, tri); return b; };      // 眼球轉到視線的方向
         const f32 k = B.shape.me.k, tall = B.shape.me.size(B.shape.me.b->faceSizes[(size_t)B.shape.me.b->find(B.shape.me.b->faceSizes, "eyeOpen")]) * k; int seen0 = 0;
         for (f32 sh : {0.0f, 0.3f, 0.6f, 0.85f, 1.0f}) for (Vec2 g : {Vec2(0, 0), Vec2(0.4f, 0.2f), Vec2(-0.3f, -0.35f)}) {
-            FaceState s; s.shut[0] = s.shut[1] = sh; s.gx = g.x; s.gy = g.y; F.pose(B, s); Bvh b = look(s); f32 gap = 0, far_ = 0, fu = 0; int out = 0, seen = 0;
-            for (int e = 0; e < 2; e++) for (int i = 0; i < 24; i++) { const f32 u = mlerp(0.06f, 0.94f, i / 23.0f), x = F.lidX(e, u); const Vec2 y = F.lids(B, e, u); if (sh >= 1) gap = mmax(gap, fabsf(y.x - y.y)); for (int v = -20; v <= 20; v++) { const f32 yy = 0.5f * (y.x + y.y) + v * 0.0006f; const Hit h = b.ray(Vec3(x, yy, -0.4f), Vec3(0, 0, 1), 1); if (!h.ok() || B.m.mats[m.aux[tri[b.order[h.tri] * 3]] & 255].kind != K_EYE) continue; seen++; const f32 o = mmax(yy - y.x, y.y - yy); if (o > 0.001f) out++; if (o > far_) { far_ = o; fu = u + e * 10; } } }
-            CHECK(out == 0, "閉 %.2f、視線 (%.1f, %.1f)：眼球在 %d 個地方穿出眼皮，最多 %.2f 公釐（在 %.2f）", sh, g.x, g.y, out, far_ * 1000, fu); if (sh >= 1) CHECK(gap < 0.0004f && seen < 6, "閉緊以後還差 %.2f 公釐，看得到 %d 點眼球", gap * 1000, seen); if (sh <= 0 && g.x == 0) { seen0 = seen; CHECK(seen > 200 * tall / 0.009f * 0.5f, "張開的時候看得到 %d 點眼球", seen); } if (sh == 0.6f && g.x == 0) CHECK(seen > seen0 / 8 && seen < seen0 * 3 / 4, "閉六成，看得到 %d 點（張開 %d）", seen, seen0);
+            FaceState s; s.shut[0] = s.shut[1] = sh; s.gx = g.x; s.gy = g.y; F.pose(B, s); Bvh b = look(s); f32 gap = 0, over = 0, far_ = 0, fu = 0; int out = 0, seen = 0;
+            for (int e = 0; e < 2; e++) for (int i = 0; i < 24; i++) { const f32 u = mlerp(0.06f, 0.94f, i / 23.0f), x = F.lidX(e, u); const Vec2 y = F.lids(B, e, u); if (sh >= 1) { gap = mmax(gap, y.x - y.y); over = mmax(over, y.y - y.x); } for (int v = -20; v <= 20; v++) { const f32 yy = 0.5f * (y.x + y.y) + v * 0.0006f; const Hit h = b.ray(Vec3(x, yy, -0.4f), Vec3(0, 0, 1), 1); if (!h.ok() || B.m.mats[m.aux[tri[b.order[h.tri] * 3]] & 255].kind != K_EYE) continue; seen++; const f32 o = mmax(yy - y.x, y.y - yy); if (o > 0.001f) out++; if (o > far_) { far_ = o; fu = u + e * 10; } } }
+            CHECK(out == 0, "閉 %.2f、視線 (%.1f, %.1f)：眼球在 %d 個地方穿出眼皮，最多 %.2f 公釐（在 %.2f）", sh, g.x, g.y, out, far_ * 1000, fu); if (sh >= 1) CHECK(gap < 0.0004f && over < 0.0006f && seen < 6, "閉緊以後還留 %.2f 公釐的縫、疊過頭 %.2f 公釐，看得到 %d 點眼球", gap * 1000, over * 1000, seen); if (sh <= 0 && g.x == 0) { seen0 = seen; CHECK(seen > 200 * tall / 0.009f * 0.5f, "張開的時候看得到 %d 點眼球", seen); } if (sh == 0.6f && g.x == 0) CHECK(seen > seen0 / 8 && seen < seen0 * 3 / 4, "閉六成，看得到 %d 點（張開 %d）", seen, seen0);
         }
         { FaceState s; s.add("laugh", 1); F.pose(B, s); Bvh b = look(s); const Vec3 q = B.shape.me.point("lip.middle"); int teeth = 0; for (int i = -16; i <= 16; i++) for (int v = -14; v <= 14; v++) { const Hit h = b.ray(Vec3(q.x + i * 0.0015f, q.y + v * 0.001f, -0.4f), Vec3(0, 0, 1), 1); teeth += h.ok() && B.m.matNames[m.aux[tri[b.order[h.tri] * 3]] & 255] == "teeth"; } CHECK(teeth > 60, "大笑只看到 %d 點牙齒", teeth); }
         { FaceState s; F.pose(B, s); f32 e = 0; for (size_t i = 0; i < B.fine.size(); i++) e = mmax(e, dist(F.p[i], m.p[i])); CHECK(e < 1e-4f, "沒有表情的時候臉動了 %.3f 公釐", e * 1000); }
