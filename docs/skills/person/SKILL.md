@@ -156,7 +156,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 ## 頭髮、皮膚、眼睛
 
 - `hairStyle`：long、short、bob、ponytail、bun、none。`hairLength`（公尺，0–1.5）、`hairVolume`（蓬度，1 是一般）、`hairWave`（捲的幅度，公尺；0.003 直、0.026 大波浪）、`hairWaveLength`、`hairFrizz`、`hairPart`（分線離中間幾公尺）、`hairline`（髮際線往上幾公分，正的＝額頭高）。
-- `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍），哪一種髮型都能配；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面）、goatee（嘴唇上面和下巴）；`beardColor`。
+- `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍），哪一種髮型都能配；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面；0.015 到嘴角，0.03 往下垂過嘴角）、goatee（嘴唇上面和下巴）；`beardColor`。
 - 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。眉毛和睫毛會自動比頭髮深（白髮、金髮也看得到），要別的顏色才寫 `browColor`。
 - 顏色用 `palette 圖.jpg --at "x,y"` 從照片取，挑中間調，不要取反光或陰影。
 

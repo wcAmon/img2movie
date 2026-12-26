@@ -107,9 +107,10 @@ TEST(body3, "人體 誇張的臉不會破，耳朵拉尖不動頭皮，單位寫
     { GenCtx c; BodyShape s; make(R"({"body":{"waist":30}})", s, c); CHECK(c.notes.size() == 1, "腰圍 30 公分要提醒"); GenCtx d; make(R"({"body":{"sex":"male","waist":112,"shoulders":54},"face":{"jaw":14}})", s, d); CHECK(d.notes.empty() && d.errors.empty(), "合理的尺寸不該提醒：%s", d.notes.empty() ? "" : d.notes[0].c_str()); }
 }
 TEST(beard, "鬍子 三種都長在該長的地方") {
-    auto roots = [](const char* st, int& n, f32& side, f32& low, f32& high) { GenCtx c; c.materials = stdMaterials(); std::string e; Json j = Json::parse(strf("{\"make\":\"human\",\"seed\":14,\"body\":{\"sex\":\"male\"},\"hairStyle\":\"none\",\"beard\":0.02,\"beardStyle\":\"%s\"}", st), &e); HumanBuild B; buildHuman(c, j, B, "p"); buildHairdo(c, j, B, "p"); const HairSet& H = B.hair;
-        n = (int)H.strands.size(); side = 0; low = 1; high = -1; for (const HairStrand& s : H.strands) { Vec3 r = s.off; for (int z = 0; z < 3; z++) r += H.rest[s.g[z] * (size_t)H.pts] * s.w[z]; r = B.shape.face.toQ(r); side = mmax(side, fabsf(r.x)); low = mmin(low, r.y); high = mmax(high, r.y); } return c.errors.size(); };
-    int n; f32 side, low, high; CHECK(!roots("mustache", n, side, low, high) && n > 2500 && side < 0.040f && low > -0.075f, "八字鬍只在嘴唇上面：%d 根、往旁邊 %.1f 公分、最低 %.1f 公分", n, side * 100, low * 100);
+    auto roots = [](const char* st, int& n, f32& side, f32& low, f32& high, f32* mid = nullptr) { GenCtx c; c.materials = stdMaterials(); std::string e; Json j = Json::parse(strf("{\"make\":\"human\",\"seed\":14,\"body\":{\"sex\":\"male\"},\"hairStyle\":\"none\",\"beard\":0.02,\"beardStyle\":\"%s\"}", st), &e); HumanBuild B; buildHuman(c, j, B, "p"); buildHairdo(c, j, B, "p"); const HairSet& H = B.hair;
+        n = (int)H.strands.size(); side = 0; low = 1; high = -1; f32 in = 0; for (const HairStrand& s : H.strands) { Vec3 r = s.off; for (int z = 0; z < 3; z++) r += H.rest[s.g[z] * (size_t)H.pts] * s.w[z]; r = B.shape.face.toQ(r); side = mmax(side, fabsf(r.x)); low = mmin(low, r.y); high = mmax(high, r.y); in += fabsf(r.x) < 0.010f; } if (mid) *mid = in / mmax(1, n); return c.errors.size(); };
+    int n; f32 side, low, high, mid; CHECK(!roots("mustache", n, side, low, high, &mid) && n > 2500 && side < 0.040f && low > -0.075f, "八字鬍只在嘴唇上面：%d 根、往旁邊 %.1f 公分、最低 %.1f 公分", n, side * 100, low * 100);
+    CHECK(mid > 0.15f && high > -0.052f, "八字鬍從鼻底就長、中間不能空著：中間兩公分占 %.0f%%、最高 %.1f 公分", mid * 100, high * 100);
     CHECK(!roots("goatee", n, side, low, high) && n > 3000 && side < 0.042f && low < -0.100f, "山羊鬍不長到兩頰：%d 根、往旁邊 %.1f 公分", n, side * 100);
     CHECK(!roots("full", n, side, low, high) && n > 15000 && side > 0.055f && high > 0.0f, "落腮鬍要接到鬢角：%d 根、最高 %.1f 公分", n, high * 100); CHECK(roots("abc", n, side, low, high) == 1, "打錯字要說");
 }
