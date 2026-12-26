@@ -4,7 +4,13 @@
 uniform highp usampler2D tRec;
 #ifdef SHADOW
 #define EYE_DIR(P) uSun.xyz
+#define ROOM(P) 1.0
 #else
+// 枝葉離鏡頭不到半公尺就縮小讓路，不會有一片大葉子貼在眼前；繞著誰看的時候，鏡頭和那個人中間的也讓開
+float ROOM(vec3 P) {
+    float r = smoothstep(0.2, 0.6, distance(P, uCam.xyz)); if (uRoom.w <= 0.0) return r;
+    vec3 a = uRoom.xyz - uCam.xyz, d = P - uCam.xyz; float t = dot(d, a) / max(1e-4, dot(a, a)); if (t > 0.94) return r; float w = mix(uRoom.w * 0.55, uRoom.w, max(t, 0.0)); return r * smoothstep(w * 0.75, w * 1.1, distance(d, a * max(t, 0.0)));
+}
 #define EYE_DIR(P) normalize(uCam.xyz - (P))
 out mediump vec3 vN; out mediump vec4 vC, vU; flat out mediump ivec2 vM;      // 手機上每個頂點帶多少資料很要緊：位置由深度還原，其他都用半精度
 #endif
@@ -53,7 +59,7 @@ void main() {
 #endif
     float kp = keep(li); if (kp <= 0.0) HIDE
     loadItem(); uvec4 r = rec(li); int si = int(iU.z & 65535u) + int((r.w >> 13) & 63u); vec4 st = texelFetch(tStyle, ivec2(si & 1023, (si >> 10) * 2), 0), s2 = texelFetch(tStyle, ivec2(si & 1023, (si >> 10) * 2 + 1), 0); int shape = int(st.x);
-    float L = 0.002 * exp2(float((r.y >> 16) & 255u) * (1.0 / 28.0)) * iO.w * sqrt(kp), W = L * st.z, curl = float((r.w >> 8) & 31u) * (1.0 / 15.5) - 1.0, fold = st.w;
+    float L = 0.002 * exp2(float((r.y >> 16) & 255u) * (1.0 / 28.0)) * iO.w * sqrt(kp) * ROOM(toWorld(posOf(r))), W = L * st.z, curl = float((r.w >> 8) & 31u) * (1.0 / 15.5) - 1.0, fold = st.w;
     vec3 X, Y, Z; quatAxes(r.z, X, Y, Z); vec2 q = corner(shape, c);
     vec3 P = sway(toWorld(posOf(r) + Y * (q.y * L) + X * (q.x * W * 0.5) + Z * (abs(q.x) * fold * W * 0.5 - curl * L * q.y * q.y * 0.5)), (r.w >> 19) & 63u, tt);
 #ifdef SHADOW
@@ -66,12 +72,13 @@ void main() {
     int si = gl_VertexID >> 2, c = gl_VertexID & 3; if (si >= int(iU.x >> 24)) HIDE
     uvec4 a = rec(si), b = rec(si + 1); if ((a.w >> 17 & 1u) != 0u) HIDE
     loadItem(); uint limb = a.w >> 18 & 63u; float s = length(iA.xyz); vec3 A = sway(toWorld(posOf(a)), limb, tt), B = sway(toWorld(posOf(b)), limb, tt), P = c < 2 ? A : B, T = normalize(B - A), V = EYE_DIR(P), S = normalize(cross(T, V));
-    float R = 0.0002 * exp2(float((c < 2 ? a.y : b.y) >> 16) / 6400.0) * s, sd = c == 0 || c == 3 ? -1.0 : 1.0;
+    float near = ROOM(A); if (near < 0.02) HIDE
+    float R = 0.0002 * exp2(float((c < 2 ? a.y : b.y) >> 16) / 6400.0) * s * near * ((a.w >> 16 & 1u) != 0u ? 0.83 : 1.0), sd = c == 0 || c == 3 ? -1.0 : 1.0;      // 草莖在影片裡是三角柱：看過去平均比圓的窄
 #ifdef SHADOW
     P += S * (sd * max(R, uShadow.x * 0.6)); gl_Position = shadowPos(P);
 #else
     float px = distance(P, uCam.xyz) * uMisc.x; P += S * (sd * max(R, px * 0.55)); gl_Position = uVP * vec4(P, 1.0); vN = T;
-    vC = vec4(toLin(vec3(float(a.z & 255u), float(a.z >> 8 & 255u), float(a.z >> 16 & 255u)) / 255.0) * iTint, iCal); vU = vec4(sd, float(a.w >> 8 & 255u) / 255.0, fract(float(a.w >> 24) / 255.0 + float(iSeed & 255u) / 255.0), 0.35); vM = ivec2(int(iU.w & 65535u) + int(a.w & 255u), 2 + int(a.w >> 16 & 1u));
+    vC = vec4(toLin(vec3(float(a.z & 255u), float(a.z >> 8 & 255u), float(a.z >> 16 & 255u)) / 255.0) * iTint, iCal); vU = vec4(sd, float(a.w >> 8 & 255u) / 255.0, fract(float(a.w >> 24) / 255.0 + ((a.z >> 24 & 1u) != 0u ? float(iSeed & 255u) / 255.0 : 0.0)), float(a.z >> 25) / 127.0); vM = ivec2(int(iU.w & 65535u) + int(a.w & 255u), 2 + int(a.w >> 16 & 1u));
 #endif
 #elif defined(BLADE)
     int bi = gl_VertexID >> 4, c = gl_VertexID & 15; float kp = keep(bi); if (kp <= 0.0) HIDE

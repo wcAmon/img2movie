@@ -36,7 +36,7 @@ struct Num {
         const bool neg = c.bit(s, v < 0); const u32 a = (u32)(v < 0 ? -(i64)v : v); return neg ? -(i32)mag(c, a) : (i32)mag(c, a);
     }
     template <class C> u32 mag(C& c, u32 a) {                                 // a ≥ 1
-        int k = 0; if constexpr (C::W) { const int K = 31 - __builtin_clz(a); while (c.bit(e[k], k < K)) k++; } else while (k < 23 && c.bit(e[k], 0)) k++;
+        int k = 0; if constexpr (C::W) { const int K = 31 - __builtin_clz(a); while (k < 23 && c.bit(e[k], k < K)) k++; } else while (k < 23 && c.bit(e[k], 0)) k++;
         u32 r = 1; int at = k; u32 h = 0;
         for (int q = 0; q < 2 && at > 0; q++) { at--; const u32 b = c.bit(m[k][q ? 1 + h : 0], (a >> at) & 1); h = b; r = r << 1 | b; }
         return at > 0 ? r << at | (c.raw(a & ((1u << at) - 1), at) & ((1u << at) - 1)) : r;

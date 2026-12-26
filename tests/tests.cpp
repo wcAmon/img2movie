@@ -15,18 +15,10 @@
 #include "../engine/geo/sdf.h"
 #include "../engine/net/http.h"
 #include "../engine/scene/export.h"
-using namespace i2m;
+#include "test.h"
 
-static int gFail = 0, gRun = 0;
-#define CHECK(c, ...) do { gRun++; if (!(c)) { gFail++; LOG("  ✗ %s:%d  %s", __FILE__, __LINE__, #c); LOG("      " __VA_ARGS__); } } while (0)
-struct Test { const char* name; void (*fn)(); };
-static std::vector<Test>& all() { static std::vector<Test> t; return t; }
-struct Reg { Reg(const char* n, void (*f)()) { all().push_back({n, f}); } };
-#define TEST(id, name) static void id(); static Reg reg_##id(name, id); static void id()
 static std::string gFilm = "films/ruins/film.json";
 
-static std::string tmpDir() { static std::string d; if (d.empty()) { char b[] = "/tmp/i2m-test-XXXXXX"; d = mkdtemp(b); atexit([] { std::error_code e; std::filesystem::remove_all(d, e); }); } return d; }
-static Json J(const char* t) { std::string e; Json j = Json::parse(t, &e); CHECK(e.empty(), "%s", e.c_str()); return j; }
 static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles", "outfits"};
 static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
 

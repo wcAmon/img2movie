@@ -2,16 +2,18 @@
 #pragma once
 #include "../scene/film.h"
 #include "source.h"
+#include "walk.h"
 
 namespace i2m {
 
 struct LiveGather {
-    f32 rate = 2e-4f;                                                         // 減面的交換率：越大越省
+    f32 rate = 1e-4f, rough = 4.8e-3f, paint = 0.35f;                         // 減面的交換率（越大越省）：細的那份、先送的粗的那份；粗的那份顏色和法線的細節打幾折
     int rays = 512;                                                           // 每個點追幾條光線
-    Vec4 area{0, 0, 0, 0};                                                    // 走得到的範圍（x0 z0 x1 z1）：這裡的光點比較密。全是 0＝從鏡頭和路線猜
     bool verbose = false;
 };
 void gatherLive(Film& f, LiveSrc& s, const LiveGather& o);                    // 會把影片的固定網格換成減面後的（烘光要看到同一個形狀）
+WalkMap walkLive(Film& f, const LiveSrc& s);                                  // 哪裡走得到（影片檔的 explore.area 是範圍；沒寫就從鏡頭和路線猜）
+void focusLive(Film& f, LiveSrc& s, const WalkMap& w, const LiveGather& o);   // 從走得到的地方看不到的、很遠的，再省一點；順便做粗的一份
 bool bakeLive(Film& f, LiveSrc& s, const LiveGather& o, std::string* err);
 
 }  // namespace i2m

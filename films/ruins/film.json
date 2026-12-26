@@ -3,6 +3,7 @@
   "title": "遺跡裡的早晨",
   "size": [1920, 1080], "fps": 24, "duration": 32,
   "reference": { "image": "reference.jpg", "time": 16 },
+  "explore": { "area": [-14, -24, 14, 13] },                                       // 走得進去的版本：人可以走的範圍 [x 起, z 起, x 到, z 到]
   "sky": { "azimuth": 322, "elevation": 37, "haze": 1.6, "sunSize": 0.9, "sunPower": 1.45, "sunTint": [1.0, 0.89, 0.70], "skyPower": 7.0, "skyTint": [1.20, 1.0, 0.76] },
   "fog": { "density": 0.0030, "base": 0, "height": 10, "forward": 0.70, "color": [1.0, 0.97, 0.88], "ambient": 0.24, "maxDist": 80, "noise": 0.5, "noiseScale": 0.25 },
   "grade": { "exposure": 0.88, "bloom": 0.07, "vignette": 0.25, "grain": 0.015, "contrast": 1.12, "saturation": 1.0, "warmth": 0.05 },

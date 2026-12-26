@@ -403,6 +403,7 @@ struct HumanActor : Actor {
         int k = part - 2; for (auto& p : cl.pieces) { if (p.out.idx.empty()) continue; if (k-- == 0) { cl.write(p, cp, o); return; } } writeBand(o);
     }
     void writeGuides(int, HairMap o) override { hairGuides(B.hair, hg, cur, o); }
+    void skinBones(std::vector<Mat34>& M) const override { M = bm; }
     bool contact(Vec3 p, f32 reach, Vec3* on, Vec3* n) const override {
         if (pOver < 0 || cp.empty()) return false; const ClothPiece& c = cl.pieces[(size_t)pOver];
         // 正面：以裙子「最前面那一層」當表面（從正前方看的高度圖），繩子才不會夾進褶子裡

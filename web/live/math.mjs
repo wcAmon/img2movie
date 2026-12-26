@@ -11,4 +11,6 @@ export const viewOf = (p, R, U, F) => new Float32Array([R[0], U[0], -F[0], 0, R[
 export const persp = (fovy, asp, n, f) => { const t = 1 / Math.tan(fovy / 2); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]); };
 export const planes = (m) => { const o = []; for (const [a, s] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]]) { const p = [0, 1, 2, 3].map((k) => m[k * 4 + 3] + s * m[k * 4 + a]), l = Math.hypot(p[0], p[1], p[2]); o.push(p.map((x) => x / l)); } return o; };
 export const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+// 位置＋四元數 → 位置、右、上、前（鏡頭看 −Z）
+export const turned = (pos, q) => ({ pos, R: qrot(q, [1, 0, 0]), U: qrot(q, [0, 1, 0]), F: qrot(q, [0, 0, -1]) });
 export const qrot = (q, v) => { const [x, y, z, w] = q, t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])]; return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]]; };

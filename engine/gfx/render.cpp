@@ -561,7 +561,7 @@ void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<
     }
     { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 64}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
     const Vec4* v = (const Vec4*)rd.map;
-    parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 4; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; const f32 k1 = pts[i].mode ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; }, 4096);
+    parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 4; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; b.open = q[3].w * k; const f32 k1 = pts[i].mode & 255 ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; }, 4096);
     vk.free(in); vk.free(acc); vk.free(rd);
 }
 void Renderer::finish(int samples, const RenderOpt& o, int ow, int oh, bool resetHistory) {

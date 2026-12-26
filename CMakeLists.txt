@@ -47,6 +47,8 @@ source_hash(ENGINE_HASH enginehash.inc ${SRC_GEN} ${SRC_ANIM} ${SRC_LOOK})
 add_custom_target(gen DEPENDS ${GEN}/shaders.inc ${GEN}/web.inc ${GEN}/genhash.inc ${GEN}/simhash.inc ${GEN}/enginehash.inc)
 
 file(GLOB_RECURSE ENG CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/engine/*.cpp)
+file(GLOB LIVE CONFIGURE_DEPENDS ${E}/live/*.cpp)          # 打包和瀏覽器裡解開的要逐位元相同：不准把乘和加合併成一個指令（WASM 沒有那個指令）
+set_source_files_properties(${LIVE} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 add_library(i2m OBJECT ${ENG})                              # OBJECT：生成器靠靜態註冊，不能讓連結器丟掉
 add_dependencies(i2m gen)
 target_include_directories(i2m PUBLIC ${CMAKE_SOURCE_DIR} ${GEN})
@@ -57,6 +59,6 @@ file(GLOB CLI CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/cli/*.cpp)
 add_executable(img2movie ${CLI})
 target_link_libraries(img2movie PRIVATE i2m)
 if(EXISTS ${CMAKE_SOURCE_DIR}/tests/tests.cpp)
-  add_executable(img2movie-tests tests/tests.cpp)
+  add_executable(img2movie-tests tests/tests.cpp tests/live.cpp)
   target_link_libraries(img2movie-tests PRIVATE i2m)
 endif()

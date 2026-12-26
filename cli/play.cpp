@@ -21,10 +21,6 @@
 extern char** environ;
 
 namespace i2m {
-namespace {
-
-volatile sig_atomic_t gStop = 0;
-std::string jstr(const std::string& s) { return Json(s).dump(); }
 bool inRange(const std::string& ip, const std::string& cidr) {
     auto num = [](const std::string& s) { u32 v = 0; auto q = nums(s); for (int i = 0; i < 4; i++) v = v << 8 | (u32)(i < (int)q.size() ? q[(size_t)i] : 0); return v; };
     auto dots = [](std::string s) { for (char& c : s) if (c == '.') c = ' '; return s; };
@@ -40,7 +36,10 @@ bool hostOk(std::string h) {
     return false;
 }
 bool safeName(const std::string& s) { if (s.empty() || s.size() > 80 || s[0] == '.') return false; for (char c : s) if ((u8)c < 0x20 || strchr("/\\:*?\"<>|", c)) return false; return true; }
+namespace {
 
+volatile sig_atomic_t gStop = 0;
+std::string jstr(const std::string& s) { return Json(s).dump(); }
 struct FreeCam { Vec3 p; f32 yaw = 0, pitch = 0, roll = 0, fov = 40, lens = 0, focus = 5; std::string follow; };      // follow：位置與方向相對於這個角色（跟著它走、跟著它轉）
 struct Client { int sent = 0, acked = 0; bool hidden = false; };
 struct Job {

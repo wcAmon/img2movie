@@ -76,7 +76,8 @@ struct LiveCull {
     void depth(const u8* rgb, u32 w, u32 h, f32 zn, f32 zf);                  // 前一兩格的深度，縮成一小格一個「最遠」（24 位元放在 RGB）：整個躲在別的東西後面的就不必畫
     void run(const LiveScene& s, const LiveView& v);                          // 鏡頭沒動就不必重算
 private:
-    struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][4]; std::vector<u32> ord_; struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_;
+    struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][4]; std::vector<u32> ord_; struct Most { f32 v[LK_COUNT][14] = {}; }; std::vector<Most> most_;      // most_：每個模型、每種、每層裡最大的 size（整層都太小就一次跳過）
+    struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_;
 };
 
 }  // namespace i2m

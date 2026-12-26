@@ -17,6 +17,9 @@ bool save(const std::string& path, const Image& im);                          //
 int report(Film& f);                                                          // 印出錯誤與提醒；有錯回 1
 bool openFilm(const Args& a, Film& f);                                        // 讀影片（處理 --set、--fresh、--shots）；失敗會自己印
 bool useShots(Film& f, const std::string& file);                              // 換成另一個檔案裡的鏡頭（播放器存的）
+bool inRange(const std::string& ip, const std::string& cidr);                 // 位址在不在 192.168.0.0/16 這樣的範圍裡
+bool hostOk(std::string host);                                                // 網頁的 Host 是不是位址或內部名稱（擋掉別的網站偷偷連進來）
+bool safeName(const std::string& s);                                          // 可以當檔名嗎
 std::string selfPath();                                                       // 這個執行檔自己的路徑
 
 int cmdRender(const Args& a);
@@ -24,6 +27,8 @@ int cmdPlay(const Args& a);
 int cmdNew(const Args& a);
 int cmdPalette(const Args& a);
 int cmdMotion(const Args& a);
+int cmdPack(const Args& a);
+int cmdWalk(const Args& a);
 int cmdPerson(const Args& a);
 int cmdList(const Args& a);
 

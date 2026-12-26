@@ -134,6 +134,7 @@ bool Film::open(const Json& d, const std::string& p) {
     { const Json& s = doc["wind"]; world.wind.dir = norm(xz(s.vec3("dir", Vec3(1, 0, 0)))); world.wind.strength = s.f("strength", 1); world.wind.gust = s.f("gust", 0.6f); world.wind.speed = s.f("speed", 3); }
     { const Json& s = doc["render"]; bounces = s.i("bounces", 4); denoise = s.f("denoise", 1); spp = mmax(1, s.i("spp", 64)); slices = mmax(1, s.i("slices", 4)); shutter = s.f("shutter", 0.5f); }
     refImage = doc["reference"].str("image", ""); refTime = doc["reference"].f("time", 0); doc["reference"].markAll();
+    { const Json& e = doc["explore"]["area"]; if (e.size() == 4) explore = Vec4(e[0].f(), e[1].f(), e[2].f(), e[3].f()); else if (e.size()) ctx.error("explore.area", "要四個數：[x 起, z 起, x 到, z 到]"); doc["explore"].markAll(); }
     ctx.materials = stdMaterials(); ctx.model = [this](const Json& r, const std::string& w) { return model(r, w, nullptr); };
     for (size_t i = 0; i < doc["materials"].k.size(); i++) { const std::string& k = doc["materials"].k[i]; const Json& j = doc["materials"][k]; std::string b = j.str("from", k); Material base = ctx.materials.count(b) ? ctx.materials[b] : Material(); if (j.has("from") && !ctx.materials.count(b)) ctx.error("materials." + k, "from 指到不存在的材質「" + b + "」"); ctx.materials[k] = parseMaterial(j, base, &ctx, "materials." + k); }
     for (size_t i = 0; i < doc["paths"].k.size(); i++) { const std::string& k = doc["paths"].k[i]; const Json& j = doc["paths"][k]; j.markAll(); std::vector<Vec3> q; for (auto& a : j.a) q.push_back(a.size() == 2 ? Vec3(a[0].f(), 0, a[1].f()) : a.vec3()); if (q.size() < 2) { ctx.error("paths." + k, "至少要兩點"); continue; } ctx.paths[k] = q; world.paths[k].build(q); }
@@ -150,7 +151,7 @@ bool Film::open(const Json& d, const std::string& p) {
     // 角色（only：只載入這幾個，看單一角色或場景時不必等布料模擬）
     if (!only.empty()) { Json A = doc["actors"]; std::vector<Json> keep; for (auto& q : A.a) { std::string id = q["id"].str(""); for (auto& o : only) if (o == id) { keep.push_back(q); break; } } A.a = keep; doc.set("actors", A); world.partial = true; }
     for (size_t i = 0; i < doc["actors"].a.size(); i++) {
-        const Json& j = doc["actors"][i]; std::string k = j.str("make", ""), w = strf("actors[%zu]", i); auto it = actorKinds().find(k);
+        const Json& j = doc["actors"][i]; std::string k = j.str("make", ""), w = strf("actors[%zu]", i); j["name"].markAll(); auto it = actorKinds().find(k);
         if (it == actorKinds().end()) { std::string all; for (auto& x : actorKinds()) all += (all.empty() ? "" : "、") + x.first; ctx.error(w + ".make", "不認得「" + k + "」。可以用的有：" + all); continue; }
         auto a = it->second.fn(); a->id = j.str("id", k); if (j.has("id")) for (auto& o : actors) if (o->id == a->id) { ctx.note(w + ".id", "前面已經有叫「" + a->id + "」的角色；提到這個名字的地方只會找到前面那個"); break; } f64 t1 = nowSec(); if (a->init(ctx, j, world, w)) actors.push_back(std::move(a)); VLOG("  角色 %s：%.2f 秒", j.str("id", k).c_str(), nowSec() - t1);
     }

@@ -28,9 +28,44 @@ void gatherLive(Film& F, LiveSrc& S, const LiveGather& o) {
     for (auto& i : F.items) { LiveSrcItem t; t.xf = i.xf; t.model = id[i.model]; t.seed = i.seed & 0xffff; t.tint = i.tint; t.wind = i.wind; t.mask = i.mask; S.items.push_back(t); }
 }
 
-// 走得到的範圍：鏡頭和路線經過的地方，外加八公尺
-static void setGrids(Film& F, LiveSrc& S, const LiveGather& o) {
-    Box3 b; if (o.area.z > o.area.x) { b.add(Vec3(o.area.x, 0, o.area.y)); b.add(Vec3(o.area.z, 0, o.area.w)); } else { for (f32 t = 0; t <= F.duration; t += 0.5f) b.add(F.camera(t).pos); for (auto& p : F.world.paths) for (auto& q : p.second.p) b.add(q); b.lo -= Vec3(8, 0, 8); b.hi += Vec3(8, 0, 8); }
+// 走得到的範圍：影片檔有寫就照寫的；沒有就是鏡頭和路線經過的地方，外加六公尺
+static Box3 areaOf(Film& F) {
+    Box3 b; const Vec4 a = F.explore; if (a.z > a.x && a.w > a.y) { b.add(Vec3(a.x, 0, a.y)); b.add(Vec3(a.z, 0, a.w)); return b; }
+    for (f32 t = 0; t <= F.duration; t += 0.5f) b.add(F.camera(t).pos); for (auto& p : F.world.paths) for (auto& q : p.second.p) b.add(q); b.lo -= Vec3(6, 0, 6); b.hi += Vec3(6, 0, 6); return b;
+}
+// 全部的石頭、地面、樹幹（世界座標）：走路會撞到的、會擋住視線的
+static void worldTris(const LiveSrc& S, std::vector<Vec3>& p, std::vector<u32>& idx, const Box3* only) {
+    for (auto& t : S.items) {
+        const LiveSrcModel& M = S.models[t.model]; auto keep = [&](const Box3& b) { return !only || (b.hi.x > only->lo.x && b.lo.x < only->hi.x && b.hi.z > only->lo.z && b.lo.z < only->hi.z); };
+        if (!M.solid.idx.empty() && (M.f.count() == 0 || M.solid.tris() > 60)) { Box3 b; for (auto& v : M.solid.p) b.add(t.xf.pt(v)); if (keep(b)) { const u32 o = (u32)p.size(); for (auto& v : M.solid.p) p.push_back(t.xf.pt(v)); for (u32 i : M.solid.idx) idx.push_back(o + i); } }
+        const f32 k = len(t.xf.col(0)); for (auto& s : M.f.stem) for (size_t i = 0; i + 1 < s.p.size(); i++) { const f32 r = mmax(s.r[i], s.r[i + 1]) * k; if (r < 0.03f) continue; const Vec3 a = t.xf.pt(s.p[i]), c = t.xf.pt(s.p[i + 1]); Box3 b; b.add(a); b.add(c); if (!keep(b)) continue; const Vec3 d = norm(c - a), x = norm(cross(d, fabsf(d.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(d, x); const u32 o = (u32)p.size(); for (int e = 0; e < 6; e++) { const Vec3 w = (x * cosf((f32)e * TAU / 6) + y * sinf((f32)e * TAU / 6)) * r; p.push_back(a + w); p.push_back(c + w); } for (u32 e = 0; e < 6; e++) { const u32 u = o + e * 2, v = o + (e + 1) % 6 * 2; for (u32 q : {u, v, v + 1, u, v + 1, u + 1}) idx.push_back(q); } }
+    }
+}
+WalkMap walkLive(Film& F, const LiveSrc& S) {
+    Box3 b = areaOf(F); std::vector<Vec3> p; std::vector<u32> idx; worldTris(S, p, idx, &b); if (idx.empty()) return WalkMap(); b.lo.y = 1e9f; b.hi.y = -1e9f; for (auto& q : p) { b.lo.y = mmin(b.lo.y, q.y); b.hi.y = mmax(b.hi.y, q.y); } b.lo.y -= 0.1f; b.hi.y += 0.1f; Bvh B; B.build(p, idx);
+    std::vector<Vec3> from; for (f32 t = 0; t <= F.duration; t += 0.5f) from.push_back(F.camera(t).pos); for (auto& q : F.world.paths) for (auto& v : q.second.p) from.push_back(Vec3(v.x, F.world.floor(v.x, v.z, 1.0f) + 0.2f, v.z)); return walkMap(B, b, from);
+}
+// 每個頂點從「眼睛可能在的地方」看得到嗎、最近多近：畫面上越大的越重要。看不到的（牆的背面、地底下）只留個大概——自由飛的時候還是看得到，不能沒有
+void focusLive(Film& F, LiveSrc& S, const WalkMap& W, const LiveGather& o) {
+    std::vector<Vec3> eye; for (f32 t = 0; t <= F.duration; t += 0.25f) eye.push_back(F.camera(t).pos); { const int q = mmax(1, (int)(0.9f / W.step)); u32 h = 0; for (int k = 0; k < W.nz; k += q) for (int i = 0; i < W.nx; i += q) { const size_t a = (size_t)k * (size_t)W.nx + (size_t)i; for (u32 e = W.at[a]; e < W.at[a + 1]; e++) eye.push_back(Vec3(W.x + (f32)i * W.step, W.h[e] + (h++ & 1 ? 1.65f : 1.0f), W.z + (f32)k * W.step)); } }
+    std::vector<Vec3> p; std::vector<u32> idx; worldTris(S, p, idx, nullptr); Bvh B; B.build(p, idx); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& t : S.items) of[t.model].push_back(&t); size_t t0 = 0, t1 = 0, t2 = 0, under = 0, holes = 0; const f64 c0 = nowSec();
+    std::map<std::string, Model*> byName; for (auto& q : F.models) byName[q.first] = q.second.get();
+    for (size_t m = 0; m < S.models.size(); m++) {
+        LiveSrcModel& M = S.models[m]; if (!M.lit || M.limbs.size() > 1) continue; Mesh& A = M.solid; const size_t n = A.verts(); std::vector<f32> imp(n, 0); std::vector<u8> sunk(n, 1); t0 += A.tris();
+        parallelFor((n + 255) / 256, [&](size_t bl) { std::vector<std::pair<f32, u32>> c; for (size_t v = bl * 256; v < mmin(n, bl * 256 + 256); v++) for (auto* t : of[m]) {
+            const Vec3 q = t->xf.pt(A.p[v]), g = norm(t->xf.nrm(A.n[v])); { const Hit h = B.ray(q + Vec3(0, 0.004f, 0), Vec3(0, 1, 0), 3.0f); if (!h.ok() || B.triN(h.tri).y < 0.1f) sunk[v] = 0; } c.clear(); for (u32 e = 0; e < (u32)eye.size(); e++) { const Vec3 d = eye[e] - q; const f32 l = len2(d), f = dot(d, g); if (f < -0.12f * sqrtf(l)) continue; c.push_back({l, e}); } const size_t K = mmin<size_t>(c.size(), 40); std::partial_sort(c.begin(), c.begin() + (std::ptrdiff_t)K, c.end());
+            f32 best = 0; for (size_t i = 0; i < 28 && !c.empty(); i++) { const auto& s = i < 10 ? c[mmin(i * 4, c.size() - 1)] : c[hash3((u32)v, (u32)i, 3) % c.size()]; const f32 l = sqrtf(s.first), w = mclamp(sq(4 / mmax(l, 0.5f)), 0.012f, 1.0f); if (w <= best) continue; const Vec3 d = (eye[s.second] - q) / mmax(l, 1e-3f); if (!B.ray(q + g * 0.02f + d * 0.01f, d, l - 0.05f).ok()) best = w; } imp[v] = mmax(imp[v], best);
+        } });
+        for (int it = 0; it < 2; it++) { std::vector<f32> x = imp; for (size_t i = 0; i < A.idx.size(); i += 3) { const f32 w = mmax(imp[A.idx[i]], mmax(imp[A.idx[i + 1]], imp[A.idx[i + 2]])); for (int e = 0; e < 3; e++) x[A.idx[i + (size_t)e]] = mmax(x[A.idx[i + (size_t)e]], w * 0.8f); } imp.swap(x); }      // 看得到的旁邊也要留好
+        // 往上看到別的東西的背面＝埋在土裡、石頭底下：從哪裡都看不到。貼著露出來的那一圈還是要準（土和石頭的交界線由它決定）
+        { std::vector<u8> by(n, 0); for (size_t i = 0; i < A.idx.size(); i += 3) { bool up = false; for (int e = 0; e < 3; e++) up |= !sunk[A.idx[i + (size_t)e]]; if (up) for (int e = 0; e < 3; e++) by[A.idx[i + (size_t)e]] = 1; } for (size_t v = 0; v < n; v++) { imp[v] = mmax(imp[v], 0.01f); if (sunk[v]) { under++; imp[v] = by[v] ? imp[v] * 0.5f : 0.005f; } } }
+        holes += closeHoles(A, sunk, imp); Mesh r = A; lookReduce(r, o.rate, imp, 1, sunk); M.rough = r; { std::vector<f32> i2(r.verts(), 1); std::vector<u8> h2(r.verts(), 0); Bvh Q; Q.build(A.p, A.idx); for (size_t v = 0; v < i2.size(); v++) { Vec3 a, b; u32 tri = 0; if (Q.closest(r.p[v], 1.0f, &a, &b, &tri) < 1.0f) { const u32* t = &A.idx[Q.order[tri] * 3]; i2[v] = mmax(imp[t[0]], mmax(imp[t[1]], imp[t[2]])); h2[v] = sunk[t[0]] && sunk[t[1]] && sunk[t[2]]; } } lookReduce(M.rough, o.rough, i2, o.paint, h2); } M.solid = std::move(r); t1 += M.solid.tris(); t2 += M.rough.tris(); if (byName.count(M.name)) byName[M.name]->mesh = M.solid;
+    }
+    if (o.verbose) printf("看得到多少：%zu 個眼睛的位置，%zu → %zu 個三角形，粗的 %zu 個；埋著的頂點 %zu、補了 %zu 個洞（%.1f 秒）\n", eye.size(), t0, t1, t2, under, holes, nowSec() - c0);
+}
+
+static void setGrids(Film& F, LiveSrc& S) {
+    const Box3 b = areaOf(F);
     Box3 w; for (auto& i : S.items) w.add(i.xf.col(3)); const Vec3 c = b.center(); w.lo = vmax(w.lo, c - Vec3(48)); w.hi = vmin(w.hi, c + Vec3(48));
     auto fit = [&](LiveGrid& g, const Box3& q, f32 least, int most) { const Vec3 e = q.hi - q.lo; g.step = mmax(least, mmax(e.x, e.z) / (f32)(most - 1)); g.nx = mmax(2, (int)ceilf(e.x / g.step) + 1); g.nz = mmax(2, (int)ceilf(e.z / g.step) + 1); const Vec3 m = q.center(); g.x = m.x - (f32)(g.nx - 1) * g.step / 2; g.z = m.z - (f32)(g.nz - 1) * g.step / 2; };
     LiveGrid &g = S.grid[0], &h = S.grid[1]; fit(g, b, 0.5f, 64); g.ny = 9; g.a = 0.16f; g.b = 1.62f; g.c = 0.06f; fit(h, w, 2.0f, 48); h.ny = 7; h.a = 1; h.b = 1.6f; h.c = 0.25f;
@@ -56,7 +91,7 @@ static f32 leafLit(const BakeLight* b) { f32 s = 0, w = 1e-9f; for (int k = 1; k
 // 固定網格的一個角也不只量一點：角的光會一路漸層到隔壁的角，所以量的是「這個角管的那一片」，越靠近算得越重；葉縫裡露出來的牆同樣是越亮的點越看得到
 static const int VERT = 6;
 bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
-    setGrids(F, S, o); std::vector<BakePoint> pts, vp; std::vector<f32> vw; Rng rng(7); const f64 t0 = nowSec();
+    setGrids(F, S); std::vector<BakePoint> pts, vp; std::vector<f32> vw; Rng rng(7); const f64 t0 = nowSec();
     // 一、固定網格的每個頂點
     size_t nv = 0; for (auto& t : S.items) { const LiveSrcModel& m = S.models[t.model]; if (!m.lit) continue; t.light = (u32)nv; const Mesh& M = m.solid; nv += M.verts();
         std::vector<u32> at(M.verts() + 1, 0), of(M.idx.size()); for (u32 i : M.idx) at[i + 1]++; for (size_t i = 0; i < M.verts(); i++) at[i + 1] += at[i]; { std::vector<u32> c(at.begin(), at.end() - 1); for (u32 i = 0; i < M.idx.size(); i++) of[c[M.idx[i]]++] = i; }

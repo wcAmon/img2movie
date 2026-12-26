@@ -47,7 +47,7 @@ struct RenderOpt {
     f32 denoise = 1;                                        // 0＝不去噪
 };
 struct BakePoint { Vec3 p; u32 mode = 0; Vec3 n{0, 1, 0}; f32 r = 0; };      // 和 bake.comp 的 BP 同一個排法。mode 0：表面上的點（只收 n 這一側的光）；1：空間裡的點
-struct BakeLight { Vec3 c[4]; f32 inside = 0, near = 0; };      // 亮度 ≈ c[0] + c[1]·x + c[2]·y + c[3]·z（表面的點只看 c[0]：cos 加權的平均）；inside：幾成的光線一開始就在實心的東西裡；near：大約離最近的東西多遠
+struct BakeLight { Vec3 c[4]; f32 inside = 0, near = 0, open = 1; };      // 亮度 ≈ c[0] + c[1]·x + c[2]·y + c[3]·z（表面的點只看 c[0]：cos 加權的平均）；inside：幾成的光線一開始就在實心的東西裡；near：大約離最近的東西多遠；open：幾成的光線跑得出八公分
 struct RenderStats { f64 msUpload = 0, msBuild = 0, msTrace = 0, msFilter = 0, msTotal = 0; size_t tris = 0, insts = 0; };
 
 // 髮絲：靜態資料（每條跟哪幾根引導髮）只傳一次，之後每格只傳引導髮，由 hair.comp 展開

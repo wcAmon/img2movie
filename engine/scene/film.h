@@ -39,6 +39,7 @@ struct Actor {
     virtual void eval(f32 t) = 0;                                             // 算好第 t 秒的姿勢
     virtual void write(int part, SkinOut out) = 0;                            // 把頂點寫出去（out 可能是顯示卡的上傳區：只寫不讀）
     virtual void writeGuides(int part, HairMap out) { (void)part; (void)out; }
+    virtual void skinBones(std::vector<Mat34>& M) const { (void)M; }              // 有蒙皮的那一塊，現在這一刻每根骨頭「靜止 → 世界」的矩陣（打包給瀏覽器用）
     virtual std::vector<Rigid> rigids() const { return {}; }
     virtual Mat34 rigid(int i) const { (void)i; return Mat34(); }             // 現在這一刻在哪裡
     virtual bool mark(const std::string& name, Vec3* p) const = 0;            // 具名的點（head、hand.R、bit…）
@@ -64,6 +65,7 @@ struct Film {
     SkyDesc sky; FogDesc fog; GradeDesc grade; int bounces = 4; f32 denoise = 1;
     int spp = 64, slices = 4; f32 shutter = 0.5f;                             // 輸出影片的預設畫質：每格取樣數、動態模糊切幾片、快門開多久（格）
     std::string refImage; f32 refTime = 0;
+    Vec4 explore{0, 0, 0, 0};                                                 // 走得進去的版本：人可以走的範圍（x 起、z 起、x 到、z 到）；全是 0＝從鏡頭和路線猜
     std::vector<Shot> shots; std::vector<LampDef> lamps;
     GenCtx ctx; Ground ground; bool hasGround = false; World world;
     std::map<std::string, std::unique_ptr<Model>> models;

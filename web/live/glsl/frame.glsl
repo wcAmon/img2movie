@@ -12,6 +12,9 @@ layout(std140) uniform Frame {
     vec4 uShadow;                                                             // 影子圖一格多大（公尺）、解析度、深度範圍（公尺）、取樣數
     vec4 uSh[9];                                                              // 天空光的球諧係數
     vec4 uVol[7];                                                             // 光點：（角落 xz、1/間距、從貼圖第幾層開始）（幾格）（離地高怎麼換成第幾層）× 2；1/貼圖大小
+    mat4 uCastVP;                                                             // 世界 → 會動的東西自己的影子圖（跟著人物走，格子細得多）
+    vec4 uCast;                                                               // 那張圖一格多大（公尺）、解析度（0：沒有）、深度範圍、—
+    vec4 uRoom;                                                               // 繞著誰看：看著哪裡、中間的枝葉讓開多寬（0：不用）
 };
 const float PI = 3.14159265359;
 float sq(float x) { return x * x; }

@@ -1,0 +1,14 @@
+// 播放時的景深三：在模糊圈裡撒點，分成「對焦點後面」和「前面」兩層。前面的那層會糊到輪廓外面去，所以另外記它蓋住幾成
+#include "frame.glsl"
+#include "lens.glsl"
+uniform highp sampler2D tC, tTile; layout(location = 0) out vec4 oF; layout(location = 1) out vec4 oN;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(tC, p, 0); float Rf = max(c.a, 0.0), Rn = texelFetch(tTile, p / 8, 0).r, R = max(Rf, Rn); vec2 e = 1.0 / vec2(textureSize(tC, 0)), uv = gl_FragCoord.xy * e;
+    if (R < 0.5) { oF = vec4(c.rgb, 1.0); oN = vec4(0.0); return; }
+    int N = int(clamp(R * R * 0.9, 12.0, uLens.w)); float lod = clamp(log2(R * 1.772 / sqrt(float(N))) - 0.4, 0.0, 2.0), a0 = ign(gl_FragCoord.xy) * 6.2831853; vec4 F = vec4(c.rgb, 1.0) * (c.a > -0.5 ? 1.0 : 0.02), S = vec4(0.0);
+    for (int i = 0; i < N; i++) {
+        float r = sqrt((float(i) + 0.5) / float(N)) * R, a = a0 + float(i) * 2.39996323; vec4 s = textureLod(tC, uv + vec2(cos(a), sin(a)) * r * e, lod);
+        float f = clamp(min(s.a, Rf) - r + 1.0, 0.0, 1.0); F += vec4(s.rgb, 1.0) * f; float q = max(-s.a, 0.0), n = clamp(q - r + 1.0, 0.0, 1.0) * step(0.3, q) * sq(R / max(q, 1.0)); S += vec4(s.rgb, 1.0) * n;
+    }
+    oF = vec4(F.rgb / F.a, 1.0); oN = vec4(S.rgb / max(S.a, 1e-4), clamp(S.a / float(N), 0.0, 1.0));
+}

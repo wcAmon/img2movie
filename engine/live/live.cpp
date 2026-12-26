@@ -92,7 +92,7 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& 
             for (size_t i = 0; i < c.size();) {
                 size_t e = i, n = 0; while (e < c.size() && n + S[c[e]].p.size() <= LIVE_PACK) n += S[c[e++]].p.size();
                 LiveCluster q; q.kind = LK_STEM; q.cls = (u8)nc; Box3 b; for (size_t j = i; j < e; j++) { for (auto& p : S[c[j]].p) b.add(p); q.size = mmax(q.size, S[c[j]].r[0]); } ball(q, b); q.r += q.size; std::vector<u32> keep;
-                for (int l = 0; l < 3; l++) { q.first[l] = (u32)stem.size(); for (size_t j = i; j < e; j++) { const StemRec& s = S[c[j]]; thin(s, l == 0 ? 0.0f : l == 1 ? 0.006f : 0.025f, keep); for (u32 k : keep) { LiveRec r; u32 z; r.w[0] = pos0(s.p[k], q.o, z); r.w[1] = z | log16(s.r[k], 0.0002f, 6400) << 16; r.w[2] = s.col; r.w[3] = (s.aux & 255) | (s.aux >> 8 & 255) << 8 | (s.v < 0 ? 0u : 1u) << 16 | (k + 1 == s.p.size() ? 1u : 0u) << 17 | (u32)s.limb << 18 | (s.aux >> 16 & 255) << 24; stem.push_back(r); } } q.n[l] = (u16)(stem.size() - q.first[l]); }
+                for (int l = 0; l < 3; l++) { q.first[l] = (u32)stem.size(); for (size_t j = i; j < e; j++) { const StemRec& s = S[c[j]]; thin(s, l == 0 ? 0.0f : l == 1 ? 0.006f : 0.025f, keep); for (u32 k : keep) { LiveRec r; u32 z; r.w[0] = pos0(s.p[k], q.o, z); r.w[1] = z | log16(s.r[k], 0.0002f, 6400) << 16; const bool leafy = s.v >= 0; r.w[2] = (s.col & 0xffffffu) | (leafy ? (s.aux >> 25) << 1 | (matKind[s.aux & 255] == 5 ? 1u : 0u) : 255u) << 24; r.w[3] = (s.aux & 255) | (leafy ? (u32)(msat(s.v) * 255 + 0.5f) : s.aux >> 8 & 255) << 8 | (s.v < 0 ? 0u : 1u) << 16 | (k + 1 == s.p.size() ? 1u : 0u) << 17 | (u32)s.limb << 18 | (s.aux >> 16 & 255) << 24; stem.push_back(r); } } q.n[l] = (u16)(stem.size() - q.first[l]); }
                 all.push_back({q.c, q.r}); cl.push_back(q); i = e;
             }
             nc++;
@@ -166,6 +166,7 @@ void LiveCull::depth(const u8* p, u32 w, u32 h, f32 zn, f32 zf) {
 }
 void LiveCull::run(const LiveScene& S, const LiveView& V) {
     for (auto& a : b_) for (auto& b : a) b.clear(); inst.clear(); draws.clear(); tris = 0; seen = 0; const LiveQuality& Q = V.q;
+    if (most_.size() != S.models.size()) { most_.assign(S.models.size(), {}); for (size_t i = 0; i < S.models.size(); i++) { const LiveModel& M = S.models[i]; for (int k = 0; k < LK_COUNT; k++) for (int c = 0; c < M.classes[k]; c++) for (u32 q = M.at[k][c]; q < M.at[k][c + 1]; q++) most_[i].v[k][c] = mmax(most_[i].v[k][c], S.cl[q].size); } }
     auto out = [&](Vec3 c, f32 r, bool& in) { in = true; for (u32 i = 0; i < V.np; i++) { const f32 d = V.pl[i][0] * c.x + V.pl[i][1] * c.y + V.pl[i][2] * c.z + V.pl[i][3]; if (d < -r) return true; if (d < r) in = false; } return false; };
     auto near = [&](Vec3 c, f32 r) { return V.ortho ? 1.0f : mmax(0.25f, dist(c, V.eye) - r); };
     const bool occ = V.occ && !lev_.empty() && lev_[0].w > 1;
@@ -187,6 +188,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
             for (int k = 0; k < LK_COUNT; k++) for (int c = 0; c < M.classes[k]; c++) {
                 const u32 a = M.at[k][c], e = M.at[k][c + 1]; if (a == e) continue; f32 hi = 1, lo = 0;
                 if (k != LK_STEM && k != LK_SOLID) { hi = 1.0f / (f32)(1u << (2 * c)); lo = c + 1 == M.classes[k] ? 0 : hi * 0.25f; }
+                if (k != LK_SOLID && e - a > 2) { const f32 l = most_[I.model].v[k][c] * k0 * I.s; if (k == LK_STEM ? l < Q.stemPx : k == LK_BLADE ? l / Q.bladePx <= lo : l * l / (Q.leafPx * Q.leafPx) <= lo) continue; }      // 遠的樹：最細的那幾層佔了大半的小叢，一片也不會畫
                 for (u32 q = a; q < e; q++) {
                     const LiveCluster& C = S.cl[q]; const Vec3 w = one ? I.c : world(C.c); const f32 R = C.r * I.s; f32 d = one ? d0 : near(w, R * 0.6f), px = V.ppm / d * I.s;
                     if (k == LK_STEM) { if (C.size * px < Q.stemPx || (V.ortho && C.size * I.s < Q.soft * mmax(0.0f, w.y) * 0.12f)) continue; }

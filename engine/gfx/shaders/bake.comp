@@ -6,22 +6,22 @@
 #include "path.glsl"
 // 烘光：從一個點往外追很多條光線，記下「四面八方來的光」平均多亮、偏哪一邊。太陽直射在這一點上的不算（瀏覽器用影子圖即時算）
 layout(local_size_x = 64) in;
-struct BP { vec3 p; uint mode; vec3 n; float r; };                   // mode 0：表面上的點，只看 n 這一側；1：空間裡的點，看整個球。r：起點在這個半徑裡隨機挪動
-struct BO { vec4 c0, cx, cy, cz; };                                  // 亮度 ≈ c0 + cx·x + cy·y + cz·z；c0.w 幾條光線一開始就在實心的東西裡、cx.w 有效的條數、cy.w 到最近東西的距離（倒數的總和）
+struct BP { vec3 p; uint mode; vec3 n; float r; };                   // mode 的低 8 位 0：表面上的點，只看 n 這一側；1：空間裡的點，看整個球（高位：換一組亂數）。r：起點在這個半徑裡隨機挪動
+struct BO { vec4 c0, cx, cy, cz; };                                  // 亮度 ≈ c0 + cx·x + cy·y + cz·z；c0.w 幾條光線一開始就在實心的東西裡、cx.w 有效的條數、cy.w 到最近東西的距離（倒數的總和）、cz.w 幾條跑得出八公分
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer BPs { BP v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 8) buffer BOs { BO v[]; };
 layout(push_constant, scalar) uniform PC { BPs pts; BOs dst; uint first, count, s0, ns; } pc;
 void main() {
     uint i = gl_GlobalInvocationID.x; if (i >= pc.count) return; i += pc.first;
-    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = vec4(0); gSeed = hash(i * 7919u + 13u); vec3 t, b; basis(q.n, t, b);
+    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = vec4(0); gSeed = hash(i * 7919u + 13u + (q.mode >> 8) * 0x9E3779B9u); vec3 t, b; basis(q.n, t, b);
     for (uint k = 0u; k < pc.ns; k++) {
         gIdx = pc.s0 + k; gDim = 0u; vec2 u = rnd2(); vec3 p = q.p, d;
-        if (q.mode == 0u) { vec2 e = disk(rnd2()) * q.r; p += t * e.x + b * e.y; d = cosHemi(q.n, u); p = offsetRay(p, q.n); } else { d = uniSphere(u); p += uniSphere(rnd2()) * q.r; }
+        if ((q.mode & 255u) == 0u) { vec2 e = disk(rnd2()) * q.r; p += t * e.x + b * e.y; d = cosHemi(q.n, u); p = offsetRay(p, q.n); } else { d = uniSphere(u); p += uniSphere(rnd2()) * q.r; }
         Out r = path(p, d, 0.12);
         if (r.back && r.z < 0.08) { p = r.P + d * 0.001; r = path(p, d, 0.12); }      // 起點淺淺埋在石頭裡：從另一面出來再看
         if (r.back) { o.c0.w += 1.0; continue; }
         vec3 L = r.C + r.S; if (any(isnan(L)) || any(isinf(L))) L = vec3(0); L = min(L, vec3(F.misc.y));
-        o.c0.rgb += L; o.cx += vec4(L * d.x, 1.0); o.cy += vec4(L * d.y, 1.0 / max(0.01, r.z)); o.cz.rgb += L * d.z;
+        o.c0.rgb += L; o.cx += vec4(L * d.x, 1.0); o.cy += vec4(L * d.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z, r.z > 0.08 ? 1.0 : 0.0);
     }
     if (pc.s0 > 0u) { BO a = pc.dst.v[i]; o.c0 += a.c0; o.cx += a.cx; o.cy += a.cy; o.cz += a.cz; }
     pc.dst.v[i] = o;

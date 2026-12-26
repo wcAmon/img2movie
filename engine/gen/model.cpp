@@ -138,7 +138,7 @@ bool Model::load(const std::string& path) {
 }
 
 // ───────────────────────────── 蒙皮 ─────────────────────────────
-static std::vector<Mat34> boneMats(const Model& m, const Pose& ps) { std::vector<Mat34> M(m.skel.b.size()); for (size_t i = 0; i < M.size(); i++) M[i] = mat34(ps.w[i]) * mtrs(-m.skel.b[i].at); return M; }
+std::vector<Mat34> boneMats(const Model& m, const Pose& ps) { std::vector<Mat34> M(m.skel.b.size()); for (size_t i = 0; i < M.size(); i++) M[i] = mat34(ps.w[i]) * mtrs(-m.skel.b[i].at); return M; }
 template <class F> static void skinT(const Model& m, const std::vector<Mat34>& M, F&& out, const Vec3* P = nullptr, const Vec3* N = nullptr, const Vec2* UV = nullptr) {
     std::vector<u8> tang(m.mats.size() + 1, 0);
     for (size_t i = 0; i < m.mats.size(); i++) tang[i] = m.mats[i].kind == K_HAIR || m.mats[i].kind == K_COAT;

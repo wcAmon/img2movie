@@ -13,6 +13,12 @@ struct Adj {                                                                  //
     std::unordered_map<u64, std::vector<u32>> m; std::vector<u8> done;
     static u64 key(u32 a, u32 b) { return (u64)a << 32 | b; }
 };
+// 猜下一個頂點用到浮點數，打包（原生程式）和解開（瀏覽器）一定要算出一模一樣的數，差最後一位後面就全部錯位。
+// 所以這個檔案關掉「乘加合併」（CMakeLists.txt 的 -ffp-contract=off），而且同時有乘和加的運算用自己這一份，不和別的檔案共用
+f32 dotX(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 crossX(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+Vec3 unitX(Vec3 a) { const f32 l = sqrtf(dotX(a, a)); if (!(l > 1e-12f)) return Vec3(0, 1, 0); const f32 s = 1.0f / l; return {a.x * s, a.y * s, a.z * s}; }
+Vec3 octX(f32 x, f32 y) { Vec3 v(x, y, 1 - fabsf(x) - fabsf(y)); if (v.z < 0) { const f32 ox = v.x; v.x = (1 - fabsf(v.y)) * (ox >= 0 ? 1.0f : -1.0f); v.y = (1 - fabsf(ox)) * (v.y >= 0 ? 1.0f : -1.0f); } return unitX(v); }
 inline int angleClass(const i32* p, u32 at, u32 b, u32 x) {                    // at 這個角有多寬（用整數算，兩邊才會一樣）：0 很窄 … 6 快要攤平
     const i64 ux = p[b * 3] - p[at * 3], uy = p[b * 3 + 1] - p[at * 3 + 1], uz = p[b * 3 + 2] - p[at * 3 + 2], vx = p[x * 3] - p[at * 3], vy = p[x * 3 + 1] - p[at * 3 + 1], vz = p[x * 3 + 2] - p[at * 3 + 2];
     const f64 d = (f64)(ux * vx + uy * vy + uz * vz), l = (f64)(ux * ux + uy * uy + uz * uz) * (f64)(vx * vx + vy * vy + vz * vz), q = d * d * (d < 0 ? -1 : 1);
@@ -26,14 +32,14 @@ template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u3
     if constexpr (C::W) { src = std::move(g); g.x.clear(); g.n.clear(); g.at.clear(); g.idx.clear(); A.done.assign(nt, 0); ren.assign(nv, ~0u); A.m.reserve(nt * 3); for (u32 t = 0; t < nt; t++) for (int k = 0; k < 3; k++) A.m[Adj::key(src.idx[t * 3 + (u32)k], src.idx[t * 3 + (u32)(k + 1) % 3])].push_back(t); if (order) order->clear(); }
     g.x.reserve(nv * 3); g.n.reserve(nv * 2); g.at.reserve(nv * (size_t)g.chans); g.idx.reserve(nt * 3);
     std::vector<Gate> G; std::vector<i32> hOut(nv, -1), hIn(nv, -1); std::vector<u32> stack; const int NM = (1 << (g.nbits - 1)) - 1, K = g.chans; u32 have = 0;
-    auto vecN = [&](u32 v) { return octDec(Vec2((f32)g.n[v * 2] / NM, (f32)g.n[v * 2 + 1] / NM)); };
+    auto vecN = [&](u32 v) { return octX((f32)g.n[v * 2] / NM, (f32)g.n[v * 2 + 1] / NM); };
     // 新頂點：s＝原本的編號（只有編碼端知道）；a、b、o＝已知的鄰居（~0：沒有），pred＝猜的位置
     auto attrs = [&](u32 s, u32 a, u32 b, const i32* pred, int nctx, int len) {
         const u32 v = have++; if constexpr (C::W) { ren[s] = v; if (order) order->push_back(s); } (void)s;
         for (int k = 0; k < 3; k++) { i32 r = 0; if constexpr (C::W) r = src.x[s * 3 + (u32)k] - pred[k]; r = (a == ~0u ? M->first[k] : M->pos[k][(nctx >> (k * 2)) & 3][len]).io(c, r); g.x.push_back(pred[k] + r); }
         if constexpr (C::W) { const f64 t = bytes(); gGeoCost.pos += t - t0; t0 = t; }
         Vec3 pn(0, 1, 0); int cur = 4;
-        if (a != ~0u) { const i32 *pa = &g.x[a * 3], *pb = &g.x[b * 3], *pc = &g.x[v * 3]; const Vec3 e1((f32)(pb[0] - pa[0]), (f32)(pb[1] - pa[1]), (f32)(pb[2] - pa[2])), e2((f32)(pc[0] - pa[0]), (f32)(pc[1] - pa[1]), (f32)(pc[2] - pa[2])); const Vec3 na = vecN(a), nb = vecN(b), f = norm(cross(e1, e2)); pn = na + nb; pn = norm(pn + f * 1.0f); const f32 d = dot(f, norm(na + nb)); cur = d > 0.985f ? 0 : d > 0.92f ? 1 : d > 0.7f ? 2 : 3; }
+        if (a != ~0u) { const i32 *pa = &g.x[a * 3], *pb = &g.x[b * 3], *pc = &g.x[v * 3]; const Vec3 e1((f32)(pb[0] - pa[0]), (f32)(pb[1] - pa[1]), (f32)(pb[2] - pa[2])), e2((f32)(pc[0] - pa[0]), (f32)(pc[1] - pa[1]), (f32)(pc[2] - pa[2])); const Vec3 na = vecN(a), nb = vecN(b), f = unitX(crossX(e1, e2)); pn = unitX(na + nb + f); const f32 d = dotX(f, unitX(na + nb)); cur = d > 0.985f ? 0 : d > 0.92f ? 1 : d > 0.7f ? 2 : 3; }
         const Vec2 pe = octEnc(pn);
         for (int k = 0; k < 2; k++) { const i32 q = (i32)floorf((k ? pe.y : pe.x) * NM + 0.5f), span = 2 * NM + 1; i32 r = 0; if constexpr (C::W) { r = src.n[s * 2 + (u32)k] - q; if (r > NM) r -= span; if (r < -NM) r += span; } r = M->nrm[k][cur].io(c, r) + q; if (r > NM) r -= span; if (r < -NM) r += span; g.n.push_back((i8)r); }
         if constexpr (C::W) { const f64 t = bytes(); gGeoCost.nrm += t - t0; t0 = t; }
@@ -95,6 +101,7 @@ struct Head { f32 org[3], step; u32 nv, nt; u8 nbits, chans, ver, pad; u32 check
 
 std::string encodeGeo(GeoQ g, std::vector<u32>* order) {
     std::vector<u32> tmp; if (!order) order = &tmp;
+    { size_t n = 0; for (size_t i = 0; i < g.idx.size(); i += 3) { const u32 a = g.idx[i], b = g.idx[i + 1], c = g.idx[i + 2]; if (a == b || b == c || a == c) continue; g.idx[n++] = a; g.idx[n++] = b; g.idx[n++] = c; } g.idx.resize(n); }      // 兩個角是同一點的三角形沒有面積，往外長的走法也走不過去
     // 沒用到的頂點先丟掉（解碼端只看得到三角形用到的）
     std::vector<u32> map(g.verts(), ~0u), back; for (u32& i : g.idx) { if (map[i] == ~0u) { map[i] = (u32)back.size(); back.push_back(i); } i = map[i]; }
     if (back.size() != g.verts()) { GeoQ o = g; o.x.clear(); o.n.clear(); o.at.clear(); for (u32 v : back) { for (u32 k = 0; k < 3; k++) o.x.push_back(g.x[v * 3 + k]); for (u32 k = 0; k < 2; k++) o.n.push_back(g.n[v * 2 + k]); for (u32 k = 0; k < (u32)g.chans; k++) o.at.push_back(g.at[v * (u32)g.chans + k]); } g = std::move(o); } else { GeoQ o = g; for (size_t i = 0; i < back.size(); i++) { const u32 v = back[i]; for (u32 k = 0; k < 3; k++) o.x[i * 3 + k] = g.x[v * 3 + k]; for (u32 k = 0; k < 2; k++) o.n[i * 2 + k] = g.n[v * 2 + k]; for (u32 k = 0; k < (u32)g.chans; k++) o.at[i * (u32)g.chans + k] = g.at[v * (u32)g.chans + k]; } g = std::move(o); }

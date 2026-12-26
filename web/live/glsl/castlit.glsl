@@ -1,0 +1,24 @@
+// 會動的東西：太陽（兩張影子圖）＋空間光點的天空光與反彈光 × 自己擋住多少
+#ifndef DBG
+#define DBG 0
+#endif
+vec3 skyL(vec3 d) { return textureLod(tSky, vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb; }
+void castPut(vec3 D, vec3 S, vec3 diff, vec3 N, float rough, float rnd, vec4 prev) {
+    vec3 c = DBG == 1 ? max(diff, vec3(0.012)) : DBG == 4 ? D / max(diff, vec3(0.012)) * 0.18 : DBG == 5 || DBG >= 7 ? S : D + S; if (DBG == 0) c *= 1.0 + (rnd - 0.5) * vec3(0.0156, 0.0156, 0.0312);      // 這張圖的顏色只有 6 位元精度：加一點抖動，時間累積會抹平
+    oA = vec4(0.0); oN = vec4(octEnc(N) * 0.5 + 0.5, rough, 1.0); oE = vec4(c, 1.0); oV = prev.xy / prev.w * 0.5 + 0.5 - (gl_FragCoord.xy * uRes.zw - uJit.xy * 0.5);
+}
+// n：沒有細部凹凸的法線；K1、K2：看著的這一面、另一面的天空光和反彈光露出幾成（打包時真的追過光，自己和同伴擋住的都算了；K2 負的：照正面的幾成）
+void castOut(Surf s, vec3 V, vec3 n, vec3 K1, vec3 K2, vec4 prev) {
+    float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; vec3 off = dot(s.Ng, L) > 0.0 ? s.Ng : -s.Ng;
+    if (max(max(D.r, D.g), D.b) + max(max(S.r, S.g), S.b) > 1e-5) { vis = castVis(s.P, off, rnd, 5, 8); if (vis > 0.0) vis *= sunVis(s.P, off, rnd, 6, 8); }
+    // 細部凹凸偏向亮的一邊就亮一點：偏多少從空間光點看；反光也要跟著暗（occ）
+    Lv l = lvol(s.P, rnd); float nv = max(0.02, dot(s.N, V)); vec3 e0 = lirr(l, n), E1 = e0 * K1, E2 = K2.x < 0.0 ? E1 * -K2.x : lirr(l, -n) * K2; float a0 = max(1e-4, luma(e0)), occ = clamp(luma(E1) / a0, 0.0, 1.25); E1 *= pow(clamp(luma(lirr(l, s.N)) / a0, 0.3, 2.0), 0.45); vec3 Fr = s.kind == K_HAIR ? vec3(0.04) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough), al = s.diff + (s.sheen > 0.0 ? s.sheenCol * s.sheen * pow(1.0 - nv, 3.0) * 0.6 : vec3(0.0)), Da = al * E1 * (1.0 - Fr), Sa;      // 斜斜看的地方漫射光讓給反光（同 path.glsl），少了這一步，輪廓會有一圈白邊
+    if (s.kind == K_HAIR) Da *= pow(s.diff / max(1e-4, max(s.diff.r, max(s.diff.g, s.diff.b))), vec3(0.35));      // 同 hair.frag
+    if (max(s.trans.r, max(s.trans.g, s.trans.b)) > 0.0) Da += s.trans * E2;
+    if (s.kind == K_HAIR) Sa = pow(max(s.diff, vec3(0.002)), vec3(0.5)) * s.F0.x * 0.10 * lrad(l, s.N) * occ;
+    else { vec3 R = reflect(-V, s.N), rad = lrad(l, R); if (s.rough < 0.35) {      // 亮面（眼珠、濕的、金屬）：天空從樹葉和牆的縫裡露出來，露出幾成看空間光點。不可以有一條水平線
+        float w = sat(luma(rad) / max(1e-4, luma(uSkyAvg.rgb) * 0.9)), h = nz(R * 2.6 + floor(s.P * 0.5) * 0.37, 0.0).x + nz(R * 7.0, 0.0).x * 0.4, gap = smoothstep(-0.12, 0.12, h + (w - 0.5) * 1.5); rad = mix(mix(rad, mix(rad * 0.5, skyL(vec3(R.x, max(R.y, 0.02), R.z)), gap), smoothstep(-0.05, 0.35, R.y)), rad, smoothstep(0.1, 0.35, s.rough)); } Sa = envSpec(s.F0, s.rough, nv) * rad * occ * mix(0.25 + 0.95 * nv * nv, 1.15, smoothstep(0.55, 0.85, s.rough)); }      // 光點只知道大概的方向。貼著輪廓的反光多半照到旁邊的腿和草，粗的布散得開，影響小（和電影逐點對過的表：scratch 的 rim2.py）
+    if (DBG == 7) { castPut(vec3(0), vec3(vis), s.diff, s.N, s.rough, rnd, prev); return; } if (DBG == 8) { castPut(vec3(0), vec3(occ), s.diff, s.N, s.rough, rnd, prev); return; } if (DBG == 9) { castPut(vec3(0), E1 * 0.18, s.diff, s.N, s.rough, rnd, prev); return; }
+    if (DBG == 10) { castPut(vec3(0), D * uSunE.rgb * vis / max(s.diff + s.trans, vec3(0.012)) * 0.18, s.diff, s.N, s.rough, rnd, prev); return; }
+    castPut(D * uSunE.rgb * vis + Da, S * uSunE.rgb * vis + Sa, s.diff + s.trans, s.N, s.rough, rnd, prev);
+}

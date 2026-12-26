@@ -195,6 +195,23 @@ void mTile(inout Surf s, Mat m, vec3 po, vec3 nw, vec4 vc, uint seed, float fp, 
     s.N = normalize(s.N + nm * (t * 0.30 * (1.0 - joint) * (1.0 - smoothstep(0.002, 0.012, fp))) * m.a.x + nm * ((h - 0.5) * 0.02) * m.a.x * (1.0 - joint)); s.N = bumpN(s.N, nm * n1.yzw, 0.02 * m.a.x);
 }
 
+void mStrand(inout Surf s, Mat m, vec4 vc, vec4 aux) {                        // 髮絲。aux：根→梢、每根的亂數、反光散開（鬍子）
+    float r = aux.y, t = aux.x;
+    s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y * (1.0 - 0.86 * aux.z), (fract(r * 7.31) - 0.5) * 0.30, 0.0);
+}
+void mMetal(inout Surf s, Mat m, vec3 po, vec4 vc, float fp, mat3 nm) {
+    float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(po * 40.0, max(0.0, l0 + 5.3)), n1 = nz(po * 170.0, max(0.0, l0 + 7.4));
+    float ox = smoothstep(0.0, 0.5, n0.x + n1.x * 0.4 + m.b.z - 0.3);
+    s.F0 = mix(m.base.rgb, m.base2.rgb * 0.4, ox) * vc.rgb; s.diff = m.base2.rgb * ox * 0.5; s.rough = clamp(m.base.a + ox * 0.35 + n1.x * 0.08, 0.08, 1.0); s.N = bumpN(s.N, nm * n1.yzw, 0.05 * m.a.x);
+}
+void mHoof(inout Surf s, Mat m, vec3 po, vec4 vc, float fp, mat3 nm) {
+    float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(vec3(po.x * 60.0, po.y * 160.0, po.z * 60.0), max(0.0, l0 + 7.0)), n1 = nz(po * 25.0, max(0.0, l0 + 4.6));
+    s.diff = mix(m.base.rgb, m.base2.rgb, sat(0.5 + n0.x * 0.8 + n1.x * 0.5)) * vc.rgb; s.N = bumpN(s.N, nm * n0.yzw * vec3(0.4, 1, 0.4), 0.10 * m.a.x); s.rough = m.base.a;
+}
+void mPlain(inout Surf s, Mat m, vec3 po, vec4 vc, uint seed, float fp, mat3 nm) {      // x1：顏色不均勻的程度（灰泥、水泥、柏油、舊漆）
+    float l0 = log2(max(fp * m.a.y * 16.0, 1e-6)); vec3 q = po * m.a.y + hashf3(seed) * 17.0; vec4 n0 = nz(q * 1.7, max(0.0, l0 + 0.8)), n1 = nz(q * 12.0, max(0.0, l0 + 3.6)), n2 = nz(q * 150.0, max(0.0, l0 + 7.2));
+    float k = m.b.z; s.diff = mix(s.diff, m.base2.rgb * vc.rgb, sat((n0.x + n1.x * 0.6) * k)) * (1.0 + k * (0.35 * n1.x + 0.5 * n2.x)); s.rough = clamp(s.rough + 0.2 * k * n1.x, 0.03, 1.0); s.N = bumpN(s.N, nm * (n2.yzw + n1.yzw * 0.4), 0.10 * k * m.a.x);
+}
 Surf evalSurf(HitI h, vec3 ro, vec3 rd, float cone) {
     Inst I = F.insts.v[h.inst];
     uint i0 = I.idx.v[h.prim * 3], i1 = I.idx.v[h.prim * 3 + 1], i2 = I.idx.v[h.prim * 3 + 2];
@@ -245,30 +262,21 @@ Surf evalSurf(HitI h, vec3 ro, vec3 rd, float cone) {
             vec3 c = mix(m.base2.rgb, m.base.rgb, smoothstep(0.0, 0.7, t)); c = mix(c, m.c3.rgb, smoothstep(0.72, 1.0, r) * 0.75 + 0.25 * smoothstep(0.7, 1.0, t));
             s.diff = c * vc.rgb * (0.8 + 0.4 * r) * (1.0 - 0.4 * m.a.w); s.trans = c * vc.rgb * vec3(1.25, 1.2, 0.5) * m.a.w; s.rough = 0.5; s.F0 = vec3(0.035); break; }
         case K_SKIN: mSkin(s, m, po, vc, ax, I.seed, fp, nm); break;
-        case K_HAIR: {
-            s.T = normalize(L * octDec(uv)); float r = ax.y, t = ax.x;                       // t：根→梢
-            s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y * (1.0 - 0.86 * ax.z), (fract(r * 7.31) - 0.5) * 0.30, 0.0); break; }
+        case K_HAIR: s.T = normalize(L * octDec(uv)); mStrand(s, m, vc, ax); break;
         case K_COAT: s.T = normalize(L * octDec(uv)); mCoat(s, m, po, vc, ax, I.seed, fp, nm); break;
         case K_CLOTH: {
             vec2 q0 = unpackHalf2x16(a0.uv), d1 = unpackHalf2x16(a1.uv) - q0, d2 = unpackHalf2x16(a2.uv) - q0; float det = d1.x * d2.y - d1.y * d2.x; vec3 e1 = L * (p1 - p0), e2 = L * (p2 - p0), Tu = vec3(0), Tv = vec3(0);
             if (abs(det) > 1e-14) { Tu = (e1 * d2.y - e2 * d1.y) * sign(det); Tv = (e2 * d1.x - e1 * d2.x) * sign(det); Tu = normalize(Tu - s.N * dot(Tu, s.N) + 1e-12); Tv = normalize(Tv - s.N * dot(Tv, s.N) + 1e-12); }
             mCloth(s, m, vc, ax, I.seed, fp, Tu, Tv); break; }
         case K_LEATHER: mLeather(s, m, po, vc, ax, I.seed, fp, nm); break;
-        case K_METAL: {
-            float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(po * 40.0, max(0.0, l0 + 5.3)), n1 = nz(po * 170.0, max(0.0, l0 + 7.4));
-            float ox = smoothstep(0.0, 0.5, n0.x + n1.x * 0.4 + m.b.z - 0.3);
-            s.F0 = mix(m.base.rgb, m.base2.rgb * 0.4, ox) * vc.rgb; s.diff = m.base2.rgb * ox * 0.5; s.rough = clamp(m.base.a + ox * 0.35 + n1.x * 0.08, 0.08, 1.0); s.N = bumpN(s.N, nm * n1.yzw, 0.05 * m.a.x); break; }
+        case K_METAL: mMetal(s, m, po, vc, fp, nm); break;
         case K_EYE: mEye(s, m, po, vc, ax); break;
-        case K_HOOF: {
-            float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(vec3(po.x * 60.0, po.y * 160.0, po.z * 60.0), max(0.0, l0 + 7.0)), n1 = nz(po * 25.0, max(0.0, l0 + 4.6));
-            s.diff = mix(m.base.rgb, m.base2.rgb, sat(0.5 + n0.x * 0.8 + n1.x * 0.5)) * vc.rgb; s.N = bumpN(s.N, nm * n0.yzw * vec3(0.4, 1, 0.4), 0.10 * m.a.x); s.rough = m.base.a; break; }
+        case K_HOOF: mHoof(s, m, po, vc, fp, nm); break;
         case K_MOSS: {
             float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(po * 6.0, max(0.0, l0 + 2.6)), n1 = nz(po * 60.0, max(0.0, l0 + 5.9)), n2 = nz(po * 210.0, max(0.0, l0 + 7.7));
             s.diff = mix(m.base.rgb, m.base2.rgb, sat(0.5 + n0.x + n1.x * 0.5)) * vc.rgb * (1.0 + 0.5 * n2.x); s.N = bumpN(s.N, nm * (n1.yzw + n2.yzw), 0.35 * m.a.x); s.rough = 1.0; s.F0 = vec3(0.02); s.sheen = 0.4; s.sheenCol = m.base2.rgb * 1.5; break; }
         case K_PETAL: s.trans = s.diff * m.a.w; s.diff *= 1.0 - 0.4 * m.a.w; break;
-        case K_PLAIN: if (m.b.z > 0.0) {                            // x1：顏色不均勻的程度（灰泥、水泥、柏油、舊漆）
-            float l0 = log2(max(fp * m.a.y * 16.0, 1e-6)); vec3 q = po * m.a.y + hashf3(I.seed) * 17.0; vec4 n0 = nz(q * 1.7, max(0.0, l0 + 0.8)), n1 = nz(q * 12.0, max(0.0, l0 + 3.6)), n2 = nz(q * 150.0, max(0.0, l0 + 7.2));
-            float k = m.b.z; s.diff = mix(s.diff, m.base2.rgb * vc.rgb, sat((n0.x + n1.x * 0.6) * k)) * (1.0 + k * (0.35 * n1.x + 0.5 * n2.x)); s.rough = clamp(s.rough + 0.2 * k * n1.x, 0.03, 1.0); s.N = bumpN(s.N, nm * (n2.yzw + n1.yzw * 0.4), 0.10 * k * m.a.x); } break;
+        case K_PLAIN: if (m.b.z > 0.0) mPlain(s, m, po, vc, I.seed, fp, nm); break;
         case K_WOOD: mWood(s, m, po, vc, ax, I.seed, fp, nm); break;
         case K_TILE: mTile(s, m, po, s.N, vc, I.seed, fp, nm); break;
         case K_GLASS: case K_WATER: {                               // T＝(折射率, 是不是薄片, 多深才變色)，sheenCol＝染色；光怎麼走在 pt.comp

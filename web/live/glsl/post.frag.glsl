@@ -9,7 +9,8 @@ vec3 agx(vec3 c) {
     c = pow(max(c * uGain.rgb + uLift.rgb, vec3(0)), vec3(uP1.x)); float l = luma(c); c = l + (c - l) * uP1.y; return pow(max(I * c, vec3(0)), vec3(2.2));
 }
 void main() {
-    vec3 c = textureLod(tHdr, vT, 0.0).rgb, s = vec3(0); vec2 e = uRes.zw; for (int i = 0; i < 4; i++) s += textureLod(tHdr, vT + e * vec2(i < 2 ? -1 : 1, (i & 1) == 0 ? -1 : 1) * 0.75, 0.0).rgb; c = max(c * 0.0 + mix(s * 0.25, c, 1.35), c * 0.5);
+    vec3 c = textureLod(tHdr, vT, 0.0).rgb;
+    if (uGain.w > 0.0) { vec3 s = vec3(0); vec2 e = uRes.zw; for (int i = 0; i < 4; i++) s += textureLod(tHdr, vT + e * vec2(i < 2 ? -1 : 1, (i & 1) == 0 ? -1 : 1) * 0.75, 0.0).rgb; c = max(c + (c - s * 0.25) * uGain.w, c * 0.5); }      // 動的時候，時間累積會糊掉一點，補回來；停下來細修的畫面是精確的，不補
     #ifdef DBG
     oC = vec4(mix(sat(c) * 12.92, 1.055 * pow(sat(c), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), sat(c))), 1.0); return;
 #endif

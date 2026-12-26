@@ -101,6 +101,7 @@ struct HorseActor : Actor {
     }
     std::vector<DynPart> parts() const override { return {{B.m.mesh.p.size(), &B.m.mesh}, {mm.p.size(), &mm, &md}, {tm.p.size(), &tm, &td}}; }
     void writeGuides(int part, HairMap o) override { if (part == 1) hairGuides(B.mane, gm, cur, o); else hairGuides(B.tail, gt, cur, o); }
+    void skinBones(std::vector<Mat34>& M) const override { M = boneMats(B.m, cur); }
     void eval(f32 t) override { if (t == evT) return; evT = t; pose(t, cur); cm.sample(t, gm); ct.sample(t, gt); }
     void write(int part, SkinOut o) override { if (part == 0) skinMesh(B.m, cur, o); else if (part == 1) writeHair(B.mane, gm, B.m.skel, cur, o); else writeHair(B.tail, gt, B.m.skel, cur, o); }
     bool mark(const std::string& n, Vec3* p) const override { auto it = B.m.marks.find(n); if (it != B.m.marks.end()) { *p = cur.w[(size_t)it->second.bone].pt(it->second.p - at(it->second.bone)); return true; } int b = B.m.skel.find(n); if (b < 0) return false; *p = cur.w[(size_t)b].p; return true; }

@@ -1,0 +1,19 @@
+// 影片 → 一整包走得進去的場景：目錄（scene.json）＋一塊一塊的位元組。只在打包時用（要讀影片檔、要顯示卡追光）
+#pragma once
+#include "bundle.h"
+#include "castbake.h"
+#include "gather.h"
+
+namespace i2m {
+
+struct PackOpt { LiveGather scene; CastBake cast; bool people = true, verbose = false; };
+struct LivePack {
+    std::vector<LivePiece> pieces;                                            // 照收的順序
+    u32 first = 0;                                                            // 收到第幾塊，第一眼的畫面就畫得出來
+    std::string list;                                                         // 目錄：格式 1（web/live/load.mjs 讀的就是這個）
+    size_t bytes(u32 from, u32 to) const { size_t s = 0; for (u32 i = from; i < to && i < pieces.size(); i++) s += pieces[i].data.size(); return s; }
+};
+bool packFilm(const std::string& film, const PackOpt& o, LivePack& out, std::string* err);
+std::string pieceName(const std::string& data);                               // 用內容的雜湊命名：內容一樣，名字就一樣
+
+}  // namespace i2m
