@@ -142,6 +142,17 @@ struct HumanActor : Actor {
         yaw = atan2f(-dir.x, -dir.z) + 0.05f * noise1(t * 0.35f, 71); pit = asinf(mclamp(dir.y, -1.0f, 1.0f)) + 0.03f * noise1(t * 0.31f, 72);
     }
     f32 blink(f32 t) const { f32 bl = 0; const f32 T = 3.6f; for (int k = (int)floorf(t / T) - 1; k <= (int)floorf(t / T) + 1; k++) { f32 c = (k + 0.15f + 0.7f * hashf(hash32((u32)(k + 100)))) * T, x = t - c; if (x > -0.09f && x < 0.17f) bl = mmax(bl, x < 0 ? 1 + x / 0.09f : 1 - x / 0.17f); } return bl; }
+    // 把腳踝搬到 an，膝蓋照原來的方向彎
+    static void moveAnkle(Pose& P, const Skeleton& sk, size_t lg, Vec3 an, Vec3 front) {
+        const Vec3 H = P.w[lg].p, Kc = P.w[lg + 1].p, A0 = P.w[lg + 2].p; const f32 a = dist(H, Kc), b = dist(Kc, A0); Vec3 v = an - H; const f32 L = mclamp(len(v), fabsf(a - b) + 0.03f, (a + b) * 0.9985f); v = norm(v); Vec3 pole = Kc - H; pole = pole - v * dot(pole, v) + front * 0.02f; pole = norm(pole - v * dot(pole, v)); const f32 ca = mclamp((a * a + L * L - b * b) / (2 * a * L), -1.0f, 1.0f); const Vec3 K = H + v * (a * ca) + pole * (a * sqrtf(1 - ca * ca)); an = H + v * L;
+        P.w[lg].q = norm(qbetween(norm(Kc - H), norm(K - H)) * P.w[lg].q); P.w[lg + 1].q = norm(qbetween(norm(A0 - Kc), norm(an - K)) * P.w[lg + 1].q); P.w[lg + 1].p = K; P.w[lg + 2].p = an; P.w[lg + 3].p = P.w[lg + 2].pt(sk.b[lg + 3].at - sk.b[lg + 2].at);
+    }
+    // 鞋底不陷進地裡：腳跟或前腳掌低於地面，整隻腳抬起來；腳尖往下戳，腳趾就彎平
+    void sole(Pose& P, int m, Vec3 front) const {
+        const Skeleton& sk = B.m.skel; const size_t lg = m ? HB_LEGR : HB_LEGL; const Vec3 F0 = at((int)lg + 2), T0 = at((int)lg + 3); const f32 r = (F0.z - T0.z) / 0.1289f, ty = T0.y, l = 0.062f * r; f32 up = 0; const Xf& ft = P.w[lg + 2];
+        for (Vec3 q : {Vec3(0, -F0.y, 0.058f * r), Vec3(T0.x - F0.x, -F0.y, T0.z - F0.z)}) { const Vec3 x = ft.pt(q); up = mmax(up, flr(x.x, x.z, x.y - 0.3f / SC) - x.y); } if (up > 1e-4f) moveAnkle(P, sk, lg, ft.p + Vec3(0, mmin(up, 0.15f), 0), front);
+        Xf& to = P.w[lg + 3]; const f32 dn = asinf(mclamp(-rot(to.q, Vec3(0, 0, -1)).y, -1.0f, 1.0f)), h = to.p.y - flr(to.p.x, to.p.z, to.p.y - 0.3f / SC), th = atan2f(l, ty) - acosf(mclamp(h / sqrtf(ty * ty + l * l), -1.0f, 1.0f)); if (dn > th) to.q = norm(to.q * qx(dn - th));
+    }
     // 不走路線：骨架直接來自 Take；踩住的腳釘好、要看的方向和手要碰的地方再疊上去
     void poseFree(f32 t, Pose& P, f32 tpose) const {
         const Skeleton& sk = B.m.skel; Rig g = rig; g.reset(); Take::Frame s; take.at(t, s); const Xf sp = spot(t); Vec3 hp = sp.pt(s.hip); hp.y += rise(hp, sp.p.y); Quat rq = norm(sp.q * s.q[0]); for (int i = 1; i < 30; i++) g.r[(size_t)i] = s.q[i]; g.root = Xf(hp - rot(rq, sk.b[0].at), rq); const Xf bs = baseT(t);
@@ -149,9 +160,9 @@ struct HumanActor : Actor {
         if (!gaze.empty()) { f32 yaw, pit; lookDir(t, bs, yaw, pit); f32 hy = mclamp(yaw * 0.80f, -1.1f, 1.1f), hpit = mclamp(pit * 0.75f, -0.5f, 0.5f); const Quat want = bs.q * qy(hy) * qx(hpit + 0.02f); for (auto& e : {std::pair<int, f32>{HB_NECK1, 0.28f}, {HB_NECK2, 0.40f}, {HB_HEAD, 0.92f}}) { Quat dq = want * conj(P.w[HB_HEAD].q), q = P.w[(size_t)sk.b[(size_t)e.first].parent].q; g.r[(size_t)e.first] = norm(conj(q) * qpow(dq, e.second) * q * g.r[(size_t)e.first]); g.solve(P); } }
         for (int m = 0; m < 2; m++) {
             size_t lg = m ? HB_LEGR : HB_LEGL; Vec3 to = P.w[lg + 3].p, fx = sp.dir(s.fix[m]); if (onFloor) fx.y += flr(to.x, to.z, sp.p.y + 0.6f) - sp.p.y - rise(sp.pt(s.hip), sp.p.y); if (len2(fx) < 1e-8f) continue;
-            Vec3 H = P.w[lg].p, Kc = P.w[lg + 1].p, A0 = P.w[lg + 2].p, an = A0 + fx; f32 a = dist(H, Kc), b = dist(Kc, A0); Vec3 v = an - H; f32 L = mclamp(len(v), fabsf(a - b) + 0.03f, (a + b) * 0.9985f); v = norm(v); Vec3 pole = Kc - H; pole = pole - v * dot(pole, v) + rot(rq, Vec3(0, 0, -1)) * 0.02f; pole = norm(pole - v * dot(pole, v)); f32 ca = mclamp((a * a + L * L - b * b) / (2 * a * L), -1.0f, 1.0f); Vec3 K = H + v * (a * ca) + pole * (a * sqrtf(1 - ca * ca)); an = H + v * L;
-            P.w[lg].q = norm(qbetween(norm(Kc - H), norm(K - H)) * P.w[lg].q); P.w[lg + 1].q = norm(qbetween(norm(A0 - Kc), norm(an - K)) * P.w[lg + 1].q); P.w[lg + 1].p = K; P.w[lg + 2].p = an; P.w[lg + 3].p = P.w[lg + 2].pt(sk.b[lg + 3].at - sk.b[lg + 2].at);
+            moveAnkle(P, sk, lg, P.w[lg + 2].p + fx, rot(rq, Vec3(0, 0, -1)));
         }
+        if (!carrier) for (int m = 0; m < 2; m++) sole(P, m, rot(rq, Vec3(0, 0, -1)));
         arms(t, 0, bs, P, tpose);
     }
     void arms(f32 t, f32 d, const Xf& bs, Pose& P, f32 tpose) const {        // 手要碰的地方；weight 小於 1 就和動作片段裡的手臂混合
@@ -189,7 +200,7 @@ struct HumanActor : Actor {
             Quat fq = qlook(f) * s.footQ[m]; Vec3 toe(q.x, fl + s.toe[m].y + sk.b[(size_t)lg + 3].at.y, q.z), an = toe - rot(fq, sk.b[(size_t)lg + 3].at - sk.b[(size_t)lg + 2].at);
             Vec3 H = P.w[(size_t)lg].p, Kc = P.w[(size_t)lg + 1].p; f32 a = dist(sk.b[(size_t)lg].at, sk.b[(size_t)lg + 1].at), b = dist(sk.b[(size_t)lg + 1].at, sk.b[(size_t)lg + 2].at); Vec3 v = an - H; f32 L = mclamp(len(v), 0.2f, (a + b) * 0.9985f); v = norm(v); Vec3 pole = Kc - H; pole = pole - v * dot(pole, v) + bs.dir(Vec3(0, 0, -1)) * 0.05f; pole = norm(pole - v * dot(pole, v)); f32 ca = mclamp((a * a + L * L - b * b) / (2 * a * L), -1.0f, 1.0f); Vec3 K = H + v * (a * ca) + pole * (a * sqrtf(1 - ca * ca)); an = H + v * L;
             auto seg = [&](Vec3 r0, Vec3 dir, Vec3 fwd) { Vec3 y = -norm(dir), z = norm(-fwd - y * dot(-fwd, y)); Quat qn = qbasis(cross(y, z), y, z); return qn * qbetween(norm(-r0), Vec3(0, 1, 0)); }; Vec3 fw = pole;
-            P.w[(size_t)lg].q = norm(seg(sk.b[(size_t)lg + 1].at - sk.b[(size_t)lg].at, K - H, fw)); Vec3 sd = norm(an - K); Vec3 f2 = norm(fw - sd * dot(fw, sd)); P.w[(size_t)lg + 1] = Xf(K, norm(seg(sk.b[(size_t)lg + 2].at - sk.b[(size_t)lg + 1].at, an - K, f2))); P.w[(size_t)lg + 2] = Xf(an, norm(fq)); Vec3 tp = P.w[(size_t)lg + 2].pt(sk.b[(size_t)lg + 3].at - sk.b[(size_t)lg + 2].at); f32 heel = asinf(mclamp(rot(fq, Vec3(0, 0, -1)).y, -1.0f, 1.0f)); f32 bend = s.toe[m].y < 0.035f ? mclamp(-heel, 0.0f, 0.75f) * msmooth(0.035f, 0.0f, s.toe[m].y) : 0.0f; P.w[(size_t)lg + 3] = Xf(tp, norm(fq * qx(bend)));
+            P.w[(size_t)lg].q = norm(seg(sk.b[(size_t)lg + 1].at - sk.b[(size_t)lg].at, K - H, fw)); Vec3 sd = norm(an - K); Vec3 f2 = norm(fw - sd * dot(fw, sd)); P.w[(size_t)lg + 1] = Xf(K, norm(seg(sk.b[(size_t)lg + 2].at - sk.b[(size_t)lg + 1].at, an - K, f2))); P.w[(size_t)lg + 2] = Xf(an, norm(fq)); Vec3 tp = P.w[(size_t)lg + 2].pt(sk.b[(size_t)lg + 3].at - sk.b[(size_t)lg + 2].at); P.w[(size_t)lg + 3] = Xf(tp, norm(fq)); sole(P, m, bs.dir(Vec3(0, 0, -1)));
         }
         // 手
         if (!hand[0].use || !hand[0].weight.empty() || !hand[1].use || !hand[1].weight.empty()) { arms(t, d, bs, P, tpose); return; }      // 有一隻手只是偶爾伸出去，或完全照動作
