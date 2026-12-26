@@ -19,7 +19,9 @@ struct Cloth {
     struct Leash { u32 i, to; f32 d; };                                       // 離釘點最遠多遠（布不會被拉長）
     std::vector<Vec3> x; std::vector<f32> w, drag, thick; std::vector<Vec2> pat; std::vector<int> piece; std::vector<u8> nocol;
     std::vector<Dist> dist; std::vector<Pin> pins; std::vector<SkinPin> skinPins; std::vector<Leash> leash; std::vector<Strut> struts; std::vector<ClothPiece> pieces;
-    std::vector<ClothCollider> caps; std::function<f32(Vec3)> torso; int torsoBone = -1, hipBone = -1; f32 torsoSplit = 0; std::vector<f32> torsoOff;      // torso：軀幹的距離場（靜止座標）；torsoOff：每個質點離身體多遠
+    std::vector<ClothCollider> caps; std::function<f32(Vec3)> torso; int hipBone = -1; std::vector<f32> torsoOff;      // torso：軀幹的距離場（靜止座標）；torsoOff：每個質點離身體多遠
+    // 軀幹怎麼彎：每個高度上脊椎四節各佔多少（照皮膚的權重）。貼身的衣服照皮膚彎，碰撞的表面就得一起彎，不然腰一扭，裡面那件會從外面那件戳出來
+    struct Spine { int bone[4] = {-1, -1, -1, -1}; f32 y0 = 0, h = 0.01f; std::vector<f32> w; void at(f32 y, f32* o) const { const int n = (int)w.size() / 4; const f32 u = mclamp((y - y0) / h, 0.0f, n - 1.001f); const int i = (int)u; for (int k = 0; k < 4; k++) o[k] = mlerp(w[(size_t)(i * 4 + k)], w[(size_t)(i * 4 + 4 + k)], u - i); } } spine;
     std::vector<f32> hold; std::vector<Vec3> holdAt;                          // hold：很弱的力（1/s²），把布拉回剪裁時相對骨盆的位置，免得裙襬一直捲在膝上
     int substeps = 14; f32 gravity = 9.8f, friction = 0.35f, gap = 0.0095f, sc = 1;      // sc：模擬座標 × sc＝世界座標（身高不是預設的時候）
 

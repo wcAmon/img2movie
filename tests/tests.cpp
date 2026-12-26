@@ -139,6 +139,12 @@ TEST(gaze1, "視線 看著別人；動作不會整段仰著頭") {
     { const Vec3 d = face(2, 3.5f); CHECK(d.x > 0.2f, "後來應該轉過去看右邊的人（x=%.2f）", d.x); }
     f32 s = 0; int n = 0; for (f32 t = 0; t < 4; t += 0.2f, n++) s += asinf(mclamp(face(3, t).y, -1.0f, 1.0f)) / DEG; CHECK(fabsf(s / n) < 7, "揮手的時候頭平均仰 %.1f 度", s / n);
 }
+// 轉頭的時候頭髮跟著頭走，不會被「沒轉過去的那顆頭」推開（曾經整排往外平移一階）
+TEST(hair_turn, "頭髮 轉頭的時候不會折出一階") {
+    Film F; if (!people(F, R"({"id":"a","make":"human","at":[0,0,0],"turn":180,"pose":"stand","hairStyle":"bob","gaze":[-3,1.5,0.6]})")) return; F.evalActors(1); auto& a = *F.actors[0]; auto P = a.parts(); int bad = 0, n = 0; f32 worst = 1;
+    for (size_t p = 0; p < P.size(); p++) if (P[p].hair) { const int K = P[p].hair->pts, G = (int)P[p].hair->guides; std::vector<Vec3> v((size_t)(K * G)); std::vector<HairRootGpu> r((size_t)G); a.writeGuides((int)p, {v.data(), r.data()}); for (int g = 0; g < G; g++) for (int k = 2; k < K; k++) { const Vec3 *q = &v[(size_t)(g * K + k)], d = q[0] - q[-1], e = q[-1] - q[-2]; if (len(d) < 1e-4f || len(e) < 1e-4f) continue; const f32 c = dot(norm(d), norm(e)); n++; worst = mmin(worst, c); if (c < 0.5f) bad++; } }
+    CHECK(n > 3000, "只有 %d 段", n); CHECK(bad * 200 < n, "%d 段裡有 %d 段折超過 60 度（最大 %.0f 度）", n, bad, acosf(mclamp(worst, -1.0f, 1.0f)) / DEG);
+}
 TEST(hair_gpu, "顯示卡 髮絲展開") {
     Film F; F.world.simFrom = 15.95f; F.world.simTo = 16.1f; if (!F.load(gFilm)) { CHECK(false, "讀不了影片"); return; }
     Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }
