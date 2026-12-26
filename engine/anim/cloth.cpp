@@ -49,7 +49,7 @@ void Cloth::finish() {
     auto color = [n](const auto& in, auto& out) { std::vector<u64> used(n, 0); out.clear(); for (auto& d : in) { u64 u = used[d.a] | used[d.b]; int c = 0; while (c < 63 && (u >> c & 1)) c++; used[d.a] |= 1ull << c; used[d.b] |= 1ull << c; if ((size_t)c >= out.size()) out.resize((size_t)c + 1); out[(size_t)c].push_back(d); } };
     color(dist, batch_); color(struts, sbatch_);
     // 牽繩：沿著布走到最近釘點的距離
-    std::vector<u8> pinned(n, 0); for (auto& p : pins) if (p.k >= 1) { pinned[p.i] = 1; w[p.i] = 0; }
+    std::vector<u8> pinned(n, 0); for (auto& p : pins) if (p.k >= 1) { pinned[p.i] = 1; w[p.i] = 0; } for (auto& p : skinPins) { pinned[p.i] = 1; w[p.i] = 0; }
     std::vector<std::vector<std::pair<u32, f32>>> g(n); for (auto& d : dist) { g[d.a].push_back({d.b, d.rest}); g[d.b].push_back({d.a, d.rest}); }
     std::vector<f32> D(n, 1e9f); std::vector<u32> from(n, ~0u); typedef std::pair<f32, u32> Q; std::priority_queue<Q, std::vector<Q>, std::greater<Q>> pq; for (size_t i = 0; i < n; i++) if (pinned[i]) { D[i] = 0; from[i] = (u32)i; pq.push({0, (u32)i}); }
     while (!pq.empty()) { auto [d, i] = pq.top(); pq.pop(); if (d > D[i]) continue; for (auto& e : g[i]) if (d + e.second < D[e.first]) { D[e.first] = d + e.second; from[e.first] = from[i]; pq.push({D[e.first], e.first}); } }
@@ -87,6 +87,7 @@ void Cloth::simulate(const Skeleton& sk, const World& W, const std::function<voi
             }
             par(n, [&](size_t a, size_t b) { for (size_t i = a; i < b; i++) { if (w[i] == 0) { p[i] = x[i]; continue; } Vec3 wd = wnd[i] - v[i]; f32 dn = dot(wd, nr[i]); v[i] += (Vec3(0, -gravity, 0) + nr[i] * (dn * drag[i]) + wd * (0.10f * drag[i])) * dt; if (hold[i] > 0) v[i] += (xf(A, hb0, holdAt[i]) - x[i]) * (hold[i] * dt); f32 l = len(v[i]); if (l > 9) v[i] = v[i] * (9 / l); p[i] = x[i] + v[i] * dt; } });
             for (auto& pn : pins) { Vec3 g = xf(B, pn.bone, pn.at); if (pn.k >= 1) p[pn.i] = g; else p[pn.i] = lerp(p[pn.i], g, pn.k); }
+            for (auto& pn : skinPins) { Vec3 g; for (int k = 0; k < pn.n; k++) g += xf(B, pn.bone[k], pn.at[k]) * pn.w[k]; p[pn.i] = g; }
             const f32 idt2 = 1 / (dt * dt);
             for (int it = 0; it < 2; it++) for (auto& bt : batch_) par(bt.size(), [&](size_t a, size_t b) { for (size_t k = a; k < b; k++) { const Dist& d = bt[k]; f32 wa = w[d.a], wb = w[d.b], ws = wa + wb; if (ws == 0) continue; Vec3 e = p[d.b] - p[d.a]; f32 l = len(e); if (l < 1e-7f) continue; f32 c = (l - d.rest) / ((ws + d.comp * idt2) * l); p[d.a] += e * (c * wa); p[d.b] -= e * (c * wb); } });
             for (auto& bt : sbatch_) par(bt.size(), [&](size_t a, size_t b) { for (size_t k = a; k < b; k++) { const Strut& d = bt[k]; f32 wa = w[d.a], wb = w[d.b], ws = wa + wb; Vec3 e = p[d.b] - p[d.a]; f32 l2 = len2(e); if (ws == 0 || l2 >= d.min * d.min || l2 < 1e-10f) continue; f32 l = sqrtf(l2), c = 0.5f * (l - d.min) / (ws * l); p[d.a] += e * (c * wa); p[d.b] -= e * (c * wb); } });

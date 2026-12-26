@@ -21,7 +21,7 @@ struct HumanActor : Actor {
 
     bool init(GenCtx& c, const Json& j, World& w, const std::string& where) override {
         W = &w; if (!buildHuman(c, j, B, where)) return false; if (B.wear.empty()) buildDress(c, j, B, where); buildHairdo(c, j, B, where); rig.init(B.m.skel); key = j.dump();
-        SC = j.f("height", 1.775f) / 1.775f; if (SC < 0.3f || SC > 3) { c.error(where + ".height", "身高要在 0.55–5 公尺之間"); return false; } path.sc = cl.sc = SC; free = !j.has("path");
+        SC = B.shape.me.height / HUMAN_HEIGHT; path.sc = cl.sc = SC; free = !j.has("path"); if (free) lapMap();
         if (free) {
             if (!take.load(c, j, w, B.m.skel, where)) return false; on = j.str("on", ""); const Json& a = j["at"]; if (!on.empty()) { Vec3 v = a.vec3(Vec3()); at0 = Vec3(v.x, v.y, -v.z); } else if (a.isArr() && a.size() == 2) { at0 = Vec3(a[0].f(), 0, a[1].f()); at0.y = w.ground ? w.floor(at0.x, at0.z, w.ground->height(at0.x, at0.z) + 0.3f) : 0; onFloor = true; } else { at0 = a.vec3(Vec3()); onFloor = j.boolean("ground", false); } at0 = at0 * (1 / SC); turn0 = j.f("turn", 0) * DEG;
         } else {
@@ -37,6 +37,15 @@ struct HumanActor : Actor {
     // 軀幹到肩頭為止（T 字姿勢的手臂不能算，手放下之後那裡是空的）。bust：這個人自己的；bust0：標準身體的（裁衣服用）
     static f32 cutArms(f32 d, Vec3 p, f32 w) { return sd::smax(d, fabsf(p.x) - w, 0.025f); }
     f32 bust(Vec3 p) const { return cutArms(B.shape.own()(p), p, 0.150f * at(HB_ARMR).x / 0.1655f); }
+    // 布用的：肩線也拿掉（手放下來，肩膀比 T 字低好幾公分），那一段換成綁在鎖骨上的膠囊
+    f32 bustCloth(Vec3 p) const { const Vec3 n = norm(Vec3(0.80f, 1, 0)); return sd::smax(bust(p), dot(Vec3(fabsf(p.x), p.y, 0) - Vec3(0.055f, at(HB_NECK1).y + 0.010f, 0), n), 0.020f); }
+    // 把一個質點釘在皮膚上（p：這個人的 T 字座標）
+    void pinSkin(u32 i, Vec3 p) {
+        const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; u32 t; Vec3 b; B.shape.own().exact(p, 1e9f, &t, &b); std::map<int, std::pair<f32, Vec3>> m; Vec3 on;
+        for (int k = 0; k < 3; k++) { u32 v = D.cut[t * 3 + (size_t)k]; if (v >= D.part.size()) v = D.ring[mmin((size_t)v - D.part.size(), D.ring.size() - 1)]; const Skin4& s = me.b->skin[v]; for (int z = 0; z < 4; z++) { const f32 w = s.w[z] * b[k]; if (w <= 0) continue; const int j = s.j[z]; const Vec3 q = me.jt[j] + rot(me.c[j], me.p[v] - me.jb[j]); auto& e = m[j]; e.first += w; e.second += q * w; on += q * w; } }
+        std::vector<std::pair<f32, int>> o; for (auto& e : m) o.push_back({e.second.first, e.first}); std::sort(o.rbegin(), o.rend()); Cloth::SkinPin s{}; s.i = i; s.n = mmin(8, (int)o.size()); f32 sum = 0; for (int k = 0; k < s.n; k++) sum += o[(size_t)k].first;
+        for (int k = 0; k < s.n; k++) { const auto& e = m[o[(size_t)k].second]; s.bone[k] = o[(size_t)k].second; s.w[k] = e.first / sum; s.at[k] = e.second / e.first + (p - on); } cl.skinPins.push_back(s);
+    }
     f32 bust0(Vec3 p) const { return cutArms(B.shape.trunk(p), p, 0.150f); }
     Vec3 mine(Vec3 p) const { return fit.pt(p, 255u & ~(u32)BP_HEAD); }         // 標準身體旁邊的一點（T 字）→ 這個人身體旁邊的同一點
     // ── 衣服的裁片 ──
@@ -44,7 +53,7 @@ struct HumanActor : Actor {
     void garments(GenCtx& c, const Json& j, const std::string& where) {
         Model& M = B.m; const f32 G = HUMAN_SOLE, K = j.f("clothDetail", 1.0f); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; fit.build(D.t, me.tpose(), D.tri, D.part);
         auto rt = [&](const char* n) { const auto& z = me.b->sizes[(size_t)me.b->find(me.b->sizes, n)]; return me.size(z) * me.k / D.b.size(z); }; const f32 FW = rt("hips"), FL = (at(HB_HIPS).y - G) / (D.b.jt[HB_HIPS].y - G);      // 臀圍、腿長是標準身體的幾倍：裙子的布跟著放大
-        cl.torso = [this](Vec3 p) { return bust(p); }; cl.torsoBone = HB_CHEST; cl.hipBone = HB_HIPS; cl.torsoSplit = at(HB_SPINE2).y - 0.005f;
+        cl.torso = [this](Vec3 p) { return bustCloth(p); }; cl.torsoBone = HB_CHEST; cl.hipBone = HB_HIPS; cl.torsoSplit = at(HB_SPINE2).y - 0.005f;
         u32 under = c.slot(M, j.str("underMat", "petticoat"), where), over = c.slot(M, j.str("dressMat", "dress"), where), sash = c.slot(M, j.str("sashMat", "sash"), where), gz = c.slot(M, j.str("shawlMat", "gauze"), where);
         const f32 yw = 1.100f + G; auto pin = [&](int i, int bone, Vec3 a) { cl.pins.push_back({(u32)i, bone, a, 1}); };
         // 裙子：一圈平均放寬（像很多片拼起來的），所以原長用「圓錐面上的距離」算，不是平面裁片。th：0 正前、+90° 她的右邊
@@ -77,10 +86,13 @@ struct HumanActor : Actor {
             for (int k = 8; k <= ropeN - 10; k += 4) cl.pins.push_back({(u32)id[(size_t)k], HB_HIPS, pp[(size_t)k], 0.020f});
             bandM = bandTopo(sash); knot(sash, kn);
         }
-        // 身體的碰撞膠囊
-        const f32 ru = rt("upperArm"), rf = rt("foreArm"), rh = rt("thigh"), rc = rt("calf"); for (int s = 0; s < 2; s++) { f32 g = s ? 1.0f : -1.0f; int sh = s ? HB_SHOULDERR : HB_SHOULDERL, lg = s ? HB_LEGR : HB_LEGL; Vec3 A = at(sh + 1), E = at(sh + 2), H = at(sh + 3), P = at(lg), N = at(lg + 1), F = at(lg + 2), T = at(lg + 3); auto V = [&](f32 x, f32 y, f32 f) { return mine(Vec3(g * x, y + G, -f)); };
-            cl.caps.push_back({HB_CHEST, V(0.025f, 1.505f, -0.022f), V(0.150f, 1.452f, -0.016f), 0.046f, 0.040f}); cl.caps.push_back({sh + 1, A + Vec3(g * 0.018f, -0.004f, 0), E, 0.049f * ru, 0.042f * ru}); cl.caps.push_back({sh + 2, E, H, 0.043f * rf, 0.028f}); { const int f = s ? HB_FINGERR : HB_FINGERL; const Vec3 kn = at(f + 6), tp = at(f + 8); cl.caps.push_back({sh + 3, H, kn, 0.026f, 0.022f}); cl.caps.push_back({sh + 3, kn, tp + (tp - kn) * 0.4f, 0.020f, 0.011f}); }
-            cl.caps.push_back({lg, P + Vec3(0, -0.02f, 0), N, 0.093f * rh, 0.060f * rh}); cl.caps.push_back({lg + 1, N, F, 0.058f * rc, 0.040f}); cl.caps.push_back({lg + 2, F + Vec3(0, 0, 0.03f), T, 0.042f, 0.040f}); cl.caps.push_back({lg + 3, T, T + Vec3(0, 0, -0.05f), 0.036f, 0.026f}); }
+        // 身體的碰撞膠囊。手腳照這個人自己的皮膚量：軸線走在截面的正中間（小腿肚往後凸），兩端的半徑剛好包住
+        const std::vector<Vec3> tp = me.tpose(); auto limb = [&](int bone, int k, Vec3 a, Vec3 b, f32 from) {
+            std::vector<std::pair<f32, Vec3>> q; const Vec3 u = b - a; for (size_t v = 0; v < tp.size(); v++) { const Skin4& w = me.b->skin[v]; int z = 0; for (int n = 1; n < 4; n++) if (w.w[n] > w.w[z]) z = n; const int j2 = w.j[z]; if (j2 != bone && (j2 < HB_TWIST || (j2 - HB_TWIST) / 3 != k)) continue; const f32 t = dot(tp[v] - a, u) / dot(u, u); if (t >= from && t <= 1) q.push_back({t, tp[v] - a - u * t}); }
+            Box3 e0, e1; for (auto& x : q) { if (x.first < mmax(0.45f, from + 0.25f)) e0.add(x.second); if (x.first > 0.75f) e1.add(x.second); } const Vec3 c0 = e0.center(), c1 = e1.center(); f32 r1 = 0.015f; for (auto& x : q) if (x.first > 0.85f) r1 = mmax(r1, len(x.second - lerp(c0, c1, x.first))); f32 r0 = r1; for (auto& x : q) if (x.first < 0.85f) r0 = mmax(r0, (len(x.second - lerp(c0, c1, x.first)) - r1 * x.first) / (1 - x.first)); cl.caps.push_back({bone, a + c0, b + c1, r0 + 0.002f, r1 + 0.002f}); };
+        for (int s = 0; s < 2; s++) { f32 g = s ? 1.0f : -1.0f; int sh = s ? HB_SHOULDERR : HB_SHOULDERL, lg = s ? HB_LEGR : HB_LEGL; Vec3 A = at(sh + 1), E = at(sh + 2), H = at(sh + 3), P = at(lg), N = at(lg + 1), F = at(lg + 2), T = at(lg + 3); auto V = [&](f32 x, f32 y, f32 f) { return mine(Vec3(g * x, y + G, -f)); };
+            cl.caps.push_back({sh, V(0.025f, 1.505f, -0.022f), V(0.150f, 1.452f, -0.016f), 0.046f, 0.040f}); limb(sh + 1, s ? 2 : 0, A, E, 0.22f); limb(sh + 2, s ? 3 : 1, E, H, 0); { const int f = s ? HB_FINGERR : HB_FINGERL; const Vec3 kn = at(f + 6), tp = at(f + 8); cl.caps.push_back({sh + 3, H, kn, 0.026f, 0.022f}); cl.caps.push_back({sh + 3, kn, tp + (tp - kn) * 0.4f, 0.020f, 0.011f}); }
+            limb(lg, s ? 6 : 4, P, N, 0.16f); limb(lg + 1, s ? 7 : 5, N, F, 0); cl.caps.push_back({lg + 2, F + Vec3(0, 0, 0.03f), T, 0.042f, 0.040f}); cl.caps.push_back({lg + 3, T, T + Vec3(0, 0, -0.05f), 0.036f, 0.026f}); }
         cl.caps.push_back({HB_NECK1, at(HB_NECK1), at(HB_HEAD), 0.056f, 0.052f}); cl.finish();
     }
     void shawl(u32 mat, f32 K, f32 G) {
@@ -92,7 +104,7 @@ struct HumanActor : Actor {
         auto id = cl.grid("披肩", mat, nu, nv, false, [&](int i, int k) { return mine(pos(i, k)); }, [=](int i, int k) { return Vec2(X(i), Vv(k)); }, keep, 6.5f, 3.0e-6f, 1.2e-4f, 0.0275f, 1); auto I = [&](int i, int k) { return id[(size_t)(k * nu + i)]; };
         for (int i = 0; i < nu; i++) { f32 a = fabsf(X(i)); if (a <= 0.285f) continue; int kf = 0; while (kf < jf && I(i, kf) < 0) kf++; int kb = mmin(nv - 1, jf + (jf - kf)); while (kb > jf && I(i, kb) < 0) kb--; cl.sew(I(i, kf), I(i, kb)); }
         SdfFn tr = [&](Vec3 p) { return B.shape.own()(p); };
-        for (int k = 0; k < nv; k++) for (int i = 0; i < nu; i++) { int q = I(i, k); if (q < 0) continue; f32 x = X(i), a = fabsf(x), v = Vv(k); if (a > XC) cl.pins.push_back({(u32)q, x > 0 ? HB_FOREARMR : HB_FOREARML, cl.x[(size_t)q] - Vec3(x > 0 ? UP : -UP, 0, 0), 1}); else if (a < 0.150f && a > 0.080f && fabsf(v) < 0.024f) { Vec3 p = toSurface(tr, cl.x[(size_t)q], 0.0270f); cl.pins.push_back({(u32)q, HB_CHEST, p, 1}); cl.x[(size_t)q] = p; } else if (a <= 0.080f && v < 0.062f) { Vec3 p = toSurface(tr, cl.x[(size_t)q], 0.0225f); cl.pins.push_back({(u32)q, HB_CHEST, p, 1}); cl.x[(size_t)q] = p; } }
+        for (int k = 0; k < nv; k++) for (int i = 0; i < nu; i++) { int q = I(i, k); if (q < 0) continue; f32 x = X(i), a = fabsf(x), v = Vv(k); if (a > XC) cl.pins.push_back({(u32)q, x > 0 ? HB_FOREARMR : HB_FOREARML, cl.x[(size_t)q] - Vec3(x > 0 ? UP : -UP, 0, 0), 1}); else if (a < 0.150f && a > 0.080f && v > -0.074f && v < 0.046f) { Vec3 p = toSurface(tr, cl.x[(size_t)q], 0.0270f); pinSkin((u32)q, p); cl.x[(size_t)q] = p; } else if (a <= 0.080f && v < 0.062f) { Vec3 p = toSurface(tr, cl.x[(size_t)q], 0.0225f); pinSkin((u32)q, p); cl.x[(size_t)q] = p; } }
         for (int k = 0; k < nv; k++) for (int i = 0; i < nu; i++) { int q = I(i, k); f32 x = X(i), a = fabsf(x), v = Vv(k); if (q < 0 || a < 0.150f || a > XC || fabsf(v) > 0.026f) continue; int sh = x > 0 ? HB_SHOULDERR : HB_SHOULDERL; Vec3 p = cl.x[(size_t)q]; if (a < 0.250f) continue; p.x -= x > 0 ? UP : -UP; cl.pins.push_back({(u32)q, a - UP < 0.43f ? sh + 1 : sh + 2, p, 0.030f}); }
         for (size_t i = 0; i < cl.x.size(); i++) if (cl.pieces[(size_t)cl.piece[i]].name == "披肩" && cl.pat[i].x > 0 && cl.pat[i].x < 0.285f && cl.pat[i].y < 0) cl.drag[i] *= 0.35f;      // 右前片重一點，不要被風掀到手上
         shId = id; shU = nu; shV = nv;
@@ -175,17 +187,31 @@ struct HumanActor : Actor {
         }
     }
     static f32 raised(const Xf& thigh) { return msmooth(0.35f, 0.85f, rot(thigh.q, Vec3(0, 0, -1)).y); }      // 大腿抬平了幾成（坐著）
-    // 坐著的時候手放在腿上（裙子上），不會陷進去
-    void onLap(Pose& P) const {
+    // 腿上最高的地方（布或皮膚；裙子算塌下來以後的），從正面看的高度圖：|x|、y 每格 1 公分，左右合在一起
+    static constexpr int LX = 30, LY = 80; std::vector<f32> lapZ;
+    void lapMap() {
+        const Mesh& m = B.m.mesh; std::vector<f32> dz(m.p.size(), 0.0f); for (auto& l : B.lap) dz[l.v] = l.dz; lapZ.assign((size_t)(LX * LY), 0.0f);
+        for (size_t i = 0; i < m.p.size(); i++) { const Vec3 p = m.p[i]; const int x = (int)(fabsf(p.x) * 100), y = (int)((p.y - 0.26f) * 100); if (p.z > 0 || x >= LX || y < 0 || y >= LY) continue; f32 leg = 0; for (int e = 0; e < 4; e++) { int b = m.skin[i].j[e]; if (b >= HB_TWIST) b = B.m.skel.b[(size_t)b].parent; if (b == HB_HIPS || (b >= HB_LEGL && b <= HB_TOER)) leg += m.skin[i].w[e]; } if (leg > 0.5f) { f32& z = lapZ[(size_t)(y * LX + x)]; z = mmin(z, p.z + dz[i]); } }
+    }
+    f32 lapAt(Vec3 p, int r) const { const int x = (int)(fabsf(p.x) * 100), y = (int)((p.y - 0.26f) * 100); f32 z = 0; for (int j = mmax(0, y - r); j <= mmin(LY - 1, y + r); j++) for (int i = mmax(0, x - r); i <= mmin(LX - 1, x + r); i++) z = mmin(z, lapZ[(size_t)(j * LX + i)]); return z; }
+    // 坐著的時候手放在腿上（裙子上）：掌心朝下貼著腿，不陷進去也不浮著。flat：手指要攤平幾成
+    void onLap(Pose& P, f32* flat) const {
         const Skeleton& sk = B.m.skel; for (int m = 0; m < 2; m++) {
-            const int sh = m ? HB_SHOULDERR : HB_SHOULDERL, lg = m ? HB_LEGR : HB_LEGL; const f32 sg = m ? 1.0f : -1.0f; if (hand[m].use) continue; const f32 k = raised(P.w[(size_t)lg]); if (k <= 0) continue;
-            const Vec3 palm(sg * 0.085f, -0.022f, 0); const Vec3 l = P.w[(size_t)lg].inv(P.w[(size_t)sh + 3].pt(palm)) + at(lg); const f32 dz = l.z - lut(B.lapTop, l.y); if (dz <= 0 || dz > 0.30f) continue; const Vec3 wr = P.w[(size_t)sh + 3].p + P.w[(size_t)lg].dir(Vec3(0, 0, -dz)) * (k * msmooth(0.26f, 0.16f, fabsf(l.x))); Quat hq = conj(P.w[(size_t)sh + 2].q) * P.w[(size_t)sh + 3].q; const Vec3 S = P.w[(size_t)sh + 1].p, W0 = P.w[(size_t)sh + 3].p, E = P.w[(size_t)sh + 2].p, d = norm(W0 - S); aimArm(P, sk, sh + 1, sg, wr, norm(E - S - d * dot(E - S, d)), &hq);
+            const size_t sh = m ? HB_SHOULDERR : HB_SHOULDERL, lg = m ? HB_LEGR : HB_LEGL; const f32 sg = m ? 1.0f : -1.0f; if (hand[m].use) continue; const Xf th = P.w[lg]; const f32 k = raised(th); if (k <= 0) continue;
+            const Vec3 S = P.w[sh + 1].p, E = P.w[sh + 2].p, W0 = P.w[sh + 3].p, wj = at((int)sh + 3), lj = at((int)lg); const int f0 = m ? HB_FINGERR : HB_FINGERL; const Quat h0 = P.w[sh + 3].q;
+            Vec3 pn = norm(cross(at(f0 + 3) - wj, at(f0 + 12) - wj)); if (pn.y > 0) pn = -pn; pn = norm(pn + Vec3(0, -1, 0)); const Vec3 pc = Vec3(sg * 0.085f, 0, 0) + pn * 0.020f, l0 = th.inv(W0 + rot(h0, pc)) + lj;      // pn：掌面朝哪裡（手腕、食指根、小指根）；pc：掌心
+            const f32 dz = l0.z - lapAt(l0, 1), on = k * msmooth(0.34f, 0.25f, fabsf(l0.x)); if (dz < -0.10f || dz > 0.30f || on <= 0) continue;
+            const Vec3 in = th.dir(norm(Vec3(0, -(lapAt(l0 + Vec3(0, 0.03f, 0), 1) - lapAt(l0 - Vec3(0, 0.13f, 0), 1)) / 0.16f, 1))); auto on2 = [&](Vec3 v) { return norm(v - in * dot(v, in)); }; auto loc = [&](Vec3 v) { return rot(conj(th.q), v); };      // 掌面跟著腿面的斜度；手指朝前臂和大腿中間的方向
+            Quat hw = qbetween(rot(h0, pn), in) * h0; const Vec3 f = on2(rot(hw, at(f0 + 6) - wj)), g = norm(on2(W0 - E) + on2(th.dir(Vec3(0, -1, 0)))); hw = slerp(h0, qaxis(in, mclamp(atan2f(dot(cross(f, g), in), dot(f, g)), -0.7f, 0.7f)) * hw, k);
+            const Vec3 lw = th.inv(W0) + lj, lp = lw + loc(rot(hw, pc)), d0(sg * mclamp(sg * lp.x, 0.055f, 0.098f) - lp.x, 0, 0); f32 z = lw.z + lapAt(lp + d0, 1) - lp.z;      // 手腕該在的高度：掌心、每個指節、指尖都不低於腿面
+            for (int i = 0; i < 15; i++) for (int e = 0; e < (i % 3 == 2 ? 2 : 1); e++) { const Vec3 j = at(f0 + i), q = lw + d0 + loc(rot(hw, (e ? j + (j - at(f0 + i - 1)) * 0.8f : j) - wj)); z = mmin(z, lw.z + lapAt(q, 0) - 0.0075f - q.z); }
+            const Vec3 to = th.pt(Vec3(lw.x, lw.y, z) + d0 - lj), wr = lerp(W0, to, on), d = norm(W0 - S), hint = norm(E - S - d * dot(E - S, d)); for (int it = 0; it < 2; it++) { Quat hq = conj(P.w[sh + 2].q) * slerp(h0, hw, on); aimArm(P, sk, (int)sh + 1, sg, wr, hint, &hq); } flat[m ? 0 : 1] = on;
         }
     }
     // 手指照握法彎（握拳、張開、放鬆、指）；副骨把手腕、肩膀轉的角度分給中間的皮膚
     void pose(f32 t, Pose& P, f32 tpose = 0) const {
-        if (free) { poseFree(t, P, tpose); if (tpose <= 0) onLap(P); } else poseWalk(t, P, tpose); const BodyShape& me = B.shape.me; const Skeleton& sk = B.m.skel;
-        for (int s = 0; s < 2; s++) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * (1 - tpose)); P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } }
+        f32 flat[2] = {0, 0}; if (free) { poseFree(t, P, tpose); if (tpose <= 0) onLap(P, flat); } else poseWalk(t, P, tpose); const BodyShape& me = B.shape.me; const Skeleton& sk = B.m.skel;
+        for (int s = 0; s < 2; s++) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * (1 - tpose) * (1 - flat[s])); P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } }
         me.twist(P);
     }
     void poseWalk(f32 t, Pose& P, f32 tpose) const {
@@ -253,7 +279,7 @@ struct HumanActor : Actor {
         B.shape.me.bones(cur, bm);
     }
     void write(int part, SkinOut o) override {
-        if (part == 0) { skinMesh(B.m, bm, o, face.p, face.n, face.uv); if (free && !B.lap.empty()) { f32 k[2]; Vec3 a[2], b[2]; for (int s = 0; s < 2; s++) { const Xf &th = cur.w[s ? HB_LEGR : HB_LEGL], &sh = cur.w[s ? HB_SHINR : HB_SHINL]; k[s] = raised(th) * SC; a[s] = rot(th.q, Vec3(0, 0, 1)); b[s] = rot(sh.q, Vec3(0, 0, 1)); } if (k[0] + k[1] > 0) for (auto& l : B.lap) { f32 r = msmooth(-0.10f, 0.10f, l.x), t = msmooth(0.42f, 0.56f, l.y); Vec3 d = lerp(b[0], a[0], t) * (k[0] * (1 - r)) + lerp(b[1], a[1], t) * (k[1] * r); o.p[l.v] += d * l.dz; } } return; }
+        if (part == 0) { skinMesh(B.m, bm, o, face.p, face.n, face.uv); if (const f32 kl = raised(cur.w[HB_LEGL]), kr = raised(cur.w[HB_LEGR]); free && kl + kr > 0) parallelFor(B.lap.size(), [&](size_t i) { const Lap& l = B.lap[i]; const Skin4& w = B.m.mesh.skin[l.v]; const f32 k = mlerp(kl, kr, msmooth(-0.10f, 0.10f, l.x)); const Vec3 n0 = B.m.mesh.n[l.v] + l.n * k; Vec3 d, n; for (int e = 0; e < 4; e++) if (w.w[e] > 0) { d += bm[w.j[e]].dir(Vec3(0, 0, 1)) * w.w[e]; n += bm[w.j[e]].dir(n0) * w.w[e]; } o.p[l.v] += d * (l.dz * k); o.a[l.v].n = packSnorm2(octEnc(norm(n))); }, 1024); return; }
         if (part == 1) { writeHair(B.hair, hg, B.m.skel, cur, o); return; }
         int k = part - 2; for (auto& p : cl.pieces) { if (p.out.idx.empty()) continue; if (k-- == 0) { cl.write(p, cp, o); return; } } writeBand(o);
     }

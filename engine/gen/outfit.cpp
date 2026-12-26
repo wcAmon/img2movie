@@ -18,7 +18,7 @@ void styledHair(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     Model& M = B.m; const FaceShape& F = B.shape.face; const SdfFn all = headField(F); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; HairSet& H = B.hair; H.mat = j.has("hairColor") ? c.slot(M, "hair", j.color("hairColor", Vec3(0.1f)), where) : c.slot(M, j.str("hair", "hair"), where); H.rest.clear(); Rng r(43);
     static const char* OK[] = {"short", "bob", "ponytail", "bun", "none"}; bool known = false; for (auto o : OK) known |= style == o; if (!known) { c.error(where + ".hairStyle", "不認得「" + style + "」；可以用 long、short、bob、ponytail、bun、none"); return; }
     const bool tail = style == "ponytail", bun = style == "bun", bob = style == "bob", crop = style == "short"; const f32 beard = j.f("beard", 0), LEN = j.f("hairLength", crop ? 0.050f : bob ? 0.27f : 0.40f), part = j.f("hairPart", 0.022f);
-    H.pts = crop ? 8 : 22; H.segs = j.i("hairSegs", crop ? 7 : 20); H.width = 0.00016f * j.f("hairWidth", 1); H.clump = crop ? 0.35f : 0.65f; H.wave = j.f("hairWave", crop ? 0.0016f : bob ? 0.004f : 0.003f); H.waveLen = j.f("hairWaveLength", crop ? 0.03f : 0.10f); H.frizz = crop ? 0.0022f : 0.004f; H.taper = 0.55f;
+    H.pts = crop ? 8 : 22; H.segs = j.i("hairSegs", crop ? 7 : 20); H.width = 0.00016f * j.f("hairWidth", 1); H.clump = crop ? 0.35f : 0.65f; H.wave = j.f("hairWave", crop ? 0.0016f : bob ? 0.004f : 0.003f); H.waveLen = j.f("hairWaveLength", crop ? 0.03f : 0.10f); H.frizz = j.f("hairFrizz", crop ? 0.0022f : 0.004f); H.taper = 0.55f;
     auto scalp = [&](Vec3 d) { Vec3 q = norm(d); return q * F.skull(q); }; auto lineAt = [&](Vec3 q) { return F.hairline(atan2f(fabsf(q.x), q.z)); };
     auto isScalp = [&](Vec3 q) { return q.y > lineAt(q) - 0.002f; };
     // 鬍子長在哪裡：在標準頭上決定，再換成這個人臉上的同一點
@@ -26,7 +26,8 @@ void styledHair(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     auto beardAt = [&](Vec3 d, Vec3* out, Pin* at = nullptr) { d = norm(d); Vec3 q = d * D.face.skull(d); f32 a = fabsf(q.x); if (q.z < 0.004f || q.y < -0.122f) return false; const f32 top = lut({{0, -0.0515f}, {0.022f, -0.0525f}, {0.034f, -0.060f}, {0.050f, -0.046f}, {0.058f, -0.022f}, {0.0635f, 0.010f}, {0.08f, 0.030f}}, a); if (q.y > top - 0.007f * hashf(hash32((u32)(q.x * 9e5f + 4e5f) ^ (u32)(q.y * 7e5f + 4e5f) * 31u))) return false; const Pin p = D.pin(D.face.toP(q)); if (p.of(lipA) > 0.04f) return false; *out = F.toQ(p.of(me.p)); if (at) *at = p; return true; };      // 邊緣疏一點，不要像貼上去的
     struct Gd { Vec3 q; f32 side; bool beard; }; std::vector<Gd> gs; auto push = [&](Vec3 q, std::vector<Vec3>& pts, int fix, f32 L, f32 side, bool bd) { HairRoot g; g.p = F.toP(pts[0]); for (auto& p : pts) H.rest.push_back(F.toP(p)); g.n = norm(sdfGrad(all, g.p, 0.004f)); g.dir = norm(F.toP(pts[1]) - F.toP(pts[0])); g.len = L; g.bone = HB_HEAD; g.stiff = 0.4f; g.group = bd ? 2 : side > 0 ? 1 : 0; g.fix = fix; H.guides.push_back(g); gs.push_back({q, side, bd}); };
     bool hat = false; f32 hatY = 9; for (auto& g : B.wear) if (g.head) { hat = true; hatY = g.bandY - 0.004f; }                                       // 戴了帽子：帽子裡面的頭髮壓平
-    const Vec3 knot(0, tail ? 0.028f : 0.050f, -0.108f); const int G0 = j.i("hairGuides", crop ? 420 : 300);
+    const Vec3 ku = norm(Vec3(0, tail ? 0.028f : 0.050f, -0.108f)), knot = ku * (F.skull(ku) + 0.010f);      // 綁起來的地方：貼著這個人的後腦
+    const int G0 = j.i("hairGuides", crop ? 420 : 300);
     if (style != "none") for (int i = 0, k = 0; k < G0 && i < G0 * 40; i++) {
         f32 y = 1 - 2 * (i + 0.5f) / (G0 * 2.4f); if (y < -1) break; f32 a = i * 2.399963f, rr = sqrtf(mmax(0.0f, 1 - y * y)); Vec3 q = scalp(Vec3(rr * cosf(a), y, rr * sinf(a))); if (!isScalp(q)) continue; k++; f32 side = q.x > part ? 1.0f : -1.0f; std::vector<Vec3> p((size_t)H.pts); int fix = H.pts; f32 L = LEN * r.range(0.85f, 1.12f), lift = r.range(0.35f, 1.0f), jit = r.sgn();
         if (crop) L *= mlerp(0.42f, 1.0f, msmooth(0.015f, 0.075f, q.y)) * (1 - 0.25f * msmooth(-0.03f, -0.08f, q.z));      // 兩側與後腦較短
@@ -79,8 +80,8 @@ void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& whe
     for (auto& q : pins) { q.v0 += (u32)M.mesh.p.size(); B.stuck.push_back(q); } M.mesh.append(m);
     // ── 頭髮 ──
     const std::string style = j.str("hairStyle", F.male > 0.5f ? "short" : "long"); if (style != "long") { styledHair(c, j, B, where, style); return; }
-    HairSet& H = B.hair; H.pts = 20; H.segs = j.i("hairSegs", 18); H.width = 0.00016f * j.f("hairWidth", 1); H.mat = j.has("hairColor") ? c.slot(M, "hair", j.color("hairColor", Vec3(0.1f)), where) : c.slot(M, j.str("hair", "hair"), where); H.clump = 0.80f; H.wave = j.f("hairWave", 0.0160f); H.waveLen = j.f("hairWaveLength", 0.115f); H.frizz = 0.009f; H.taper = 0.55f;
-    const f32 part = j.f("hairPart", -0.006f), LEN = j.f("hairLength", 0.56f);
+    HairSet& H = B.hair; H.pts = 20; H.segs = j.i("hairSegs", 18); H.width = 0.00016f * j.f("hairWidth", 1); H.mat = j.has("hairColor") ? c.slot(M, "hair", j.color("hairColor", Vec3(0.1f)), where) : c.slot(M, j.str("hair", "hair"), where); H.clump = 0.80f; H.wave = j.f("hairWave", 0.0120f); H.waveLen = j.f("hairWaveLength", 0.115f); H.frizz = j.f("hairFrizz", 0.009f); H.taper = 0.55f;
+    const f32 part = j.f("hairPart", -0.006f), LEN = j.f("hairLength", 0.56f), FL = j.f("hairVolume", 1);
     auto scalpAt = [&](Vec3 dir) { Vec3 q = norm(dir); return q * F.skull(q); };
     auto isScalp = [&](Vec3 q) { f32 az = atan2f(fabsf(q.x), q.z); return q.y > F.hairline(az) - 0.002f; };
     // 毛流：從中分往兩邊、往後、再往下
@@ -89,11 +90,11 @@ void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& whe
         Vec3 d = lerp(Vec3(side * 0.22f, -0.78f, -0.62f), Vec3(side * 0.95f, -0.10f, -0.62f), top); d = lerp(d, Vec3(side * -0.06f, -0.12f, -1.0f), low); return norm(lerp(d, Vec3(side * 0.12f, -1.0f, -0.16f), back));
     };
     auto guide = [&](Vec3 q0, f32 side, f32 L, Rng& rr, std::vector<Vec3>& out, int& fix) {          // q：頭座標；回傳 H.pts 個點（模型座標）
-        int P = H.pts; out.assign((size_t)P, Vec3()); f32 seg = L / (P - 1), lift = rr.range(0.011f, 0.025f), run = 0; Vec3 q = q0; fix = 0; bool fr = q0.z > 0.045f; Vec3 d = flow(q, side); f32 jit = rr.sgn() * 0.22f; bool freeNow = false; Vec3 dl = d;
+        int P = H.pts; out.assign((size_t)P, Vec3()); f32 seg = L / (P - 1), lift = rr.range(0.006f, 0.017f) * FL, run = 0; Vec3 q = q0; fix = 0; bool fr = q0.z > 0.045f; Vec3 d = flow(q, side); f32 jit = rr.sgn() * 0.22f; bool freeNow = false; Vec3 dl = d;
         for (int k = 0; k < P; k++) {
             out[(size_t)k] = F.toP(q); if (!freeNow) fix = k + 1; const int sub = 6;
             for (int i = 0; i < sub; i++) {
-                f32 st = seg / sub; Vec3 n = norm(q), T; if (!freeNow) { T = flow(q, side) + Vec3(0, 0, 0) + norm(cross(n, Vec3(0, 1, 0))) * jit; T = norm(T - n * dot(T, n)); dl = norm(lerp(dl, T, 0.5f)); q += dl * st; run += st; f32 h = lift * (1 + 1.1f * gaussf(q.y + 0.005f, 0.035f) * msmooth(0.045f, 0.070f, fabsf(q.x))) * msmooth(0.0f, 0.045f, run) + 0.0015f + (fr ? 0.004f * msmooth(0, 0.03f, run) : 0); Vec3 u = norm(q); q = u * (F.skull(u) + h); f32 az = atan2f(fabsf(q.x), q.z); if (q.y < (q.z > -0.050f ? -0.125f : -0.058f) + 0.012f * jit) freeNow = true; (void)az; }
+                f32 st = seg / sub; Vec3 n = norm(q), T; if (!freeNow) { T = flow(q, side) + Vec3(0, 0, 0) + norm(cross(n, Vec3(0, 1, 0))) * jit; T = norm(T - n * dot(T, n)); dl = norm(lerp(dl, T, 0.5f)); q += dl * st; run += st; f32 h = lift * mlerp(1.0f, 0.50f, msmooth(0.075f, 0.105f, q.y)) * (1 + 0.5f * gaussf(q.y + 0.005f, 0.035f) * msmooth(0.045f, 0.070f, fabsf(q.x))) * msmooth(0.0f, 0.045f, run) + 0.0015f + (fr ? 0.004f * msmooth(0, 0.03f, run) : 0); Vec3 u = norm(q); q = u * (F.skull(u) + h); f32 az = atan2f(fabsf(q.x), q.z); if (q.y < (q.z > -0.050f ? -0.125f : -0.058f) + 0.012f * jit) freeNow = true; (void)az; }
                 else { dl = norm(dl + Vec3(0, -0.35f, -0.04f)); q += dl * st; f32 rr2 = len(q); if (rr2 < 0.13f && q.y > -0.10f) { Vec3 u = q / rr2; f32 R = F.skull(u) + lift; if (rr2 < R) q = u * R; } }
             }
         }
@@ -123,25 +124,24 @@ void buildDress(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     const std::vector<Vec2>& wrap = wrapEdge();                                // 交疊的邊：高度 → x
     const std::vector<Vec2> side = {{1.05f, 0.150f}, {1.20f, 0.150f}, {1.33f, 0.158f}, {1.40f, 0.158f}, {1.478f, 0.158f}};
     auto pleat = [&](f32 u, f32 y, f32 n, u32 sd) { f32 w = 1.05f * gnoise(Vec3(u * 2.3f, y * 5, 0.3f), sd) + 0.38f * gnoise(Vec3(u * 7, y * 12, 1.7f), sd); f32 a = 0.5f + 0.5f * sinf(TAU * (u * n + w)), b = 0.5f + 0.5f * sinf(TAU * (u * n * 2.37f + w * 1.7f + 0.3f)); f32 v = 0.55f + 0.45f * gnoise(Vec3(u * 4, y * 6, 5.2f), sd); return (powf(a, 1.2f) * 0.90f + b * 0.10f) * v * 1.15f; };
-    // 肩帶藏在披肩下面：貼緊一點，而且只跟著胸口（布料碰撞用的身體也是跟著胸口），才不會從披肩裡冒出來
+    // 肩帶藏在披肩下面：貼緊一點，才不會從披肩裡冒出來
     auto strap = [&](Vec3 p) { return msmooth(0.080f, 0.115f, fabsf(p.x)) * msmooth(1.315f, 1.385f, p.y - G); };
     auto shell = [&](const SdfFn& off, const SdfFn& region, f32 th, Box3 b, f32 h, u32 mat, Vec3 col) {
         SdfOpt o; o.h = h; o.lip = 1.7f; Mesh m = meshSdf([&](Vec3 p) { f32 d = T(p); if (d > 0.09f) return d - 0.05f; d -= off(p); f32 rg = region(p), t2 = mlerp(th, 0.016f, msmooth(0.0f, -0.016f, rg)); return sd::smax(mmax(d, -d - t2), rg, 0.0025f); }, b, o);
         for (size_t i = 0; i < m.p.size(); i++) { Vec3 p = m.p[i]; f32 a = atan2f(p.x, -p.z); m.uv[i] = {a * 0.14f, p.y}; m.c[i] = packRgba(col); m.aux[i] = packAux(mat); }
         setWeights(m, nb, [&](Vec3 p, f32* w) { S.weights(p, w); }); smoothWeights(m, 4);
-        for (size_t i = 0; i < m.p.size(); i++) { f32 k = strap(m.p[i]); if (k <= 0) continue; f32 w[HB_COUNT] = {}; for (int z = 0; z < 4; z++) w[m.skin[i].j[z]] += m.skin[i].w[z] * (1 - k); w[HB_CHEST] += k; m.skin[i] = topWeights(w, nb); }
         S.wear(m); M.mesh.append(m);
     };
-    auto puff = [&](Vec3 p) { return 0.017f * gaussf(p.y - (1.188f + G), 0.026f) * mlerp(0.25f, 1.0f, msmooth(0.03f, -0.04f, p.z)); };      // 腰帶上方蓬出來一點；背後披著披肩，收平
-    Box3 bb; bb.add(Vec3(-0.21f, 1.10f, -0.20f)); bb.add(Vec3(0.21f, 1.515f, 0.16f)); f32 h = 0.0031f * j.f("detail", 1);
+    auto puff = [&](Vec3 p) { return 0.017f * gaussf(p.y - (1.188f + G), 0.026f) * mlerp(0.25f, 1.0f, msmooth(0.03f, -0.04f, p.z)) * mlerp(1.0f, 0.15f, msmooth(0.085f, 0.125f, fabsf(p.x))); };      // 腰帶上方蓬出來一點；背後和兩側披著披肩，收平
+    Box3 bb; bb.add(Vec3(-0.21f, 1.10f, -0.20f)); bb.add(Vec3(0.21f, 1.575f, 0.16f)); f32 h = 0.0031f * j.f("detail", 1);
     // 內襯：只在領口露出來，順著 V 字垂著一道道弧形的褶
     auto neck = [&](Vec3 p) { f32 a = fabsf(p.x); return p.y - (1.338f + G + 0.132f * powf(a / 0.100f, 1.35f)); };
     Box3 lb; lb.add(Vec3(-0.125f, 1.23f, -0.20f)); lb.add(Vec3(0.125f, 1.50f, -0.01f));
-    shell([&](Vec3 p) { f32 d = -neck(p); return (0.0032f + 0.0021f * powf(0.5f + 0.5f * sinf(d * TAU / 0.0165f + 1.6f * gnoise(p * 14, 7)), 1.2f)) * (1 - 0.65f * strap(p)); }, [&](Vec3 p) { return mmax(neck(p), mmax(1.235f + G - p.y, p.z + 0.03f)); }, 0.0060f, lb, h * 0.75f, lining, Vec3(1));
+    shell([&](Vec3 p) { f32 d = -neck(p); return (0.0032f + 0.0021f * powf(0.5f + 0.5f * sinf(d * TAU / 0.0165f + 1.6f * gnoise(p * 14, 7)), 1.2f)) * (1 - 0.65f * strap(p)); }, [&](Vec3 p) { return mmax(mmax(neck(p), fabsf(p.x) - lut(wrap, p.y - G) - 0.022f), mmax(1.235f + G - p.y, p.z + 0.03f)); }, 0.0060f, lb, h * 0.75f, lining, Vec3(1));
     for (int s = 0; s < 2; s++) {                                             // 0：她的右片（在外面） 1：左片
         f32 g = s ? -1.0f : 1.0f; u32 sd = 31 + (u32)s * 7;
-        auto off = [&, g, sd, s](Vec3 p) { f32 x = g * p.x, y = p.y - G, e = lut(wrap, y), w = lut(side, y); bool back = p.z > 0.01f; f32 u = back ? 1.0f + (w - x) * 3.2f : (x - e) / mmax(0.02f, w - e); f32 amp = mlerp(0.0042f, 0.0078f, msmooth(1.45f, 1.25f, y)) * msmooth(0.0f, 0.05f, u); f32 hem = 0.0022f * gaussf((x - e), 0.005f) * (back ? 0 : 1); return ((s ? 0.0065f : 0.0105f) + puff(p) + amp * pleat(u, y, back ? 4.0f : 4.6f, sd) + hem) * (1 - 0.55f * strap(p)); };
-        auto reg = [&, g, s](Vec3 p) { f32 x = g * p.x, y = p.y - G; f32 fr = p.z < 0.02f ? (lut(wrap, y) - x) * 0.85f : s ? 0.02f : -1.0f; f32 top = p.y - (1.474f + G + 0.035f * msmooth(0.10f, 0.16f, fabsf(x))); f32 arm = fabsf(x) - mlerp(0.172f, shawl ? 0.104f : 0.124f, msmooth(1.385f, 1.450f, y)); f32 sc = p.z > 0 ? p.y - (1.440f + G + 0.4f * mmax(0.0f, fabsf(x) - 0.07f)) : -1.0f; return mmax(mmax(fr, top), mmax(mmax(arm, sc), 1.108f + G - p.y)); };
+        auto off = [&, g, sd, s](Vec3 p) { f32 x = g * p.x, y = p.y - G, e = lut(wrap, y), w = lut(side, y); bool back = p.z > 0.01f; f32 u = back ? 1.0f + (w - x) * 3.2f : (x - e) / mmax(0.02f, w - e); f32 amp = mlerp(0.0042f, 0.0078f, msmooth(1.45f, 1.25f, y)) * msmooth(0.0f, 0.05f, u); f32 hem = 0.0022f * gaussf((x - e), 0.005f) * (back ? 0 : 1); const f32 o = ((s ? 0.0065f : 0.0105f) + puff(p) + amp * pleat(u, y, back ? 4.0f : 4.6f, sd) + hem) * (1 - 0.68f * strap(p)); return mlerp(mmin(o, s ? 0.0060f : 0.0095f), o, msmooth(1.157f, 1.172f, y)); };
+        auto reg = [&, g, s](Vec3 p) { f32 x = g * p.x, y = p.y - G; const f32 ed = lut(wrap, y); f32 fr = p.z < (s ? 0.034f : 0.022f) ? (ed - x) * 0.85f : s ? 0.02f : -1.0f; f32 arm = fabsf(x) - mlerp(0.172f, shawl ? 0.132f : 0.140f, msmooth(1.385f, 1.450f, y)); f32 sc = p.z > 0 ? sd::smin(p.y - (1.440f + G), 0.086f - fabsf(x), 0.020f) : -1.0f; return mmax(fr, mmax(mmax(arm, sc), 1.108f + G - p.y)); };
         shell(off, reg, 0.0062f, bb, h, dress, Vec3(1));
     }
     // 腰帶：布一圈圈纏上去的橫褶

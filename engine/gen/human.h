@@ -36,24 +36,24 @@ struct HumanShape {
     bool build(GenCtx& c, const Json& j, const std::string& where);
     f32 trunk(Vec3 p) const { return Dummy::get().trunk(p); }                  // 標準身體（T 字）的表面：衣服照它裁
     void weights(Vec3 p, f32* w) const { Dummy::get().weights(p, w); }
-    void wear(Mesh& m, bool pants = false) const;                              // 照標準身體（T 字）裁好的網格 → 穿到這個人身上（綁定姿勢）
+    void wear(Mesh& m, bool pants = false, f32 hang = 0) const;               // 照標準身體（T 字）裁好的網格 → 穿到這個人身上（綁定姿勢）。hang：這個高度以下直直垂著（長裙不要被腳拉走）
     Vec3 toBindRigid(int bone, Vec3 p) const { return me.jb[bone] + rot(conj(me.c[bone]), p - me.jt[bone]); }      // T 字 → 綁定姿勢，整塊跟著一根骨頭
     const MeshField& own() const;                                             // 這個人自己的軀幹（T 字）：布和頭髮的碰撞用；第一次用到才算
 private:
     struct Own { std::once_flag once; MeshField f; }; std::shared_ptr<Own> own_ = std::make_shared<Own>();
 };
 struct Garment {                                                              // 一件衣服（clothes.cpp）：dist 外表面、region 範圍（負的＝有布）、off 離皮膚多遠；都在標準身體的 T 字座標（帽子在自己的頭上）
-    std::string kind; SdfFn dist, region, off, sole; Box3 box; f32 th = 0.003f, h = 0.0046f, hem = 0, stripe = 0, bandY = 0; u32 mat = 0, mat2 = 0; Vec3 col{1, 1, 1}, col2{1, 1, 1}; Mesh made; bool skirt = false, foot = false, head = false, tuck = false;
+    std::string kind; SdfFn dist, region, off, sole; Box3 box; f32 th = 0.003f, h = 0.0046f, hem = 0, top = 9, stripe = 0, bandY = 0; u32 mat = 0, mat2 = 0; Vec3 col{1, 1, 1}, col2{1, 1, 1}; Mesh made; bool skirt = false, foot = false, head = false, tuck = false;
 };
 struct Buttons { int n; SdfFn dist; f32 y0, y1; u32 mat; Vec3 col; };
 struct Stuck { u32 v0, n; Pin at; bool lash; };                               // 眉毛、睫毛：第 v0 起 n 個頂點，根部釘在臉上（表情動的時候跟著走；睫毛還要跟著眼瞼轉）
-struct Lap { u32 v; f32 x, y, dz; };                                         // 坐下來的時候，裙子前片往腿上塌多少（靜止座標的 +Z）
+struct Lap { u32 v; f32 x, dz; Vec3 n; };                                    // 坐下來的時候，裙子前片往腿上塌多少（靜止座標的 +Z）、法線因此改變多少
 struct HumanBuild { std::vector<Lap> lap; std::vector<Vec2> lapTop;
     std::vector<Garment> wear; std::vector<Buttons> buttons;
     Model m; HumanShape shape; HairSet hair;
     Subdiv fine; std::vector<u32> fineOf; std::vector<Stuck> stuck; std::vector<std::pair<u32, Pin>> beard;            // beard：鬍子的引導髮（第幾根）釘在臉上的哪裡； fine：m.mesh 最前面的 fine.size() 個頂點就是底模細分的結果；fineOf：底模的頂點 → 它在網格裡的編號（被衣服蓋掉的是 ~0）
 };
-inline const std::vector<Vec2>& wrapEdge() { static const std::vector<Vec2> w = {{1.055f, -0.150f}, {1.10f, -0.118f}, {1.15f, -0.085f}, {1.22f, -0.034f}, {1.285f, 0.010f}, {1.34f, 0.038f}, {1.40f, 0.068f}, {1.478f, 0.104f}}; return w; }      // 洋裝交疊的領口：高度（不含鞋底）→ 離中線多遠；V 字最低點約在 1.27
+inline const std::vector<Vec2>& wrapEdge() { static const std::vector<Vec2> w = {{1.055f, -0.150f}, {1.10f, -0.118f}, {1.15f, -0.085f}, {1.22f, -0.034f}, {1.285f, 0.010f}, {1.34f, 0.038f}, {1.40f, 0.063f}, {1.478f, 0.086f}}; return w; }      // 洋裝交疊的領口：高度（不含鞋底）→ 離中線多遠；V 字最低點約在 1.27
 bool buildHuman(GenCtx& c, const Json& def, HumanBuild& out, const std::string& where);
 void planWear(GenCtx& c, const Json& def, HumanBuild& out, const std::string& where);           // 一般衣著：先決定每一件的範圍（身體的皮膚要避開），再做出網格
 void buildWear(GenCtx& c, const Json& def, HumanBuild& out, const std::string& where);

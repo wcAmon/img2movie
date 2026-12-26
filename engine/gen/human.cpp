@@ -60,7 +60,11 @@ bool HumanShape::build(GenCtx& c, const Json& j, const std::string& where) {
     for (int i = 0; i < 2; i++) { const Json& h = j["hands"][i ? "left" : "right"]; std::string g = h.str("grip", h.has("at") || h.has("near") ? "fist" : "relaxed"); if (g != "fist" && g != "open" && g != "relaxed" && g != "point") { c.error(where + (i ? ".hands.left.grip" : ".hands.right.grip"), "不認得「" + g + "」；可以用 fist、open、relaxed、point"); g = "relaxed"; ok = false; } hold[i] = g; grip[i] = gripOf(g); }
     return ok;
 }
-void HumanShape::wear(Mesh& m, bool pants) const { toBind.apply(m, [pants](Vec3 p) -> u32 { return !pants ? 255u & ~(u32)BP_HEAD : (u32)BP_TRUNK | (p.x > 0 ? BP_LEGR : BP_LEGL); }); }      // 褲子：兩條褲管各跟各的腿
+void HumanShape::wear(Mesh& m, bool pants, f32 hang) const {
+    std::vector<f32> dy; if (hang > 0) { dy.resize(m.p.size()); for (size_t i = 0; i < dy.size(); i++) { dy[i] = mmin(0.0f, m.p[i].y - hang); m.p[i].y -= dy[i]; } }
+    toBind.apply(m, [pants](Vec3 p) -> u32 { return !pants ? 255u & ~(u32)BP_HEAD : (u32)BP_TRUNK | (p.x > 0 ? BP_LEGR : BP_LEGL); });      // 褲子：兩條褲管各跟各的腿
+    for (size_t i = 0; i < dy.size(); i++) if (dy[i] < 0) m.p[i].y += dy[i] * (m.p[i].y - HUMAN_SOLE) / (hang - HUMAN_SOLE);
+}
 const MeshField& HumanShape::own() const { std::call_once(own_->once, [this] { const Dummy& D = Dummy::get(); own_->f.build(D.neckless(me, me.tpose()), D.cut); own_->f.bake(); }); return own_->f; }
 
 // 皮膚的顏色：在標準頭上決定，再照頂點搬到每個人臉上。底色之外都是「血色」和陰影，跟著膚色走
@@ -75,7 +79,7 @@ static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool h
     mix(T.red, 0.35f * ear); f32 fr = msmooth(0.03f, 0.06f, q.z); *oil += 0.30f * gaussf(a, 0.016f) * msmooth(0.0f, 0.03f, q.y) * fr + 0.35f * expf(-len2(q - Vec3(0, -0.034f, 0.1160f)) / (0.012f * 0.012f));
     if (T.stubble > 0) { f32 d = msat((-0.0485f - q.y) / 0.010f) * msat((q.y + 0.142f) / 0.02f) * msat((q.z - 0.012f) / 0.03f) * (1 - lip); mix(T.skin * Vec3(0.42f, 0.44f, 0.50f), T.stubble * d); }
     mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), 0.85f * lip); *oil = mmax(*oil, 0.85f * lip);
-    f32 hl = q.y - F.hairline(atan2f(a, q.z)); if (ear < 0.5f) mix(T.scalp, 0.90f * msat(hl / 0.007f)); return col;
+    f32 hl = q.y - F.hairline(atan2f(a, q.z)); mix(T.scalp, 0.90f * msat(hl / 0.007f) * msat(1 - 4 * ear)); return col;
 }
 
 bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
@@ -88,7 +92,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來
     std::vector<u8> hid(D.t.size(), 0); parallelFor(hid.size(), [&](size_t i) {
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
-        hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.104f : 0.150f) && !(p.z < 0.02f ? y < 1.462f && a > lut(wrapEdge(), y) + 0.015f : y < 1.412f))); }, 256);
+        hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
     std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];

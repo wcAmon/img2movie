@@ -14,10 +14,11 @@ struct ClothPiece {
 struct Cloth {
     struct Dist { u32 a, b; f32 rest, comp; };
     struct Pin { u32 i; int bone; Vec3 at; f32 k; };                          // k＝1 釘死，<1 是彈簧
+    struct SkinPin { u32 i; int n; int bone[8]; Vec3 at[8]; f32 w[8]; };      // 釘死在皮膚上：好幾根骨頭各自帶到的位置，加權平均（和蒙皮同一個算法）
     struct Strut { u32 a, b; f32 min; };                                      // 單向撐條：兩點不能靠得比 min 近（布有硬度，不會整段捲成一團）；離遠了不管
     struct Leash { u32 i, to; f32 d; };                                       // 離釘點最遠多遠（布不會被拉長）
     std::vector<Vec3> x; std::vector<f32> w, drag, thick; std::vector<Vec2> pat; std::vector<int> piece; std::vector<u8> nocol;
-    std::vector<Dist> dist; std::vector<Pin> pins; std::vector<Leash> leash; std::vector<Strut> struts; std::vector<ClothPiece> pieces;
+    std::vector<Dist> dist; std::vector<Pin> pins; std::vector<SkinPin> skinPins; std::vector<Leash> leash; std::vector<Strut> struts; std::vector<ClothPiece> pieces;
     std::vector<ClothCollider> caps; std::function<f32(Vec3)> torso; int torsoBone = -1, hipBone = -1; f32 torsoSplit = 0; std::vector<f32> torsoOff;      // torso：軀幹的距離場（靜止座標）；torsoOff：每個質點離身體多遠
     std::vector<f32> hold; std::vector<Vec3> holdAt;                          // hold：很弱的力（1/s²），把布拉回剪裁時相對骨盆的位置，免得裙襬一直捲在膝上
     int substeps = 14; f32 gravity = 9.8f, friction = 0.35f, gap = 0.0095f, sc = 1;      // sc：模擬座標 × sc＝世界座標（身高不是預設的時候）
