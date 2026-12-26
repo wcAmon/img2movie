@@ -41,6 +41,7 @@ struct Actor {
     virtual bool frame(const std::string& name, Xf* x) const { (void)name; (void)x; return false; }                // 同一個點，連方向（拿東西用）
     virtual bool contact(Vec3 p, f32 reach, Vec3* on, Vec3* n) const { (void)p; (void)reach; (void)on; (void)n; return false; }      // 離 p 最近的衣服表面（現在這一刻）與朝外的法向
     virtual Xf root(f32 t) const = 0;                                         // 走在路線上的平滑位置與朝向（跟拍用，不會上下晃）
+    virtual Vec3 roughly(const std::string& name, f32 t) const { (void)name; return root(t).p; }      // 那個點大約在哪裡，不必先 eval（看著別人用的）
     virtual int order() const { return 0; }                                   // prepare／eval 的先後（馬先、人後、韁繩最後）
 };
 typedef std::unique_ptr<Actor> (*ActorFn)();

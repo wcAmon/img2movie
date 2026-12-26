@@ -58,6 +58,7 @@ void styledHair(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     for (size_t i = 0; i < st.size(); i++) if (ok[i]) H.strands.push_back(st[i]);
 }
 void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
+    if (B.noHead) return;
     Model& M = B.m; const HumanShape& S = B.shape; const BodyShape& me = S.me; const FaceShape& F = S.face; const Dummy& D = Dummy::get(); const SdfFn all = headField(F); Rng r(41);
     u32 brow = j.has("hairColor") || j.has("browColor") ? c.slot(M, "brow", j.color("browColor", j.color("hairColor", Vec3(0.1f)) * 0.75f), where) : c.slot(M, "brow", where);
     // 眉毛：標準臉上的一條弧，毛流往外、略往上；每一根都釘在臉上，眉毛抬起來會跟著走

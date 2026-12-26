@@ -82,6 +82,14 @@ static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool h
     f32 hl = q.y - F.hairline(atan2f(a, q.z)); mix(T.scalp, 0.90f * msat(hl / 0.007f) * msat(1 - 4 * ear)); return col;
 }
 
+// "hide": "head" 或 ["hand.R", "leg.L"]：那一塊不做（換成 parts 裡的零件）。寫到哪一節，哪一節以下都拿掉（neck 連頭一起，動物的頭用這個，領口裡才不會露出人的脖子）
+static std::vector<u8> hidden(GenCtx& c, const Json& j, const Skeleton& sk, const std::string& where) {
+    static const std::pair<const char*, int> K[] = {{"head", HB_HEAD}, {"neck", HB_NECK1}, {"arm.R", HB_ARMR}, {"arm.L", HB_ARML}, {"foreArm.R", HB_FOREARMR}, {"foreArm.L", HB_FOREARML}, {"hand.R", HB_HANDR}, {"hand.L", HB_HANDL}, {"leg.R", HB_LEGR}, {"leg.L", HB_LEGL}, {"shin.R", HB_SHINR}, {"shin.L", HB_SHINL}, {"foot.R", HB_FOOTR}, {"foot.L", HB_FOOTL}};
+    std::vector<u8> h(sk.b.size(), 0); const Json& H = j["hide"]; if (H.isNull()) return h; H.markAll(); const std::vector<Json> L = H.isArr() ? H.a : std::vector<Json>{H};
+    for (auto& e : L) { int r = -1; std::string all; for (auto& k : K) { if (e.isStr() && e.str() == k.first) r = k.second; all += std::string(all.empty() ? "" : "、") + k.first; } if (r < 0) { c.error(where + ".hide", "不認得「" + (e.isStr() ? e.str() : e.dump()) + "」；可以寫 " + all); continue; } for (size_t b = 0; b < h.size(); b++) for (int q = (int)b; q >= 0; q = sk.b[(size_t)q].parent) if (q == r) h[b] = 1; }
+    return h;
+}
+
 bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
     { std::string e; if (!BodyBase::get(&e)) { c.error(where, e); return false; } }
     Model& M = B.m; HumanShape& S = B.shape; S.build(c, j, where); if (S.me.p.empty()) return false; const Dummy& D = Dummy::get(); const BodyBase& BB = *S.me.b; const BodyShape& me = S.me; me.skeleton(M.skel); const FaceShape& F = S.face; const f32 G = HUMAN_SOLE;
@@ -93,6 +101,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     std::vector<u8> hid(D.t.size(), 0); parallelFor(hid.size(), [&](size_t i) {
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
         hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
+    { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
     std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];

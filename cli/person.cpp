@@ -15,11 +15,11 @@ Vec2 project(const Camera& c, Vec3 p, int px) { const Vec3 v = rot(conj(c.q), p 
 
 struct Studio {                                                               // 一個人站在素色的攝影棚裡
     Film F; Renderer R; Stage S; std::string id; bool up = false;
-    bool open(const Json& actor, const Json& materials, const std::string& path, f32 seconds, const Json& mood, std::string* err) {
+    bool open(const Json& actor, const Json& doc, const std::string& path, f32 seconds, const Json& mood, std::string* err) {
         Json a = Json::obj(); static const char* SKIP[] = {"path", "start", "side", "speed", "motion", "strideScale", "on", "at", "turn", "ground", "hands", "gaze", "expression", "pose", "blink"}; for (size_t i = 0; i < actor.k.size(); i++) { bool s = false; for (auto q : SKIP) s |= actor.k[i] == q; if (!s) a.set(actor.k[i], actor.a[i]); }
         id = actor.str("id", "person"); a.set("id", Json(id)); a.set("make", Json("human")); Json o = Json::arr(); o.push(Json(0)); o.push(Json(0)); a.set("at", o); a.set("turn", Json(180)); a.set("pose", Json("stand")); a.set("blink", Json(false)); if (!mood.isNull()) a.set("expression", mood);
         Json d = Json::parse(R"({"title":"person","fps":24,"sky":{"azimuth":138,"elevation":38,"skyPower":2.6,"zenith":"#aab4c2","horizon":"#a4a9b0","ground":"#55575a"},"grade":{"exposure":0.42,"vignette":0,"grain":0},"models":{"floor":{"make":"shape","material":"concrete","parts":[{"box":[14,0.1,14],"at":[0,-0.05,0],"round":0}]}},"place":[{"model":"floor","at":[0,0,0]}]})");
-        d.set("duration", Json(seconds)); d.set("materials", materials); Json L = Json::arr(); L.push(a); d.set("actors", L); F.world.useCache = false; if (!F.open(d, path)) { report(F); *err = "這個人做不出來"; return false; }
+        d.set("duration", Json(seconds)); d.set("materials", doc["materials"]); if (actor.has("parts")) { Json M = d["models"]; const Json& m = doc["models"]; for (size_t i = 0; i < m.k.size(); i++) M.set(m.k[i], m.a[i]); d.set("models", M); } Json L = Json::arr(); L.push(a); d.set("actors", L); F.world.useCache = false; if (!F.open(d, path)) { report(F); *err = "這個人做不出來"; return false; }
         if (!R.init(err) || !S.attach(R, F, err)) return false; up = true; return true;
     }
     Vec3 mark(const std::string& n, f32 t) { Vec3 p; F.point(Json(id + "." + n), t, &p); return p; }
@@ -61,7 +61,7 @@ int cmdPerson(const Args& a) {
     };
     const f32 H = me.height, hk = me.size(base.sizes[(size_t)base.find(base.sizes, "head")]) / 0.21f; Json mood; if (a.has("expression")) { mood = Json::parse(a.str("expression"), &err); if (!err.empty()) { mood = Json(a.str("expression")); err.clear(); } }
     if (on("body") || on("face") || on("ref")) {
-        Studio st; if (!st.open(*who, doc["materials"], path, 1.2f, mood, &err)) { LOG("%s", err.c_str()); return 1; } const f32 t = 1.0f; const Vec3 eye = (st.mark("eye.R", t) + st.mark("eye.L", t)) * 0.5f, face = eye + Vec3(0, -0.018f * hk, -0.03f);
+        Studio st; if (!st.open(*who, doc, path, 1.2f, mood, &err)) { LOG("%s", err.c_str()); return 1; } const f32 t = 1.0f; const Vec3 eye = (st.mark("eye.R", t) + st.mark("eye.L", t)) * 0.5f, face = eye + Vec3(0, -0.018f * hk, -0.03f);
         if (on("body")) { std::vector<Cell> C; const Vec3 m(0, H * 0.5f, 0); const char* N[] = {"front", "oblique", "side", "back"}; const f32 T[] = {0, -40, -90, 180}; for (int i = 0; i < 4; i++) C.push_back({N[i], t, camAt(m, T[i], 0, H * 0.56f), 1}); sheet(st, "body", C, 4, (int)(px * 1.5f + 7) & ~7); }
         if (on("face")) { const f32 h = 0.150f * hk; Vec3 mo; st.F.point(Json(st.id + ".face"), t, &mo); std::vector<Cell> C = {{"front", t, camAt(face, 0, 0, h), 0}, {"sizes cm", t, camAt(face + Vec3(-0.055f * hk, 0, 0), 0, 0, h), 2}, {"oblique", t, camAt(face, -38, 0, h), 0}, {"side", t, camAt(face + Vec3(0, 0, -0.03f), -90, 0, h), 0}, {"oblique R", t, camAt(face, 38, 0, h), 0}, {"from below", t, camAt(face, 0, -28, h), 0}, {"eyes", t, camAt(eye, 0, 0, 0.060f * hk), 0}, {"back", t, camAt(face + Vec3(0, 0, -0.06f), 180, 0, h), 0}}; sheet(st, "face", C, 4, px); }
         if (on("ref")) {                                                      // 參考圖裡的那一塊和同一個角度的算圖並排，高度一樣，畫線對照
@@ -72,7 +72,7 @@ int cmdPerson(const Args& a) {
     }
     auto moods = [&](const std::string& file, const std::vector<std::pair<std::string, f32>>& N, int cols, int p) {        // 一個接一個排在時間軸上，每 0.5 秒換一種
         Json k = Json::arr(); std::vector<Cell> C; for (size_t i = 0; i < N.size(); i++) { if (N[i].first.empty()) continue; Json s = Json::obj(); s.set("t", Json(0.5f * i + 0.2f)); s.set("over", Json(0.1f)); s.set(N[i].first, Json(N[i].second)); if (i && !N[i - 1].first.empty()) s.set(N[i - 1].first, Json(0)); k.push(s); }
-        Studio st; if (!st.open(*who, doc["materials"], path, 0.5f * N.size() + 0.5f, k, &err)) { LOG("%s", err.c_str()); return false; } for (size_t i = 0; i < N.size(); i++) { const f32 t = 0.5f * i + 0.35f; const Vec3 e = (st.mark("eye.R", t) + st.mark("eye.L", t)) * 0.5f + Vec3(0, -0.028f * hk, -0.02f); C.push_back({N[i].first.empty() ? "neutral" : N[i].first, t, camAt(e, -12, 0, 0.122f * hk), 0}); } sheet(st, file, C, cols, p); return true; };
+        Studio st; if (!st.open(*who, doc, path, 0.5f * N.size() + 0.5f, k, &err)) { LOG("%s", err.c_str()); return false; } for (size_t i = 0; i < N.size(); i++) { const f32 t = 0.5f * i + 0.35f; const Vec3 e = (st.mark("eye.R", t) + st.mark("eye.L", t)) * 0.5f + Vec3(0, -0.028f * hk, -0.02f); C.push_back({N[i].first.empty() ? "neutral" : N[i].first, t, camAt(e, -12, 0, 0.122f * hk), 0}); } sheet(st, file, C, cols, p); return true; };
     if (on("mood")) { std::vector<std::pair<std::string, f32>> N = {{"", 0}}; for (auto& m : FaceState::mixes()) N.push_back({m.first, 1}); N.push_back({"eyes_look_left", 1}); N.push_back({"eyes_look_down", 1}); if (!moods("mood", N, 5, px)) return 1; }
     if (on("basic")) { std::vector<std::pair<std::string, f32>> N = {{"", 0}}; for (auto& n : FaceState::basic()) N.push_back({n, 1}); if (!moods("basic", N, 10, (px * 2 / 3 + 7) & ~7)) return 1; }
     return 0;

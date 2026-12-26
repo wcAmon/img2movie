@@ -13,6 +13,12 @@ bool readRaw(const std::string& dir, Raw& o, std::string* err) {
 f32 yawOf(Quat q) { Vec3 f = rot(q, Vec3(0, 0, -1)); if (len(xz(f)) < 0.25f) f = rot(q, Vec3(0, 1, 0)) * (f.y > 0 ? -1.0f : 1.0f); return atan2f(-f.x, -f.z); }      // 躺著的時候看頭頂的方向
 void fk(const Skeleton& sk, Vec3 hip, const Quat* q, Xf* w) { for (int j = 0; j < 30; j++) { int p = sk.b[(size_t)j].parent; if (p < 0) w[0] = Xf(hip, q[0]); else w[j] = Xf(w[p].pt(sk.b[(size_t)j].at - sk.b[(size_t)p].at), norm(w[p].q * q[j])); } }
 Quat euler(Vec3 d) { return qy(d.y * DEG) * qx(d.x * DEG) * qz(d.z * DEG); }
+// kimodo 的動作，頭常常整段仰著（揮手平均仰 21 度）或低著：把平均的俯仰拉回接近水平，頭自己的擺動不變。彎腰、撿東西這種頭本來就大幅上下的，只收掉往上仰的部分
+void level(const Skeleton& sk, Raw& r, int i0, int i1) {
+    std::vector<f32> v; std::vector<Xf> w((size_t)r.n * 30); for (int t = 0; t < r.n; t++) { Xf* a = &w[(size_t)t * 30]; fk(sk, r.root[(size_t)t], &r.q[(size_t)t * 30], a); if (t >= i0 && t <= i1) v.push_back(asinf(mclamp(rot(a[HB_HEAD].q, Vec3(0, 0, -1)).y, -1.0f, 1.0f)) / DEG); }
+    std::sort(v.begin(), v.end()); const f32 m = v[v.size() / 2], swing = v[v.size() * 9 / 10] - v[v.size() / 10], want = m > 3 ? 3 : m < -6 && swing < 8 ? -6 : m, d = (want - m) * DEG; if (fabsf(d) < 0.01f) return;
+    for (int t = 0; t < r.n; t++) { const Xf* a = &w[(size_t)t * 30]; const Vec3 ax = rot(qy(yawOf(a[HB_CHEST].q)), Vec3(1, 0, 0)); Quat up = a[sk.b[HB_NECK1].parent].q; for (auto& e : {std::pair<int, f32>{HB_NECK1, 0.25f}, {HB_NECK2, 0.60f}, {HB_HEAD, 1.0f}}) { const Quat q = norm(qaxis(ax, d * e.second) * a[e.first].q); Quat& o = r.q[(size_t)(t * 30 + e.first)]; const Quat l = norm(conj(up) * q); o = dot(l, o) < 0 ? Quat(-l.x, -l.y, -l.z, -l.w) : l; up = q; } }
+}
 struct Seg { Raw raw; f32 t = 0, from = 0, to = 0, speed = 1, blend = 0.35f; bool loop = false, placed = false; Vec3 at; f32 turn = 0; Xf al; Vec3 o; f32 y0 = 0, lift = 0; };
 }  // namespace
 
@@ -33,7 +39,7 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
         std::vector<Seg> S; auto one = [&](const Json& m, const std::string& at) {
             Seg s; std::string name = m.isStr() ? m.str() : m.str("clip", ""), err; if (!readRaw(motionDir(w.dir, name), s.raw, &err)) { c.error(at, err); return; } f32 L = (s.raw.n - 1) / 30.0f; s.to = L;
             if (m.isObj()) { s.t = m.f("t", 0); s.from = mclamp(m.f("from", 0), 0.0f, L); s.to = mclamp(m.f("to", L), s.from + 0.02f, L); s.speed = mmax(0.01f, m.f("speed", 1)); s.blend = mmax(0.0f, m.f("blend", 0.35f)); s.loop = m.boolean("loop", false); s.lift = m.f("lift", 0); if (m.has("at") || m.has("turn")) { s.placed = true; Vec3 v = m["at"].size() == 2 ? Vec3(m["at"][0].f(), 0, m["at"][1].f()) : m["at"].vec3(Vec3()); s.at = Vec3(v.x, v.y, -v.z); s.turn = m.f("turn", 0) * DEG; } m.str("note", ""); }
-            int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); s.o = xz(s.raw.root[(size_t)i0]) * LR; s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
+            int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); level(sk, s.raw, i0, mclamp((int)(s.to * 30), i0, s.raw.n - 1)); s.o = xz(s.raw.root[(size_t)i0]) * LR; s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
             // 地面：腳趾慢下來的時候應該剛好踩在地上
             for (auto& r : s.raw.root) r = r * LR; std::vector<f32> hs; Xf a[30], b[30]; for (int t = 1; t < s.raw.n; t++) { fk(sk, s.raw.root[(size_t)t - 1], &s.raw.q[(size_t)(t - 1) * 30], a); fk(sk, s.raw.root[(size_t)t], &s.raw.q[(size_t)t * 30], b); for (int z : {HB_TOEL, HB_TOER}) if (dist(a[z].p, b[z].p) * 30 < 0.25f) hs.push_back(b[z].p.y); }
             f32 up = G; if (hs.size() > 8) { std::nth_element(hs.begin(), hs.begin() + (long)(hs.size() / 8), hs.end()); up = mclamp(TOE - hs[hs.size() / 8], -0.15f, 0.15f); } for (auto& r : s.raw.root) r.y += up + s.lift; S.push_back(std::move(s));

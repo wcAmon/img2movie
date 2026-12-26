@@ -27,7 +27,7 @@ static std::string gFilm = "films/ruins/film.json";
 
 static std::string tmpDir() { static std::string d; if (d.empty()) { char b[] = "/tmp/i2m-test-XXXXXX"; d = mkdtemp(b); atexit([] { std::error_code e; std::filesystem::remove_all(d, e); }); } return d; }
 static Json J(const char* t) { std::string e; Json j = Json::parse(t, &e); CHECK(e.empty(), "%s", e.c_str()); return j; }
-static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender"};
+static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts"};
 static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
 
 TEST(json1, "json 註解、結尾逗號、往返") {
@@ -117,6 +117,28 @@ TEST(face1, "表情 眼皮剛好閉合、眼球不穿出來、張嘴看得到牙
 }
 
 // 顯示卡展開的髮絲要和 CPU 版一樣
+// 一部只有幾個人的影片（不用檔案），給下面的測試用
+static bool people(Film& F, const char* actors) {
+    F.world.useCache = false; std::string e; Json d = Json::parse(strf(R"({"title":"x","fps":24,"duration":4,"models":{"角":{"make":"shape","material":"plastic","parts":[{"ball":0.02}]}},"actors":[%s]})", actors), &e); const bool ok = e.empty() && F.open(d, "x.json"); CHECK(ok, "%s %s", e.c_str(), F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return ok;
+}
+static f32 topOf(Actor& a) { f32 y = -1; auto P = a.parts(); for (size_t p = 0; p < P.size(); p++) if (!P[p].hair) { std::vector<Vec3> v(P[p].verts); std::vector<Renderer::DynMap::A> q(v.size()); a.write((int)p, {v.data(), q.data()}); for (auto& x : v) y = mmax(y, x.y); } return y; }
+TEST(parts1, "換零件 拿掉一塊、裝上一塊，零件跟著身體走") {
+    Film F; if (!people(F, R"({"id":"a","make":"human","at":[0,0,0],"hairStyle":"none","motion":"walk"},{"id":"b","make":"human","at":[2,0,0],"motion":"walk","hide":"neck","parts":[{"model":"角","on":"head","at":[0.05,0.09,0.03],"mirror":true},{"model":"角","on":"hand.R"}]})")) return;
+    Actor &a = *F.actors[0], &b = *F.actors[1]; CHECK(a.rigids().empty()); CHECK(b.rigids().size() == 3); if (b.rigids().size() != 3) return;
+    for (f32 t : {0.3f, 1.1f, 2.7f}) {
+        F.evalActors(t); Vec3 h, r; CHECK(a.mark("head", &h) && topOf(a) > h.y + 0.05f, "有頭的人，最高點應該在頭頂"); CHECK(b.mark("head", &h) && b.mark("hand.R", &r)); CHECK(topOf(b) < h.y - 0.08f, "拿掉脖子和頭之後，最高只到領口：%.3f，頭的中心 %.3f", topOf(b), h.y);
+        const Mat34 x = b.rigid(0), y = b.rigid(1), z = b.rigid(2); const Vec3 o = x.pt(Vec3()), m = y.pt(Vec3()); const f32 L = len(Vec3(0.05f, 0.09f, 0.03f)); CHECK(fabsf(dist(o, h) - L) < 0.001f && fabsf(dist(m, h) - L) < 0.001f, "角離頭的距離變了：%.4f、%.4f", dist(o, h), dist(m, h)); CHECK(fabsf(dist(o, m) - 0.10f) < 0.001f, "左右兩支的距離 %.4f", dist(o, m)); CHECK(dist(z.pt(Vec3()), r) < 0.002f, "手上的零件離手 %.4f", dist(z.pt(Vec3()), r));
+        auto det = [](const Mat34& q) { const Vec3 e = q.pt(Vec3()); return dot(cross(q.pt(Vec3(1, 0, 0)) - e, q.pt(Vec3(0, 1, 0)) - e), q.pt(Vec3(0, 0, 1)) - e); }; CHECK(det(x) > 0 && det(y) < 0, "第二支要是鏡像");
+    }
+    Film E; std::string e; Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"actors":[{"id":"a","make":"human","hide":"翅膀"}]})", &e); E.world.useCache = false; CHECK(!E.open(d, "x.json") && !E.ctx.errors.empty() && E.ctx.errors[0].find("翅膀") != std::string::npos, "寫錯的部位要講出來");
+}
+TEST(gaze1, "視線 看著別人；動作不會整段仰著頭") {
+    Film F; if (!people(F, R"({"id":"a","make":"human","hairStyle":"none","at":[0,0,0],"turn":180,"pose":"stand","gaze":"b.head"},{"id":"b","make":"human","hairStyle":"none","at":[1.6,0,1.6],"height":1.3},{"id":"c","make":"human","hairStyle":"none","at":[0,0,4],"turn":180,"pose":"stand","gaze":[{"t":0,"at":"a.head"},{"t":2,"at":"b.head"}]},{"id":"w","make":"human","hairStyle":"none","at":[5,0,0],"motion":"wave"})")) return;
+    auto face = [&](int i, f32 t) { F.evalActors(t); Xf x; F.actors[(size_t)i]->frame("Head", &x); return rot(x.q, Vec3(0, 0, -1)); }; auto to = [&](int i, int k) { Vec3 p, q; F.actors[(size_t)i]->mark("head", &p); F.actors[(size_t)k]->mark("head", &q); return norm(q - p); };
+    { const Vec3 d = face(0, 1); CHECK(dot(d, to(0, 1)) > cosf(20 * DEG), "沒有看著旁邊那個人：差 %.0f 度", acosf(mclamp(dot(d, to(0, 1)), -1.0f, 1.0f)) / DEG); }
+    { const Vec3 d = face(2, 3.5f); CHECK(d.x > 0.2f, "後來應該轉過去看右邊的人（x=%.2f）", d.x); }
+    f32 s = 0; int n = 0; for (f32 t = 0; t < 4; t += 0.2f, n++) s += asinf(mclamp(face(3, t).y, -1.0f, 1.0f)) / DEG; CHECK(fabsf(s / n) < 7, "揮手的時候頭平均仰 %.1f 度", s / n);
+}
 TEST(hair_gpu, "顯示卡 髮絲展開") {
     Film F; F.world.simFrom = 15.95f; F.world.simTo = 16.1f; if (!F.load(gFilm)) { CHECK(false, "讀不了影片"); return; }
     Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }

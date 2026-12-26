@@ -1,0 +1,71 @@
+{ // 換零件：人的身體、動作、衣服都照舊，頭、手、角、尾巴換成自己用 sculpt／shape 做的一塊
+  "title": "換零件", "size": [1280, 720], "fps": 24, "duration": 6,
+  "sky": { "azimuth": 325, "elevation": 38, "skyPower": 4.5 }, "grade": { "exposure": 0.6 },
+  "models": {
+    "floor": { "make": "shape", "material": "concrete", "parts": [{ "box": [14, 0.1, 9], "at": [0, -0.05, 0], "round": 0 }] },
+
+    // 狐狸頭：原點是頭的中心（眼睛的高度），-Z 是臉的前面。最下面那段脖子要伸進領口
+    "狐狸頭": { "make": "sculpt", "material": "felt", "detail": 0.0025, "blend": 0.025, "color": "#c8641e", "parts": [
+      { "ellipsoid": [0.088, 0.086, 0.094], "at": [0, 0.022, 0.012] },
+      { "ellipsoid": [0.050, 0.044, 0.050], "at": [0.054, -0.030, -0.022], "mirror": "x" },
+      { "capsule": [[0, -0.012, -0.060], [0, -0.030, -0.168]], "r": [0.044, 0.017] },
+      { "ellipsoid": [0.040, 0.030, 0.040], "at": [0.066, -0.052, -0.022], "turn": [0, 0, 35], "mirror": "x", "blend": 0.012, "color": "#efe6da" },
+      { "capsule": [[0, -0.046, -0.050], [0, -0.047, -0.158]], "r": [0.036, 0.013], "blend": 0.010, "color": "#efe6da" },
+      { "cone": [0.042, 0.005, 0.120], "at": [0.056, 0.128, 0.018], "turn": [8, 0, -15], "scale": [1, 1, 0.50], "mirror": "x", "blend": 0.018 },
+      { "cone": [0.027, 0.003, 0.088], "at": [0.057, 0.121, -0.006], "turn": [8, 0, -15], "scale": [1, 1, 0.40], "mirror": "x", "op": "cut", "blend": 0.004, "color": "#e9d9c6" },
+      { "cone": [0.020, 0.004, 0.040], "at": [0.0685, 0.176, 0.024], "turn": [8, 0, -15], "scale": [1, 1, 0.62], "mirror": "x", "blend": 0.004, "color": "#2a1b16" },
+      { "ellipsoid": [0.016, 0.012, 0.012], "at": [0, -0.027, -0.184], "blend": 0.003, "material": "plastic", "color": "#0c0a0a" },
+      { "ellipsoid": [0.0175, 0.0145, 0.012], "at": [0.040, 0.020, -0.073], "turn": [0, -28, 14], "mirror": "x", "blend": 0.003, "color": "#2a1712" },
+      { "ball": 0.0125, "at": [0.040, 0.020, -0.0755], "mirror": "x", "blend": 0, "material": "plastic", "color": "#3b1d08" },
+      { "capsule": [[0, -0.060, 0.026], [0, -0.225, 0.050]], "r": [0.066, 0.074], "blend": 0.03 },
+      { "ellipsoid": [0.044, 0.085, 0.030], "at": [0, -0.120, -0.030], "blend": 0.02, "color": "#efe6da" } ] },
+    "狐狸尾巴": { "make": "sculpt", "material": "felt", "detail": 0.004, "blend": 0.03, "color": "#c8641e", "noise": { "amp": 0.004, "size": 0.03 }, "parts": [
+      { "tube": [[0, 0, 0], [0, -0.090, 0.110], [0, -0.150, 0.260], [0, -0.100, 0.420], [0, 0.030, 0.520]], "r": [0.022, 0.046, 0.074, 0.070, 0.030] },
+      { "ellipsoid": [0.046, 0.075, 0.050], "at": [0, 0.045, 0.520], "turn": [-18, 0, 0], "blend": 0.02, "color": "#efe6da" } ] },
+
+    // 機械手：原點在手肘和手腕，方向是 T 字站姿（右手往 +X 伸直、掌心朝下）
+    "機械前臂": { "make": "shape", "material": "iron", "parts": [
+      { "cylinder": [0.040, 0.066], "turn": [90, 0, 0], "color": "#3a3f45", "round": 0.006 },
+      { "cylinder": [0.024, 0.074], "turn": [90, 0, 0], "material": "copper", "round": 0.004 },
+      { "capsule": [[0.052, 0.004, 0], [0.200, 0, 0]], "r": [0.040, 0.030], "material": "plastic", "color": "#e8e8e4" },
+      { "torus": [0.0375, 0.0045], "at": [0.118, 0.002, 0], "turn": [0, 0, 90], "color": "#30343a" },
+      { "capsule": [[0.020, -0.030, 0.022], [0.215, -0.026, 0.018]], "r": 0.0065, "mirror": "z", "color": "#9aa0a6" },
+      { "cylinder": [0.027, 0.030], "at": [0.238, 0, 0], "turn": [0, 0, 90], "color": "#3a3f45", "round": 0.005 } ] },
+    "機械手掌": { "make": "shape", "material": "iron", "parts": [
+      { "cylinder": [0.022, 0.050], "at": [0.004, 0, 0], "turn": [90, 0, 0], "color": "#3a3f45", "round": 0.004 },
+      { "box": [0.078, 0.026, 0.078], "at": [0.054, 0, 0.002], "round": 0.010, "material": "plastic", "color": "#e8e8e4" },
+      { "box": [0.060, 0.010, 0.056], "at": [0.052, -0.014, 0.002], "round": 0.004, "color": "#30343a" },
+      { "capsule": [[0.096, -0.001, -0.030], [0.128, -0.006, -0.032]], "r": 0.0085, "color": "#9aa0a6" }, { "capsule": [[0.134, -0.008, -0.032], [0.162, -0.022, -0.033]], "r": [0.0080, 0.0070], "material": "plastic", "color": "#e8e8e4" },
+      { "capsule": [[0.098, -0.001, -0.009], [0.134, -0.007, -0.010]], "r": 0.0085, "color": "#9aa0a6" }, { "capsule": [[0.140, -0.010, -0.010], [0.171, -0.027, -0.010]], "r": [0.0080, 0.0070], "material": "plastic", "color": "#e8e8e4" },
+      { "capsule": [[0.097, -0.001, 0.012], [0.129, -0.009, 0.013]], "r": 0.0085, "color": "#9aa0a6" }, { "capsule": [[0.135, -0.012, 0.013], [0.163, -0.031, 0.013]], "r": [0.0080, 0.0070], "material": "plastic", "color": "#e8e8e4" },
+      { "capsule": [[0.094, -0.001, 0.032], [0.118, -0.010, 0.034]], "r": 0.0078, "color": "#9aa0a6" }, { "capsule": [[0.123, -0.013, 0.034], [0.145, -0.030, 0.034]], "r": [0.0074, 0.0064], "material": "plastic", "color": "#e8e8e4" },
+      { "capsule": [[0.036, -0.006, -0.040], [0.062, -0.012, -0.058]], "r": 0.0092, "color": "#9aa0a6" }, { "capsule": [[0.068, -0.014, -0.062], [0.095, -0.018, -0.070]], "r": [0.0088, 0.0076], "material": "plastic", "color": "#e8e8e4" } ] },
+
+    "角": { "make": "sculpt", "material": "ceramic", "detail": 0.0012, "color": "#3a2420", "noise": { "amp": 0.0008, "size": 0.006 }, "parts": [
+      { "tube": [[0, -0.020, 0], [0.012, 0.030, 0.004], [0.026, 0.066, 0.020], [0.020, 0.104, 0.030]], "r": [0.0170, 0.0145, 0.0095, 0.0015] } ] },
+    "細尾巴": { "make": "sculpt", "material": "leather", "detail": 0.0025, "blend": 0.008, "color": "#7a1f1c", "parts": [
+      { "tube": [[0, 0, 0], [0, -0.120, 0.080], [0, -0.260, 0.180], [0, -0.260, 0.340], [0, -0.120, 0.400], [0, -0.020, 0.340]], "r": [0.017, 0.014, 0.011, 0.009, 0.008, 0.007] },
+      { "cone": [0.036, 0.002, 0.070], "at": [0, 0.006, 0.318], "turn": [-40, 0, 0], "scale": [1, 1, 0.30] } ] }
+  },
+  "place": [{ "model": "floor", "at": [0, 0, 0] }],
+  "actors": [
+    { "id": "狐狸", "make": "human", "at": [-1.15, 0], "turn": 168, "height": 1.74, "body": { "sex": "male" },
+      "hide": "neck", "parts": [
+        { "model": "狐狸頭", "on": "head" },
+        { "model": "狐狸尾巴", "on": "hips", "at": [0, 0.045, -0.105], "sway": 9 } ],
+      "wear": [ { "kind": "shirt", "color": "#e6e2d6" }, { "kind": "vest", "color": "#2f4a3c" }, { "kind": "trousers", "color": "#4a3a2c" }, { "kind": "shoes", "color": "#3a2214" } ],
+      "motion": "wave" },
+    { "id": "機械手", "make": "human", "at": [0, 0.1], "turn": 180, "height": 1.66, "seed": 5,
+      "hide": "foreArm.R", "parts": [ { "model": "機械前臂", "on": "RightForeArm" }, { "model": "機械手掌", "on": "RightHand" } ],
+      "hairStyle": "bob", "hairColor": "#2a1c18", "wear": [ { "kind": "tshirt", "color": "#c9b38c" }, { "kind": "jeans" }, { "kind": "sneakers" } ],
+      "expression": { "smile": 0.3 }, "gaze": [{ "t": 0, "at": "狐狸.head" }, { "t": 3, "at": "小惡魔.head" }], "motion": "idle" },
+    { "id": "小惡魔", "make": "human", "at": [1.15, 0], "turn": 195, "height": 1.58, "seed": 9, "skinTone": "#b4604c",
+      "parts": [
+        { "model": "角", "on": "head", "at": [0.044, 0.078, 0.012], "turn": [-8, 0, -14], "mirror": true },
+        { "model": "細尾巴", "on": "hips", "at": [0, 0.030, -0.100], "sway": 14, "swayPeriod": 1.6 } ],
+      "edit": [{ "part": "ears", "scale": [1.05, 1.25, 1.0] }],
+      "hairStyle": "short", "hairColor": "#1a1214", "eyeColor": "#b06a10", "wear": [ { "kind": "shirt", "color": "#3a2230" }, { "kind": "shorts", "color": "#241c22" }, { "kind": "boots", "color": "#241814" } ],
+      "expression": [{ "t": 0, "smile": 0.5 }, { "t": 2.5, "smile": 0.2, "angry": 0.4, "over": 0.4 }], "motion": "cheer" }
+  ],
+  "shots": [{ "name": "三個人", "from": 0, "to": 6, "keys": [ { "t": 0, "at": [-0.9, 1.45, 6.4], "look": [0, 0.98, 0], "fov": 20 }, { "t": 6, "at": [0.9, 1.35, 6.2], "look": [0, 0.98, 0], "fov": 20 } ] }]
+}

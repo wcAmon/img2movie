@@ -25,9 +25,9 @@ Json expand(const Json& g) {
 }
 // 領口：高過這條線的布都剪掉。線的高度只看左右位置 x：前中 yF、脖子側邊 yS（這裡離中線 a）、後中 yB；胸口和後頸都接近垂直，用高度切才會乾淨
 struct Neckline {
-    f32 yF = 1.45f, yS = 1.52f, yB = 1.52f, a = 0.08f, z0 = 0.005f; bool vee = false;
+    f32 yF = 1.45f, yS = 1.52f, yB = 1.52f, a = 0.08f, z0 = 0.005f, w0 = 0; bool vee = false;                // w0：敞開的外套，V 字最下面已經有這麼寬（接著前襟，不會有台階）
     f32 cut(f32 x, bool front, f32* slope = nullptr) const {
-        x = fabsf(x) / a; f32 H = yS - (front ? yF : yB), k = front ? (vee ? 1.08f : 2.3f) : 2.0f, f = x < 1 ? powf(mmax(x, 1e-4f), k) : 1 + (x - 1) * k; if (slope) *slope = k * powf(mclamp(x, 1e-4f, 1.0f), k - 1) * H / a; return (front ? yF : yB) + H * f + mmax(0.0f, x - 1) * 0.04f; }
+        const f32 b = front ? w0 : 0; x = mmax(0.0f, fabsf(x) - b) / (a - b); f32 H = yS - (front ? yF : yB), k = front ? (vee ? 1.08f : 2.3f) : 2.0f, f = x < 1 ? powf(mmax(x, 1e-4f), k) : 1 + (x - 1) * k; if (slope) *slope = k * powf(mclamp(x, 1e-4f, 1.0f), k - 1) * H / (a - b); return (front ? yF : yB) + H * f + mmax(0.0f, x - 1) * 0.04f; }
     f32 hole(Vec3 p) const { f32 s, y = cut(p.x, p.z < z0, &s); return (p.y - y) / sqrtf(1 + s * s); }                // 正的＝在洞裡
 };
 f32 march(const SdfFn& f, Vec3 a, Vec3 b) { f32 lo = 0, hi = 1; for (int i = 0; i < 40; i++) { f32 t = i / 39.0f; if (f(lerp(a, b, t)) < 0) { hi = t; break; } lo = t; } for (int i = 0; i < 16; i++) { f32 m = (lo + hi) * 0.5f; (f(lerp(a, b, m)) < 0 ? hi : lo) = m; } return lo; }      // 從 a 往 b 走，碰到表面的比例
@@ -72,10 +72,10 @@ void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where)
                 if (arm < 1) { f32 pit = gaussf(len(Vec2(a - 0.17f, y - 1.36f)), 0.085f), lo = gaussf(y - (hem - G) - 0.09f, 0.07f), wa = gaussf(y - 1.10f, 0.09f), ac = y * 0.86f + a * 0.52f, al = a * 0.86f - y * 0.52f; r += (1 - arm) * A * (0.28f + 0.9f * pit + 0.6f * lo + 0.35f * wa) * fold(Vec3(ac * 21, al * 6 + mclamp(p.x * 30, -3.0f, 3.0f), p.z * 5), sd); }
                 return base + r;
             };
-            Neckline nl; { SdfFn sf = [&](Vec3 p) { return S->trunk(p) - w.off(p); }; nl.vee = vee; nl.yF = yF; nl.a = g.f("neckWidth", nk == "boat" ? 0.116f : nk == "high" ? 0.066f : nk == "round" ? 0.096f : col ? (open ? 0.080f : 0.067f) : vee ? 0.086f : 0.081f) * (1 + 0.10f * S->male); if (nk != "high") nl.a = mmax(nl.a, 0.2f * (1 - march(sf, Vec3(0.2f, 1.566f, -0.018f), Vec3(0, 1.566f, -0.018f))) + 0.004f); nl.yS = 1.64f - 0.24f * march(sf, Vec3(nl.a, 1.64f, nl.z0), Vec3(nl.a, 1.40f, nl.z0)); if (nk == "high") nl.yS = 1.548f + G; nl.yB = nl.yS + 0.004f; }
+            Neckline nl; { SdfFn sf = [&](Vec3 p) { return S->trunk(p) - w.off(p); }; nl.vee = vee; nl.yF = yF; nl.w0 = open ? mmin(gap, 0.06f) : 0; nl.a = g.f("neckWidth", nk == "boat" ? 0.116f : nk == "high" ? 0.066f : nk == "round" ? 0.096f : col ? (open ? 0.080f : 0.067f) : vee ? 0.086f : 0.081f) * (1 + 0.10f * S->male); if (nk != "high") nl.a = mmax(nl.a, 0.2f * (1 - march(sf, Vec3(0.2f, 1.566f, -0.018f), Vec3(0, 1.566f, -0.018f))) + 0.004f); nl.yS = 1.64f - 0.24f * march(sf, Vec3(nl.a, 1.64f, nl.z0), Vec3(nl.a, 1.40f, nl.z0)); if (nk == "high") nl.yS = 1.548f + G; nl.yB = nl.yS + 0.004f; }
             w.region = [=](Vec3 p) {
-                f32 a = fabsf(p.x), y = p.y, r = mmax(a - sx, hem - y); if (y > 1.05f + G && a < 0.14f) r = mmax(r, nl.hole(p));
-                if (sl <= 0.01f) r = mmax(r, a - mlerp(0.150f, 0.186f, msmooth(1.47f + G, 1.36f + G, y))); if (open && p.z < 0.02f && y < nl.yF + 0.06f) r = mmax(r, (gap + 0.035f * msmooth(1.20f + G, 0.85f, y) - a) * 0.9f); return r;
+                const f32 a = fabsf(p.x), y = p.y, side = sl <= 0.01f ? 0.12f * msmooth(1.33f + G, 1.25f + G, y) : 0; f32 r = mmax(a - sx - side, hem - y); if (y > 1.05f + G && a < 0.14f) r = mmax(r, nl.hole(p));
+                if (sl <= 0.01f) r = mmax(r, a - mlerp(0.150f, 0.186f, msmooth(1.47f + G, 1.36f + G, y)) - side);      /* 無袖：只剪袖襱，腋下以下不剪（side） */ if (open && p.z < 0.02f && y < nl.yF + 0.06f) r = mmax(r, (gap + 0.035f * msmooth(1.20f + G, 0.85f, y) - a) * 0.9f); return r;
             };
             const f32 yb = 0.93f + G, zc = -0.010f; f32 WX = 0.176f + 0.012f + fit, WZ = 0.112f + 0.012f + fit; if (hem < yb - 0.05f) for (auto& u : under) if (!u.head && !u.foot && u.made.idx.empty()) for (f32 y = mmax(hem, 0.56f); y < 0.92f; y += 0.04f) {      // 臀部以下的筒子要包得住裡面的褲子
                 f32 fl = flare * mmax(0.0f, yb - y), lx = 0.092f, x = 0.40f * (1 - march(u.dist, Vec3(0.40f, y, zc), Vec3(0, y, zc))) + 0.010f + th, zf = 0.35f * (1 - march(u.dist, Vec3(lx, y, zc - 0.35f), Vec3(lx, y, zc))) + 0.010f + th, zb = 0.35f * (1 - march(u.dist, Vec3(lx, y, zc + 0.35f), Vec3(lx, y, zc))) + 0.010f + th; WX = mmax(WX, x - fl); WZ = mmax(WZ, mmax(zf, zb) / powf(1 - powf(lx / (WX + fl), 2.5f), 0.4f) - fl * 0.9f); }
