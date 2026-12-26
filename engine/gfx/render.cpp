@@ -109,7 +109,7 @@ Renderer::~Renderer() {
     for (auto& i : img_) vk.free(i);
     vk.free(noiseN_); vk.free(noiseW_); vk.free(sky_);
     for (VkSampler s : {sampRepeat_, sampSky_, sampClamp_}) if (s) vkDestroySampler(vk.dev, s, nullptr);
-    for (VkPipeline p : {pt_, flt_, post_, hair_}) if (p) vkDestroyPipeline(vk.dev, p, nullptr);
+    for (VkPipeline p : {pt_, bake_, flt_, post_, hair_}) if (p) vkDestroyPipeline(vk.dev, p, nullptr);
     if (pl_) vkDestroyPipelineLayout(vk.dev, pl_, nullptr);
     if (dsl_) vkDestroyDescriptorSetLayout(vk.dev, dsl_, nullptr);
     if (dp_) vkDestroyDescriptorPool(vk.dev, dp_, nullptr);
@@ -544,6 +544,25 @@ void Renderer::trace(int s0, int count, bool clear, const RenderOpt& o, u32 seed
         u64 ts[3] = {0, 0, 0};
         if (vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 2, 1, 8, &ts[2], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 1, 1, 8, &ts[1], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) stats.msTrace = (f64)(ts[2] - ts[1]) * vk.tsPeriod * 1e-6;
     }
+}
+void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o) {
+    const size_t N = pts.size(); out.assign(N, BakeLight()); if (!N) return; static_assert(sizeof(BakePoint) == 32);
+    if (!bake_) bake_ = pipeline(SPV_bake, sizeof SPV_bake);
+    if (!w_) resize(16, 16);
+    if (dsDirty_ || !out_) { if (!out_) out_ = vk.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU); updateDescriptors(); }
+    writeFrame(0, samples, o, 1);
+    Buf in = vk.buffer(N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD), acc = vk.buffer(N * 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU), rd = vk.buffer(N * 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
+    memcpy(in.map, pts.data(), N * 32);
+    const u32 set = (u32)slot_; { VkCommandBuffer cb = cmd(); vk.submit(cb, fence_[slot_] = (vkResetFences(vk.dev, 1, &fence_[slot_]), fence_[slot_])); recording_ = false; inflight_[slot_] = true; wait(); }      // 先把加速結構建好
+    const u32 PER = 32, CHUNK = (u32)mmax<size_t>(1024, 2000000 / PER);      // 一次送大約兩百萬條路徑：同一張顯示卡上別的服務插得進來
+    for (size_t a = 0; a < N; a += CHUNK) for (int s = 0; s < samples; s += (int)PER) {
+        VkCommandBuffer cb = vk.begin(); struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr, acc.addr, (u32)a, (u32)mmin<size_t>(CHUNK, N - a), (u32)s, (u32)mmin((int)PER, samples - s)};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1); vk.endWait(cb);
+    }
+    { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 64}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
+    const Vec4* v = (const Vec4*)rd.map;
+    parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 4; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; const f32 k1 = pts[i].mode ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; }, 4096);
+    vk.free(in); vk.free(acc); vk.free(rd);
 }
 void Renderer::finish(int samples, const RenderOpt& o, int ow, int oh, bool resetHistory) {
     VkDeviceSize need = (VkDeviceSize)ow * oh * 4;

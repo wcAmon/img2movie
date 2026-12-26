@@ -1,0 +1,82 @@
+// 走得進去的場景：全部的東西都是清單。
+//   顯示卡拿到「第幾筆」就自己長出一片葉子、一段莖、一根草（web/live/glsl/plant.vert.glsl），幾百棵樹共用幾萬筆紀錄。
+//   CPU 每一格只決定兩件事：哪些小叢看得到、每一叢畫幾筆。這個檔不碰顯示卡，瀏覽器（WASM）和原生程式編的是同一份。
+#pragma once
+#include "source.h"
+
+namespace i2m {
+
+enum LiveKind : u8 { LK_LEAF, LK_IVY, LK_PINNA, LK_STEM, LK_BLADE, LK_FUZZ, LK_SOLID, LK_COUNT };
+enum LiveShape : u8 { LS_SOLID, LS_LEAF7, LS_LEAF13, LS_PINNA, LS_LEAF2, LS_LEAF1, LS_STEM, LS_BLADE4, LS_BLADE2, LS_BLADE1, LS_FUZZ, LS_COUNT };      // 顯示卡上真正畫的形狀，也是畫的先後（會擋住東西的先畫）
+const u32 LIVE_PACK = 128;                                                    // 一叢最多幾筆
+
+struct LiveCluster {                                                          // 小叢：空間上靠在一起的一群，一起決定要不要畫
+    Vec3 c; f32 r = 0;                                                        // 外接球（模型座標）
+    Vec3 o; f32 size = 0;                                                     // 紀錄裡的位置從這裡算起；葉：平均長、莖：最粗的半徑、草：平均寬
+    u32 first[3] = {0, 0, 0}; u16 n[3] = {0, 0, 0}; u8 kind = 0, cls = 0;     // 從第幾筆開始、幾筆（莖有三種精細度）。cls：葉和草是第幾層、固定網格是材質種類
+    f32 h = 0; u32 cnt = 0, pad = 0;                                          // 草的平均高；固定網格的索引個數
+};
+static_assert(sizeof(LiveCluster) == 64);
+struct LiveModel {
+    Vec3 c; f32 r = 0; u32 wind = 0, mat = 0, style = 0, limb = 0;            // wind：0 不動、1 整株錯切、2 樹枝各自轉。mat、style、limb：在共用的表裡從第幾個開始
+    u32 at[LK_COUNT][14] = {};                                                // 每種、每層的小叢從第幾個開始；最後一格是結尾
+    u8 classes[LK_COUNT] = {}; u8 pad = 0;
+};
+struct LiveItem { f32 m[12]; Vec3 c; f32 r; f32 s; u32 tint, seed, model; f32 wind; u32 light, mask; f32 cal; };      // 放好的一件：矩陣（列優先）、世界座標的外接球、放大幾倍；光從第幾個頂點開始（減掉模型的起點）；光點的校正
+struct LiveItemRec { f32 m[12]; u32 tint, seed; f32 wind; u32 kind; };        // 一件東西在貼圖裡的四格：矩陣三列；顏色、亂數、風吹得動多少、怎麼動（LiveModel::wind）| 光點的校正 × 100 << 8
+static_assert(sizeof(LiveItemRec) == 64);
+struct LiveGroup { Vec3 c; f32 r; u32 first, n; f32 big; u32 pad; };          // 靠在一起的十幾件，一起先檢查一次
+struct LiveRec { u32 w[4]; };                                                 // 顯示卡讀的一筆
+
+struct LiveScene {
+    std::vector<LiveRec> leaf, stem, blade, fuzz;
+    std::vector<u32> vtx, idx;                                                // 固定網格：每個頂點 LIVE_VTX 個 u32
+    std::vector<Vec4> limb; std::vector<f32> style;                           // 枝的支點與風；葉子的樣式（一筆 8 個數）
+    std::vector<LiveCluster> cl; std::vector<LiveModel> models; std::vector<LiveItem> items; std::vector<LiveGroup> groups;
+    // 加一個模型：植物的紀錄＋其餘的網格（mesh.uv.x＝第幾塊枝）。matKind：每個材質槽的種類
+    u32 add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase);
+    void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
+    void finish();                                                            // 全部放好之後：照位置排、分組
+    std::vector<LiveItemRec> itemRecs() const;
+};
+const u32 LIVE_VTX = 5;                                                       // x|y、z|枝、法線、顏色、槽|苔|縫|乾
+const f32 LIVE_STEP = 1.0f / 2048;                                            // 位置的一格（公尺）
+
+void liveBuild(const LiveSrc& src, LiveScene& out);                           // 內容 → 分好叢的清單
+
+// 葉子之間互相遮多少（0 位元組：載入時算）：某個位置比周圍四十公分的空間暗多少
+struct LeafShade {
+    Vec3 lo; int n[3] = {1, 1, 1}; f32 cell = 1; std::vector<f32> v;
+    LeafShade(const std::vector<LeafRec>& L, const Box3& bb);
+    size_t id(int x, int y, int z) const { return ((size_t)z * n[1] + y) * n[0] + x; }
+    f32 get(Vec3 p) const;
+private:
+    void blur(std::vector<f32>& a, int ax, int R) const;
+};
+
+struct LiveQuality {
+    f32 leafPx = 6, leafNear = 16, pinnaNear = 34, leafTri = 9;               // 葉子在畫面上至少幾個像素長（再小就少畫幾片、放大補回來）；多大才用完整的形狀；小於多少只用一個三角形
+    f32 bladePx = 1.3f, blade2 = 22, blade4 = 60;                             // 草葉至少幾個像素寬；多高才分兩節、四節
+    f32 stemPx = 0.35f, stemTol = 0.6f, minPx = 3;                            // 莖的半徑小於這麼多像素就不畫；換粗的走線容許差幾個像素；整件小於幾個像素就不畫
+    f32 soft = 0;                                                             // 影子圖用：離地每一公尺，影子邊緣糊掉多少公尺（那麼小的葉子不必一片片畫）
+};
+struct LiveView {
+    f32 pl[6][4]; Vec3 eye; f32 ppm = 1000;                                   // 六個面（朝內）；眼睛；一公尺外的一公尺是幾個像素（影子圖：一公尺幾格）
+    u32 ortho = 0, bit = 1, np = 6, turn = 0; LiveQuality q;                 // bit：這種視角看得到哪一類（1 鏡頭、2 會擋光）
+    f32 ovp[16] = {}, px = 1, py = 1, move = 0; u32 occ = 0;                  // 遮擋：讀回來的那一格深度是用哪個矩陣畫的、投影的兩個係數、鏡頭從那時起挪了多遠；turn：有沒有轉頭；occ：要不要用
+};
+struct LiveInst { u32 first, item, base, mn; Vec3 o; f32 s; };                // 顯示卡的一叢：第一筆 | (這一叢有幾筆 - 1) << 24、哪一件（位置在另一張不變的貼圖裡）、樣式起點 | 枝起點 << 16、材質起點 | 畫幾筆 × 256 << 16；位置的起點、放大多少
+static_assert(sizeof(LiveInst) == 32);
+struct LiveDraw { u32 shape, per, first, count, idx, cnt, matKind; f32 d; };    // 一次繪製：每件幾筆（16 的倍數）、從第幾件開始、幾件；固定網格另外有索引範圍
+const int LIVE_WIND = 32;                                                     // 風的小貼圖：這麼多格，鋪滿整個場景
+void liveWind(Vec3 dir, f32 strength, f32 gust, f32 speed, Vec2 lo, f32 step, f32 t, f32* out);      // 和電影版同一個公式（World::windAt）；out：LIVE_WIND² 個 (x, z)
+struct LiveCull {
+    std::vector<LiveInst> inst; std::vector<LiveDraw> draws;
+    f64 tris = 0; u32 seen = 0;
+    void depth(const u8* rgb, u32 w, u32 h, f32 zn, f32 zf);                  // 前一兩格的深度，縮成一小格一個「最遠」（24 位元放在 RGB）：整個躲在別的東西後面的就不必畫
+    void run(const LiveScene& s, const LiveView& v);                          // 鏡頭沒動就不必重算
+private:
+    struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][4]; std::vector<u32> ord_; struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_;
+};
+
+}  // namespace i2m
