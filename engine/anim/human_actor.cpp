@@ -190,19 +190,23 @@ struct HumanActor : Actor {
         const f32 r = (F0.z - T0.z) / 0.1289f; f32 lo = 1e9f; for (Vec3 e : {Vec3(0, -F0.y, 0.058f * r), Vec3(T0.x - F0.x, -F0.y, T0.z - F0.z)}) lo = mmin(lo, an.y + rot(fq, e).y); an.y += mmax(0.0f, fl - lo); return an;
     }
     void survey() {
-        f32 a = 1e9f, b = -1e9f; for (f32 t = -4.5f; t < W->duration + 0.5f; t += 0.05f) { const f32 d = path.dist(t); a = mmin(a, d); b = mmax(b, d); } tr0 = a - 2; const int n = (int)((b - a + 4) / TS) + 2;
+        f32 a = 1e9f, b = -1e9f; for (f32 t = -4.5f; t < W->duration + 0.5f; t += 0.05f) { const f32 d = path.dist(t); a = mmin(a, d); b = mmax(b, d); } b = mmin(b, a + 5000); tr0 = a - 2; const int n = (int)((b - a + 4) / TS) + 2;
         // 前後 w 格取最高的，再用半徑 r 格平滑。w ≥ r 的話，平滑完不會比原來低
         auto soft = [&](const std::vector<f32>& v, int w, int r) { std::vector<f32> m((size_t)n), o((size_t)n); for (int i = 0; i < n; i++) { f32 h = v[(size_t)i]; for (int k = mmax(0, i - w); k <= mmin(n - 1, i + w); k++) h = mmax(h, v[(size_t)k]); m[(size_t)i] = h; }
             for (int i = 0; i < n; i++) { f32 h = 0, k = 0; for (int e = -r; e <= r; e++) { const f32 g = sq(1 - sq(e / (r + 1.0f))); h += g * m[(size_t)mclamp(i + e, 0, n - 1)]; k += g; } o[(size_t)i] = h / k; } return o; };
-        std::vector<f32> g((size_t)n), foot[2], need((size_t)n); 
-        // 一路接著走：下一格找的是「跟現在差不多高」的地板，所以樓梯多高都上得去。忽然低了 35 公分以上，先看半公尺內是不是又有地板，有的話是一條縫，跨過去
+        std::vector<f32> g((size_t)n), foot[2], need((size_t)n);
+        // 從影片開頭站的地方一路接著走：下一格找的是「跟現在差不多高」的地板，所以樓梯多高都上得去。起點在樓上的話，路線的點寫 [x, y, z]
+        // 忽然低了 35 公分以上，先看前面半公尺：又有比這裡高的地板，就是一條縫，跨過去。影片裡看不到的頭尾（seen = false）不往下掉
         auto next = [&](int i, f32 y) { const Vec3 q = path.on(tr0 + i * TS, path.side); return flr(q.x, q.z, y + 0.15f); };
-        for (int i = 0; i < n; i++) { const Vec3 q = path.on(tr0, path.side); const f32 y = i ? g[(size_t)i - 1] : W->ground ? W->ground->height(q.x * SC, q.z * SC) / SC : 0; f32 h = next(i, y); if (i && h < y - 0.35f) for (int k = 1; k <= 25; k++) if (next(i + k, y) > y - 0.35f) { h = y; break; } g[(size_t)i] = h; }
+        auto walk = [&](int i, f32 y, bool seen) { const f32 h = next(i, y); if (h > y - 0.35f) return h; if (!seen) return y; for (int k = 1; k <= 25; k++) if (next(i + k, y) > h + 0.2f) return y; return h; };
+        const int i0 = mclamp((int)((path.dist(0) - tr0) / TS), 0, n - 1), i1 = (int)((path.dist(W->duration) - tr0) / TS); { const Vec3 q = path.on(tr0 + i0 * TS, path.side); g[(size_t)i0] = next(i0, mmax(q.y, W->ground ? W->ground->height(q.x * SC, q.z * SC) / SC : 0)); }
+        for (int i = i0 + 1; i < n; i++) g[(size_t)i] = walk(i, g[(size_t)i - 1], i <= i1);
+        for (int i = i0 - 1; i >= 0; i--) g[(size_t)i] = walk(i, g[(size_t)i + 1], false);
         tread[2] = soft(g, 0, 60); tread[3] = soft(g, 0, 84); std::vector<WalkClip::Sample> S((size_t)n); for (int i = 0; i < n; i++) clip.at(tr0 + i * TS, S[(size_t)i]);
         // 鞋底：腳掌範圍裡最高的地面（腳跟懸在上一階邊緣 5 公分以內不算）
         for (int m = 0; m < 2; m++) { const f32 fr = (at(m ? HB_FOOTR : HB_FOOTL).z - at(m ? HB_TOER : HB_TOEL).z) / 0.1289f; foot[m].resize((size_t)n); for (int i = 0; i < n; i++) { const auto& s = S[(size_t)i]; const f32 D = tr0 + i * TS - s.toe[m].z; foot[m][(size_t)i] = under(path.on(D, path.side + s.toe[m].x), rot(qlook(path.dir(D)) * s.footQ[m], Vec3(0, 0, -1)), 0.187f * fr - 0.05f, 0.062f * fr, tread[2][(size_t)i] + 0.15f); } tread[m] = soft(foot[m], 5, 5); }
         // 骨盆：踩住的腳搆不到（下台階的前腳、上台階的後腳），就降到搆得到為止。平地上本來就差一點的不管
-        for (int i = 0; i < n; i++) { const auto& s = S[(size_t)i]; const f32 d = tr0 + i * TS; const Xf bs = base(d); const Vec3 hp = bs.pt(Vec3(s.hip.x, s.hip.y + HUMAN_SOLE, s.hip.z)); for (int m = 0; m < 2; m++) { const int lg = m ? HB_LEGR : HB_LEGL; const f32 fl = trod(m, d); Quat fq; const Vec3 v = hp + rot(bs.q * s.hipQ, at(lg) - at(0)) - ankle(s, m, d, fl, fq); const f32 h2 = len2(xz(v)), L = (dist(at(lg), at(lg + 1)) + dist(at(lg + 1), at(lg + 2))) * 0.9985f, L2 = mmax(L * L, h2 + sq(v.y - bs.p.y + fl)); need[(size_t)i] = mmax(need[(size_t)i], s.plant[m] * (v.y - sqrtf(mmax(0.0f, L2 - h2)))); } }
+        for (int i = 0; i < n; i++) { const auto& s = S[(size_t)i]; const f32 d = tr0 + i * TS; const Xf bs = base(d); const Vec3 hp = bs.pt(Vec3(s.hip.x, s.hip.y + HUMAN_SOLE, s.hip.z)); for (int m = 0; m < 2; m++) { const int lg = m ? HB_LEGR : HB_LEGL; const f32 fl = trod(m, d); Quat fq; const Vec3 v = hp + rot(bs.q * s.hipQ, at(lg) - at(0)) - ankle(s, m, d, fl, fq); const f32 h2 = len2(xz(v)), L = (dist(at(lg), at(lg + 1)) + dist(at(lg + 1), at(lg + 2))) * 0.9985f, L2 = mmax(L * L, h2 + sq(v.y - bs.p.y + fl)); need[(size_t)i] = mmax(need[(size_t)i], s.plant[m] * mmin(0.4f, v.y - sqrtf(mmax(0.0f, L2 - h2)))); } }
         need = soft(need, 12, 12); for (int i = 0; i < n; i++) tread[2][(size_t)i] -= need[(size_t)i];
     }
     Vec3 handTarget(int s, f32 t, f32 d) const { const Hand& h = hand[s]; if (free) { Vec3 p = h.at + Vec3(0.004f * noise1(t * 0.5f, 90 + (u32)s), 0.004f * noise1(t * 0.43f, 92 + (u32)s), 0); if (!h.tab.empty()) { f32 x = mclamp((t + 2) * tabFps, 0.0f, (f32)h.tab.size() - 1.001f); int i = (int)x; p += lerp(h.tab[(size_t)i], h.tab[(size_t)i + 1], x - i); } return p; } f32 ph = d / clip.loop * TAU * roundf(clip.loop / 1.55f); Vec3 p = h.at + Vec3(0.006f * sinf(ph), 0.008f * sinf(2 * ph + s), (s ? 1.0f : -1.0f) * 0.018f * sinf(ph + 0.6f)); if (!h.tab.empty()) { f32 x = mclamp((t + 2) * tabFps, 0.0f, (f32)h.tab.size() - 1.001f); int i = (int)x; p += lerp(h.tab[(size_t)i], h.tab[(size_t)i + 1], x - i); } return p; }

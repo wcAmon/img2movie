@@ -129,6 +129,14 @@ TEST(steps, "走路 上下台階、轉彎，身體和腳不會忽然跳一下") 
     for (int i = 0; i < 7 * 240; i++) { F.evalActors(i / 240.0f); Xf x; const char* N[] = {"Hips", "RightFoot", "LeftFoot"}; for (int k = 0; k < 4; k++) { Vec3 p; if (k < 3) { A.frame(N[k], &x); p = x.p; } else H.mark("head", &p); for (int s = 0; s < 3; s++) q[k][s] = q[k][s + 1]; q[k][3] = p; if (i > 3) { const Vec3 a = q[k][1] - q[k][0], b = q[k][2] - q[k][1], c = q[k][3] - q[k][2]; top[k] = mmax(top[k], mmin(len(b - a), len(b - c))); } } high = mmax(high, q[0][3].y); }
     CHECK(high > 1.2f, "有走上台階：臀部最高 %.2f 公尺", high); CHECK(top[0] < 0.002f && top[3] < 0.002f, "1/240 秒裡的突跳：人 %.1f、馬的頭 %.1f 公釐", top[0] * 1000, top[3] * 1000); CHECK(top[1] < 0.005f && top[2] < 0.005f, "腳的突跳：右 %.1f、左 %.1f 公釐", top[1] * 1000, top[2] * 1000);
 }
+TEST(upstairs, "走路 三公尺高的樓梯：走得上去，也能從樓上走下來") {
+    Film F; F.world.useCache = false; std::string e; Json d = Json::parse(R"({"title":"x","duration":10,"ground":{"noise":0},"paths":{"up":[[0,3],[0,0],[0,-3],[0,-9]],"down":[[0.5,3.06,-9],[0.5,3.06,-6],[0.5,2,-2],[0.5,0,4]]},
+        "models":{"s":{"make":"stairs","steps":18,"width":1.8,"rise":0.17,"run":0.29,"seed":2},"t":{"make":"shape","material":"concrete","parts":[{"box":[4,0.2,6],"at":[0,2.96,0]}]}},
+        "place":[{"model":"s","at":[0,0,0],"floor":true},{"model":"t","at":[0,0,-8.2],"floor":true}],
+        "actors":[{"id":"上","make":"human","path":"up","motion":"stroll","start":0.5,"speed":1,"hairStyle":"none","wear":["tshirt","jeans","sneakers"]},{"id":"下","make":"human","path":"down","motion":"stroll","start":0.5,"speed":1,"hairStyle":"none","wear":["tshirt","jeans","sneakers"]}]})", &e);
+    CHECK(F.open(d, "x.json"), "%s", F.ctx.errors.empty() ? e.c_str() : F.ctx.errors[0].c_str());
+    for (auto& a : F.actors) { f32 y[3]; int i = 0; for (f32 t : {0.0f, 4.0f, 10.0f}) { F.evalActors(t); Xf x; a->frame("Hips", &x); y[i++] = x.p.y; } const bool up = a->id == "上"; const f32 lo = up ? y[0] : y[2], hi = up ? y[2] : y[0]; CHECK(fabsf(lo - 0.93f) < 0.12f && fabsf(hi - 3.99f) < 0.12f && y[1] > 1.2f && y[1] < 3.9f, "%s樓：臀部 %.2f → %.2f → %.2f 公尺", a->id.c_str(), y[0], y[1], y[2]); }
+}
 TEST(ground, "站著 赤腳、穿鞋都踩在地上") {
     Film F; F.world.useCache = false; std::string e; Json d = Json::parse(R"({"title":"x","duration":1,"ground":{"noise":0},"actors":[
         {"id":"a","make":"human","at":[0,0],"motion":"idle","hairStyle":"none","wear":["tshirt","shorts"]},{"id":"b","make":"human","at":[1,0],"height":1.8,"motion":"idle","hairStyle":"none","wear":["tshirt","shorts","sneakers"]},{"id":"c","make":"human","at":[2,0,0],"height":1.5,"motion":"idle","hairStyle":"none","wear":["tshirt","shorts"]}]})", &e);
