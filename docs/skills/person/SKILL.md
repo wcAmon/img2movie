@@ -39,7 +39,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 ./build/img2movie person film.json 阿明 --show body,face     # 只看這兩張；還有 mood（常用表情）、basic（68 個基本表情）、none（只印數字）
 ./build/img2movie person film.json 阿明 --bare               # 先拿掉帽子再看
 ./build/img2movie person '{"make":"human","seed":7,"height":1.75}' --show face      # 不用影片檔，直接試一段 JSON
-./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn 38    # 和照片裡的人並排
+./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn -38   # 和照片裡的人並排
 ```
 
 - `--box` 是照片裡的一塊：左上角 x、y，寬，高。**上緣對頭頂、下緣對腳底**；腳在畫面外就把框往外延伸，比例才對。只比臉加 `--part face`，框剛好包住臉。
