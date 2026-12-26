@@ -15,10 +15,10 @@ SdfFn headField(const FaceShape& F) { return [&F](Vec3 p) { Vec3 q = F.toQ(p); r
 // 其他髮型：short（短髮）、bob（齊耳）、ponytail（馬尾）、bun（髮髻）、none；beard（鬍子的長度，公尺）可以和任何髮型一起用。
 // 頭座標 q＝(左右, 高, 前)。除了馬尾垂下來的那段和齊耳短髮的髮尾，其餘都跟著頭、不必模擬
 void styledHair(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where, const std::string& style) {
-    Model& M = B.m; const FaceShape& F = B.shape.face; const SdfFn all = headField(F); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; HairSet& H = B.hair; H.mat = j.has("hairColor") ? c.slot(M, "hair", j.color("hairColor", Vec3(0.1f)), where) : c.slot(M, j.str("hair", "hair"), where); H.rest.clear(); Rng r(43);
+    Model& M = B.m; const FaceShape& F = B.shape.face; const SdfFn all = headField(F); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; HairSet& H = B.hair; H.mat = j.has("hairColor") ? c.slot(M, "hair", j.color("hairColor", Vec3(0.1f)), where) : c.slot(M, j.str("hair", "hair"), where); H.mat2 = j.has("beardColor") ? c.slot(M, "hair", j.color("beardColor", Vec3(0.1f)), where) : H.mat; H.rest.clear(); Rng r(43);
     static const char* OK[] = {"short", "bob", "ponytail", "bun", "none"}; bool known = false; for (auto o : OK) known |= style == o; if (!known) { c.error(where + ".hairStyle", "不認得「" + style + "」；可以用 long、short、bob、ponytail、bun、none"); return; }
     const bool tail = style == "ponytail", bun = style == "bun", bob = style == "bob", crop = style == "short"; const f32 beard = j.f("beard", 0), LEN = j.f("hairLength", crop ? 0.050f : bob ? 0.27f : 0.40f), part = j.f("hairPart", 0.022f), VOL = mclamp(j.f("hairVolume", 1), 0.0f, 4.0f);
-    H.pts = crop ? 8 : 22; H.segs = j.i("hairSegs", crop ? 7 : 20); H.width = 0.00016f * j.f("hairWidth", 1); H.clump = crop ? 0.35f : 0.65f; H.wave = j.f("hairWave", crop ? 0.0016f : bob ? 0.004f : 0.003f); H.waveLen = j.f("hairWaveLength", crop ? 0.03f : 0.10f); H.frizz = j.f("hairFrizz", crop ? 0.0022f : 0.004f); H.taper = 0.55f;
+    H.pts = crop ? 8 : style == "none" ? 20 : 22; H.segs = j.i("hairSegs", crop ? 7 : 20); H.width = 0.00016f * j.f("hairWidth", 1); H.clump = crop ? 0.35f : 0.65f; H.wave = j.f("hairWave", crop ? 0.0016f : bob ? 0.004f : 0.003f); H.waveLen = j.f("hairWaveLength", crop ? 0.03f : 0.10f); H.frizz = j.f("hairFrizz", crop ? 0.0022f : 0.004f); H.taper = 0.55f;
     auto scalp = [&](Vec3 d) { Vec3 q = norm(d); return q * F.skull(q); }; auto lineAt = [&](Vec3 q) { return F.hairline(atan2f(fabsf(q.x), q.z)); };
     auto isScalp = [&](Vec3 q) { return q.y > lineAt(q) - 0.002f; };
     // 鬍子長在哪裡：在標準頭上決定，再換成這個人臉上的同一點
@@ -121,6 +121,9 @@ void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& whe
         Vec3 base; for (int z = 0; z < 3; z++) base += gq[s.g[z]] * s.w[z]; Vec3 off = d - base; s.off = Vec3(off.x, off.y, -off.z); s.len = 1.0f * (q.f() < 0.12f ? q.range(0.35f, 0.7f) : q.range(0.78f, 1.06f)); s.rnd = q.f(); s.curl = q.f() * TAU; s.group = side > 0 ? 1 : 0; st[i] = s; ok[i] = 1;
     }, 64);
     for (size_t i = 0; i < st.size(); i++) if (ok[i]) H.strands.push_back(st[i]);
+    if (j.f("beard", 0) > 0) {                                                 // 長髮配鬍子：鬍子用另一種髮型的做法，做好再併進來（點數一樣多）
+        HairSet K = std::move(H); H = HairSet(); styledHair(c, j, B, where, "none"); const u32 g0 = (u32)K.guides.size(); K.mat2 = H.mat2; for (auto& q : B.beard) q.first += g0;
+        for (auto s : H.strands) { for (u32& g : s.g) g += g0; K.strands.push_back(s); } K.guides.insert(K.guides.end(), H.guides.begin(), H.guides.end()); K.rest.insert(K.rest.end(), H.rest.begin(), H.rest.end()); H = std::move(K); }
 }
 // 上衣：內襯的領邊＋左右兩片交疊的布＋纏好幾圈的腰帶。都是「離身體多遠」的殼，布褶是殼的起伏
 void buildDress(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {

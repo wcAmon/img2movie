@@ -7,7 +7,7 @@
 // 算法和 engine/anim/rig.cpp 的 writeHair 一模一樣，兩邊要一起改；測試會比對兩邊的結果。
 layout(local_size_x = 64) in;
 const float TAU = 6.28318530718;
-struct Strand { uint g0, g1, g2; float w0, w1, w2; vec3 off; float len, curl, ph2, fz, wp, tw; uint rnd; };   // rnd：低 8 位是亂數，再上面 8 位是「反光散開」（鬍子）
+struct Strand { uint g0, g1, g2; float w0, w1, w2; vec3 off; float len, curl, wave, fz, wp, tw; uint rnd; };   // rnd：低 8 位是亂數，再上面 8 位是「反光散開」（鬍子）
 struct Root { vec4 q; vec3 n; float len; };                              // 引導髮的根：骨頭的旋轉、頭皮法線（世界座標）、長度
 struct Attr { uint n, c, uv, aux; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer StrandBuf { Strand v[]; };
@@ -15,7 +15,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Roo
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer PtBuf { vec3 v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer PosOut { vec3 v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer AttrOut { Attr v[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Par { StrandBuf s; RootBuf r; PtBuf g; PosOut op; AttrOut oa; uint n, P, K, mat; float clump, wave, waveLen, width, taper; };
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Par { StrandBuf s; RootBuf r; PtBuf g; PosOut op; AttrOut oa; uint n, P, K, mat, matB; float clump, waveLen, width, taper; };      // matB：鬍子的材質
 layout(push_constant) uniform PC { Par p; } pc;
 
 float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
@@ -34,7 +34,7 @@ void main() {
         #define CR(GI, W) { uint b = (GI) * H.P; q += (H.g.v[b + i0] * c.x + H.g.v[b + i] * c.y + H.g.v[b + i + 1] * c.z + H.g.v[b + i3] * c.w) * (W); }
         CR(t.g0, t.w0) CR(t.g1, t.w1) if (t.w2 > 0.0) CR(t.g2, t.w2)
         if (u > 1.0) q += (q - pp[k - 1]) * ((u - 1.0) * 0.5);
-        float cl = 1.0 - H.clump * ease(u * 1.4), w = TAU * R.len * u / H.waveLen, am = H.wave * ease((u - 0.10) * 2.4), fr = t.fz * u * (0.6 + u);
+        float cl = 1.0 - H.clump * ease(u * 1.4), w = TAU * R.len * u / H.waveLen, am = t.wave * ease((u - 0.10) * 2.4), fr = t.fz * u * (0.6 + u);
         q += off * (0.35 + 0.65 * cl) * (1.0 + 0.8 * u) + sx * (am * sin(w + t.wp) + fr * sin(w * 1.7 + t.curl)) + sy * (am * cos(w + t.wp) + fr * cos(w * 1.3 + t.curl * 2.0));
         pp[k] = q;
     }
@@ -43,7 +43,7 @@ void main() {
         vec3 T = nrm(pp[min(k + 1, K)] - pp[max(k - 1, 0)]), X = nrm(cross(T, nr)), Y = cross(T, X); float an = t.tw + float(k) * 0.55; vec3 sd = X * cos(an) + Y * sin(an);
         float w = H.width * 0.5 * (k == K ? 0.12 : 1.0 - H.taper * float(k) / float(K)), u = float(k) / float(K); uint i = o + uint(k) * 2u;
         H.op.v[i] = pp[k] - sd * w; H.op.v[i + 1u] = pp[k] + sd * w;
-        Attr a; a.n = packSnorm2x16(octEnc(nrm(cross(sd, T)))); a.c = 0xffffffffu; a.uv = packHalf2x16(octEnc(T)); a.aux = (H.mat & 255u) | uint(clamp(u, 0.0, 1.0) * 255.0 + 0.5) << 8 | t.rnd << 16;
+        Attr a; a.n = packSnorm2x16(octEnc(nrm(cross(sd, T)))); a.c = 0xffffffffu; a.uv = packHalf2x16(octEnc(T)); a.aux = ((t.rnd > 255u ? H.matB : H.mat) & 255u) | uint(clamp(u, 0.0, 1.0) * 255.0 + 0.5) << 8 | t.rnd << 16;
         H.oa.v[i] = a; H.oa.v[i + 1u] = a;
     }
 }

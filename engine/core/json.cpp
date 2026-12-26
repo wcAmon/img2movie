@@ -8,7 +8,7 @@ namespace i2m {
 
 const Json& Json::operator[](const char* key) const {
     static Json nul;
-    if (type != Obj) return nul;
+    if (!is(Obj)) return nul;
     for (size_t i = 0; i < k.size(); i++) if (k[i] == key) { a[i].used = true; return a[i]; }
     return nul;
 }
@@ -20,13 +20,14 @@ Json& Json::set(const std::string& key, const Json& v) {
     return a.back();
 }
 Vec3 Json::color(Vec3 d) const {
-    if (type == Str && s.size() >= 7 && s[0] == '#') return srgb((u32)strtoul(s.c_str() + 1, nullptr, 16));
-    if (type == Arr && a.size() >= 3) return {a[0].f(), a[1].f(), a[2].f()};
-    if (type == Num) return Vec3((f32)n);
-    return d;
+    if (type == Str && s.size() == 7 && s[0] == '#' && strspn(s.c_str() + 1, "0123456789abcdefABCDEF") == 6) { asked |= 1 << Str; return srgb((u32)strtoul(s.c_str() + 1, nullptr, 16)); }
+    if (type == Arr && a.size() >= 3) { asked |= 1 << Arr; return {a[0].f(), a[1].f(), a[2].f()}; }
+    if (type == Num) { asked |= 1 << Num; return Vec3((f32)n); }
+    asked |= 1; return d;
 }
 std::vector<Vec2> Json::curve() const {
     std::vector<Vec2> r;
+    asked |= 1 << Num | 1 << Arr;
     if (type == Num) r.push_back({0, (f32)n});
     for (auto& x : a) if (x.type == Arr && x.a.size() >= 2) r.push_back({x.a[0].f(), x.a[1].f()});
     return r;
@@ -37,6 +38,21 @@ void Json::unused(const std::string& path, std::vector<std::string>& out) const 
         if (type == Obj && (k[i].compare(0, 2, "//") == 0 || k[i] == "note")) continue;
         if (!a[i].used) { if (type == Obj) out.push_back(p); continue; }
         a[i].unused(p, out);
+    }
+}
+void Json::wrong(const std::string& path, std::vector<std::string>& out) const {
+    static const char* N[] = {"", "true 或 false", "數字", "文字", "[ … ]", "{ … }"};
+    for (size_t i = 0; i < a.size(); i++) {
+        const Json& x = a[i];
+        const std::string p = type == Obj ? (path.empty() ? k[i] : path + "." + k[i]) : path + "[" + std::to_string(i) + "]";
+        if (!x.used || (type == Obj && (k[i].compare(0, 2, "//") == 0 || k[i] == "note"))) continue;
+        bool inside = false; if (x.type == Arr || x.type == Obj) for (auto& q : x.a) inside |= q.used;      // 裡面的東西有人讀過：這個寫法是對的（例如 model 可以是名字，也可以直接寫一個模型）
+        const bool ok = !x.asked || inside || x.type == Null || (x.asked >> x.type & 1) || (x.type == Bool && (x.asked & 64)) || (x.type == Num && (x.asked & 128));
+        if (ok) { x.wrong(p, out); continue; }
+        std::string w;
+        for (int t = Bool; t <= Obj; t++) if (x.asked >> t & 1) w += (w.empty() ? "" : " 或 ") + std::string(N[t]);
+        if (x.asked & 1) w = x.type == Arr ? "更多個數字" : "顏色 \"#rrggbb\" 或 [紅, 綠, 藍]";
+        out.push_back(p + "：要寫" + w + "，現在是" + (x.type == Bool ? x.b ? "true" : "false" : x.type == Str ? "「" + x.s + "」" : N[x.type]) + "，沒有作用");
     }
 }
 

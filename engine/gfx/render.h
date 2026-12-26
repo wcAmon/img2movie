@@ -49,9 +49,9 @@ struct RenderOpt {
 struct RenderStats { f64 msUpload = 0, msBuild = 0, msTrace = 0, msFilter = 0, msTotal = 0; size_t tris = 0, insts = 0; };
 
 // 髮絲：靜態資料（每條跟哪幾根引導髮）只傳一次，之後每格只傳引導髮，由 hair.comp 展開
-struct HairStrandGpu { u32 g[3]; f32 w[3]; Vec3 off; f32 len, curl, ph2, fz, wp, tw; u32 rnd; };
+struct HairStrandGpu { u32 g[3]; f32 w[3]; Vec3 off; f32 len, curl, wave, fz, wp, tw; u32 rnd; };
 struct HairRootGpu { Quat q; Vec3 n; f32 len; };
-struct HairDesc { std::vector<HairStrandGpu> strands; u32 guides = 0, pts = 0, segs = 0, mat = 0; f32 clump = 0, wave = 0, waveLen = 1, width = 0, taper = 0; };
+struct HairDesc { std::vector<HairStrandGpu> strands; u32 guides = 0, pts = 0, segs = 0, mat = 0, mat2 = 0; f32 clump = 0, waveLen = 1, width = 0, taper = 0; };
 struct HairMap { Vec3* pts; HairRootGpu* roots; };
 
 class Renderer {

@@ -121,6 +121,7 @@ bool writeFile(const std::string& path, const void* data, size_t n) {
     // 先寫到旁邊再換名：同時跑的另一個程序不會讀到寫一半的檔案
     std::string tmp = path + strf(".%d.tmp", (int)getpid());
     FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f && makeDirs(dirOf(path))) f = fopen(tmp.c_str(), "wb");           // 資料夾還沒有就建一個
     if (!f) return false;
     size_t w = fwrite(data, 1, n, f);
     if (fclose(f) != 0 || w != n || rename(tmp.c_str(), path.c_str()) != 0) { remove(tmp.c_str()); return false; }

@@ -43,7 +43,7 @@ private:
     struct Own { std::once_flag once; MeshField f; }; std::shared_ptr<Own> own_ = std::make_shared<Own>();
 };
 struct Garment {                                                              // 一件衣服（clothes.cpp）：dist 外表面、region 範圍（負的＝有布）、off 離皮膚多遠；都在標準身體的 T 字座標（帽子在自己的頭上）
-    std::string kind; SdfFn dist, region, off, sole; Box3 box; f32 th = 0.003f, h = 0.0046f, hem = 0, top = 9, stripe = 0, bandY = 0; u32 mat = 0, mat2 = 0; Vec3 col{1, 1, 1}, col2{1, 1, 1}; Mesh made; bool skirt = false, foot = false, head = false, tuck = false;
+    std::string kind; SdfFn dist, region, off, sole; Box3 box; f32 th = 0.003f, h = 0.0046f, hem = 0, top = 9, stripe = 0, bandY = 0, hang = 0; u32 mat = 0, mat2 = 0; Vec3 col{1, 1, 1}, col2{1, 1, 1}; Mesh made; bool skirt = false, foot = false, head = false, tuck = false;
 };
 struct Buttons { int n; SdfFn dist; f32 y0, y1; u32 mat; Vec3 col; };
 struct Stuck { u32 v0, n; Pin at; bool lash; };                               // 眉毛、睫毛：第 v0 起 n 個頂點，根部釘在臉上（表情動的時候跟著走；睫毛還要跟著眼瞼轉）

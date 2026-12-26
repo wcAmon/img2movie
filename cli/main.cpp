@@ -11,6 +11,7 @@ int i2m::report(Film& f) {
     for (auto& e : f.warnings) LOG("· %s", e.c_str());
     return f.ctx.errors.empty() ? 0 : 1;
 }
+bool i2m::save(const std::string& path, const Image& im) { if (writeImage(path, im)) return true; LOG("✗ 寫不了 %s", path.c_str()); return false; }
 std::string i2m::selfPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1); return n > 0 ? std::string(b, (size_t)n) : "img2movie"; }
 bool i2m::useShots(Film& F, const std::string& file) {
     Json j; std::string err; if (!Json::load(file, j, &err)) { LOG("%s", err.c_str()); return false; }
@@ -25,7 +26,7 @@ bool i2m::openFilm(const Args& a, Film& F) {
 }
 // 參考圖和算出來的圖：分成 4×3 格比平均亮度與顏色（線性），給人或 agent 調光用
 static void compareStats(const Image& a, const Image& b) {
-    auto lin = [](u8 v) { f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f); }; const int X = 4, Y = 3; LOG("亮度與顏色（左：參考、右：現在；倍率＝參考／現在）"); f64 ta = 0, tb = 0;
+    auto lin = [](u8 v) { f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f); }; const int X = 4, Y = 3; LOG("圖的上半是參考、下半是現在。亮度與顏色（｜的左邊是參考、右邊是現在；倍率＝參考／現在）"); f64 ta = 0, tb = 0;
     for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) { f64 s[2][3] = {{0, 0, 0}, {0, 0, 0}}; int n = 0; for (int v = a.h * y / Y; v < a.h * (y + 1) / Y; v += 3) for (int u = a.w * x / X; u < a.w * (x + 1) / X; u += 3) { for (int c = 0; c < 3; c++) { s[0][c] += lin(a.at(u, v)[c]); s[1][c] += lin(b.at(u, v)[c]); } n++; }
         f64 l[2]; for (int k = 0; k < 2; k++) { for (int c = 0; c < 3; c++) s[k][c] /= n; l[k] = 0.2126 * s[k][0] + 0.7152 * s[k][1] + 0.0722 * s[k][2]; } ta += l[0]; tb += l[1]; LOG("  第 %d 列第 %d 欄  亮度 %.3f｜%.3f（×%.2f）  紅/綠 %.2f｜%.2f  藍/綠 %.2f｜%.2f", y + 1, x + 1, l[0], l[1], l[0] / mmax(l[1], 1e-4), s[0][0] / s[0][1], s[1][0] / s[1][1], s[0][2] / s[0][1], s[1][2] / s[1][1]); }
     LOG("  整張  %.3f｜%.3f（×%.2f）", ta / 12, tb / 12, ta / mmax(tb, 1e-4));
@@ -44,30 +45,35 @@ static std::string whatIs(Film& F, Vec3 w, f32 t) {
     }
     F.evalActors(t);
     for (auto& a : F.actors) { auto rs = a->rigids(); for (size_t k = 0; k < rs.size(); k++) { Film::Item it; it.model = rs[k].model; it.id = "角色 " + a->id; for (int e = -1; e < (int)it.model->parts.size(); e++) { const Mesh& m = e < 0 ? it.model->mesh : it.model->parts[(size_t)e].mesh; if (m.idx.empty()) continue; Mat34 xf = a->rigid((int)k) * mtrs(e < 0 ? Vec3() : it.model->parts[(size_t)e].pivot); Vec3 q = inverse(xf).pt(w); f32 sc = len(xf.col(1)), d = 1e9f; for (auto& p : m.p) d = mmin(d, len2(p - q)); if (sqrtf(d) * sc < 0.5f) hits.push_back({sqrtf(d) * sc, it.id}); } } }
-    for (auto& a : F.actors) { Xf r = a->root(t); Vec3 d = w - r.p; if (a->order() <= 1 && hypotf(d.x, d.z) < 1.3f && d.y > 0.02f && d.y < 2.6f) hits.push_back({0.05f, "角色 " + a->id + " 附近"}); }
+    // 會變形的角色：這一刻離他身上最近的點有多遠，那裡是皮膚還是衣服
+    for (auto& a : F.actors) { auto ps = a->parts(); for (size_t k = 0; k < ps.size(); k++) { const Mesh* m = ps[k].rest; if (!m || ps[k].hair || m->idx.empty()) continue; std::vector<Vec3> P(m->p.size()); std::vector<Renderer::DynMap::A> A(P.size()); a->write((int)k, {P.data(), A.data()}); f32 d = 1e9f; size_t at = 0; for (size_t i = 0; i < P.size(); i++) if (const f32 l = len2(P[i] - w); l < d) d = l, at = i; if (d > 0.09f) continue;
+        const u32 s = m->aux.empty() ? 0 : m->aux[at] & 255, kd = s < a->mats.size() ? a->mats[s].kind : K_PLAIN; const char* n = kd == K_SKIN ? "的皮膚" : kd == K_CLOTH ? "的布" : kd == K_LEATHER ? "的皮革" : kd == K_EYE ? "的眼睛" : kd == K_HAIR || kd == K_COAT ? "的毛髮" : ""; hits.push_back({sqrtf(d), "角色 " + a->id + n}); } }
     std::sort(hits.begin(), hits.end(), [](const Hit& x, const Hit& y) { return x.d < y.d; });
     std::string s; for (size_t i = 0, n = 0; i < hits.size() && n < 3; i++) { if (s.find(hits[i].s) != std::string::npos) continue; s += (n++ ? "；" : "") + hits[i].s + strf("（%.0f 公分）", hits[i].d * 100); }
     return s.empty() ? "地面，或附近沒有東西" : s;
 }
 static int cmdLook(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie look 影片.json [--t 秒] [--size 1280x720] [--spp 64] [--cam x,y,z,看x,看y,看z,視角] [--out 檔案]"); return 2; }
+    if (a.pos.empty()) { LOG("用法：img2movie look 影片.json [--t 秒] [--size 1280x720] [--spp 64] [--cam x,y,z,看x,看y,看z,視角] [--on 角色.點 --dist 公尺 --turn 度] [--out 檔案]"); return 2; }
     Film F; if (a.has("quick")) { auto q = nums(a.str("t", "0")); f32 lo = 1e9f, hi = 0; for (f32 v : q) { lo = mmin(lo, v); hi = mmax(hi, v); } F.world.simFrom = lo - 0.05f; F.world.simTo = hi + 0.1f; }      // 只模擬要看的那一段
     if (!openFilm(a, F)) return 1;
     Renderer R; std::string err; if (!R.init(&err)) { LOG("%s", err.c_str()); return 1; }
     Stage S; if (!S.attach(R, F, &err)) { LOG("%s", err.c_str()); return 1; }
     RenderJob j; auto sz = nums(a.str("size", strf("%d %d", F.width * 2 / 3, F.height * 2 / 3))); j.w = (int)sz[0] & ~1; j.h = sz.size() > 1 ? (int)sz[1] & ~1 : j.w * 9 / 16; j.spp = (int)a.num("spp", 64); j.slices = (int)a.num("slices", 1); j.debug = (int)a.num("debug", 0); j.batch = (int)a.num("batch", 4);
     if (a.has("exposure")) { GradeDesc g = F.grade; g.exposure = a.num("exposure", g.exposure); R.setGrade(g); }
-    auto ts = nums(a.str("t", "0")); auto cv = nums(a.str("cam")); Image im; std::string out = a.str("out", "out/look.png");
+    auto ts = nums(a.str("t", "0")); auto cv = nums(a.str("cam")); const std::string on = a.str("on"); Image im; std::string out = a.str("out", "out/look.png");
     for (size_t i = 0; i < ts.size(); i++) {
         Camera c; if (cv.size() >= 6) { c.pos = {cv[0], cv[1], cv[2]}; c.q = qlook(Vec3(cv[3], cv[4], cv[5]) - c.pos); c.fovy = cv.size() > 6 ? cv[6] : 40; }
-        f64 t0 = nowSec(); renderFrame(S, ts[i], j, im, cv.size() >= 6 ? &c : nullptr);
+        // --on 女人.hand.R：鏡頭對準身上的點。turn 是從那個角色的正面往旁邊繞幾度（正的＝繞到他的左手邊），dist 幾公尺外，pitch 往上抬幾度
+        if (!on.empty()) { Vec3 p; if (!F.point(Json(on), ts[i], &p)) { LOG("✗ --on：沒有「%s」這個點；寫成 角色.點，例如 女人.hand.R、女人.face", on.c_str()); return 1; } const f32 u = a.num("turn", 0) * DEG, e = a.num("pitch", 5) * DEG; const Vec3 d = F.actorRoot(on.substr(0, on.find('.')), ts[i]).dir(Vec3(-sinf(u) * cosf(e), sinf(e), -cosf(u) * cosf(e))); c.pos = p + d * a.num("dist", 1); c.q = qlook(-d); c.fovy = a.num("fov", 30); }
+        f64 t0 = nowSec(); renderFrame(S, ts[i], j, im, cv.size() >= 6 || !on.empty() ? &c : nullptr);
         // --pick "x,y x,y"：畫面上這幾點在世界的哪裡、是什麼（0–1 的比例，或像素）
         if (a.has("pick")) { auto pk = nums(a.str("pick")); for (size_t k = 0; k + 1 < pk.size(); k += 2) { f32 u = pk[k], v = pk[k + 1]; if (u > 1 || v > 1) { u /= j.w; v /= j.h; } Vec3 w; f32 z = 0; if (R.pick((int)(u * j.w), (int)(v * j.h), &w, &z)) LOG("  (%.3f, %.3f) → [%.2f, %.2f, %.2f]，離鏡頭 %.2f 公尺：%s", u, v, w.x, w.y, w.z, z, whatIs(F, w, ts[i]).c_str()); else LOG("  (%.3f, %.3f) → 天空", u, v); } }
         if (a.has("compare") && !F.refImage.empty()) {                       // 和參考圖並排（上：參考、下：算出來的）
             Image ref; if (loadImage(joinPath(F.dir, F.refImage), ref, &err)) { Image q = resize(ref, j.w, j.h), sh(j.w, j.h * 2); compareStats(q, im); blit(sh, q, 0, 0); blit(sh, im, 0, j.h); im = sh; } else LOG("%s", err.c_str());
         }
         std::string o = out; if (ts.size() > 1) { size_t d = o.rfind('.'); o = o.substr(0, d) + strf("_%05.2f", ts[i]) + o.substr(d); }
-        writeImage(o, im); LOG("t=%.2f → %s（%d×%d、%d 次取樣、%.0f ms；每批 %d 次 %.1f ms）", ts[i], o.c_str(), im.w, im.h, j.spp, (nowSec() - t0) * 1e3, j.batch, R.stats.msTrace);
+        if (!save(o, im)) return 1;
+        LOG("t=%.2f → %s（%d×%d、%d 次取樣、%.0f ms；每批 %d 次 %.1f ms）", ts[i], o.c_str(), im.w, im.h, j.spp, (nowSec() - t0) * 1e3, j.batch, R.stats.msTrace);
     }
     LOG("顯存用了 %.2f GB", R.vk.allocated / 1e9);
     return 0;
@@ -92,7 +98,7 @@ static int cmdModel(const Args& a) {
     for (int i = 0; i < n; i++) {
         f32 an = (tn.empty() ? a.num("turn", 25) + i * 360.0f / n : tn[(size_t)i]) * DEG, el = a.num("pitch", 14) * DEG; Camera cm; cm.fovy = 28; Vec3 d(sinf(an) * cosf(el), sinf(el), cosf(an) * cosf(el)); cm.pos = ct + d * (rad / sinf(cm.fovy * DEG * 0.5f) * 1.02f); cm.q = qlook(-d); R.setCamera(cm); R.frameScene(in); for (int s = 0; s < spp; s += 8) R.trace(s, 8, s == 0, o); R.finish(spp, o, sz, sz); R.readback(im); blit(sheet, im, (i % cols) * sz, (i / cols) * sz);
     }
-    std::string out = a.str("out", "out/model.png"); writeImage(out, sheet); LOG("→ %s", out.c_str());
+    std::string out = a.str("out", "out/model.png"); if (!save(out, sheet)) return 1; LOG("→ %s", out.c_str());
     return 0;
 }
 // 整個場景寫成 .glb：在 Blender 裡看、量尺寸、調攝影機（調好再匯出，影片檔的鏡頭寫 "glb": "檔案.glb" 就能用）
@@ -114,8 +120,8 @@ static const Cmd CMDS[] = {
     {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
     {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
-    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
-    {"look", cmdLook, "t size spp slices shutter cam compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--compare] [--pick \"x,y\"]"},
+    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
+    {"look", cmdLook, "t size spp slices shutter cam on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
     {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},

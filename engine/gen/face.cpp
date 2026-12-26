@@ -127,7 +127,7 @@ bool FaceTrack::load(GenCtx& c, const Json& j, const std::string& where) {
             const std::string& n = k.k[i]; if (n == "t" || n == "over" || n == "step" || n == "note" || n.rfind("//", 0) == 0) continue; k.a[i].used = true;
             if (n == "mouth") { const f32 st = mclamp(k.f("step", 0.15f), 0.04f, 2.0f); f32 u = t; for (char q : k.a[i].str()) { if (q == ' ' || q == ',') continue; const char* z = strchr(MOUTH, q); if (q != '-' && (!z || !q)) { c.error(at + ".mouth", strf("不認得口型「%c」；可以用 a i u e o m f，和 -（放鬆）", q)); ok = false; break; } say.push_back({u + st * 0.5f, q == '-' ? -1 : (int)(z - MOUTH), st}); u += st; } say.push_back({u + st * 0.5f, -1, st}); continue; }
             if (!k.a[i].isNum()) { c.error(at + "." + n, "表情的強度要寫數字（0–1）"); ok = false; continue; } FaceState test; if (n != "talk" && !test.add(n, 1)) { c.error(at + "." + n, "不認得這個表情。" + FaceState::known()); ok = false; continue; }
-            Track* r = nullptr; for (auto& q : tracks) if (q.name == n) r = &q; if (!r) { tracks.push_back({n, {}}); r = &tracks.back(); } r->k.push_back({t, k.a[i].f(), first && t <= 0 ? 0.0f : over});
+            Track* r = nullptr; for (auto& q : tracks) if (q.name == n) r = &q; if (!r) { tracks.push_back({n, {}}); r = &tracks.back(); } const f32 v = k.a[i].f(); if (v > 1.5f || v < -0.5f) c.note(at + "." + n, strf("%g 太大；強度是 0–1，自然的大約 0.2–0.6", v)); r->k.push_back({t, v, first && t <= 0 ? 0.0f : over});
         } };
     if (x.isStr()) { FaceState s; if (!s.add(x.str(), 1)) { c.error(where + ".expression", "不認得這個表情。" + FaceState::known()); return false; } tracks.push_back({x.str(), {{0, 1, 0}}}); return true; }
     if (x.isObj()) { one(x, 0, true, where + ".expression"); return ok; }

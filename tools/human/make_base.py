@@ -232,6 +232,8 @@ for n in EN:
     if n[-2:] in ("_r", "rb", "rt") or n.endswith("right"): continue
     D = full(EB[EN.index(n)]); r = other(n); D = 0.5 * (D + full(EB[EN.index(r)])[mir] * FX) if r else sym(D); i = np.where(np.abs(D).max(1) > 2e-5)[0]; EX.append((n, r, i, D[i]))
 print("表情", len(EN), "個，存", len(EX), "組；頂點數合計", sum(len(e[2]) for e in EX))
+# GNM 的平均臉是掃描時瞇著眼的：從正面看，上眼皮只在瞳孔上方 2.1–2.5 公釐，睜開眼的人是 4 左右。平均臉先把上眼皮抬起來，尺寸表和表情都從這裡開始算
+_, _, i, D = next(e for e in EX if e[0] == "upper_lid_raiser_l"); D0 = np.zeros((N, 3)); D0[i] = D; T = T + 0.45 * (D0 + D0[mir] * FX)
 
 # ── 線：眼皮的邊（眼頭 → 眼尾）、嘴唇的內外框 ─────────────────────────────────────
 def border(a, c):

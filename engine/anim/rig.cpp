@@ -66,7 +66,7 @@ void simHair(const HairSet& h, const Skeleton& sk, const World& W, const std::fu
 size_t badHair(const PointCache& C, int P) { size_t G = C.n / (size_t)P, bad = 0; for (size_t g = 0; g < G; g++) { bool b = false; for (int f = 0; f < C.frames && !b; f++) for (int k = 0; k < P; k++) { const Vec3& q = C.p[(size_t)f * C.n + g * (size_t)P + (size_t)k]; if (!(fabsf(q.x) < 1e6f && fabsf(q.y) < 1e6f && fabsf(q.z) < 1e6f)) { b = true; break; } } if (b) bad++; } return bad; }      // NaN 檢查
 Mesh hairMesh(const HairSet& h) {
     Mesh m; size_t S = h.strands.size(), V = (size_t)(h.segs + 1) * 2; m.p.assign(S * V, Vec3()); m.n.assign(S * V, Vec3(0, 1, 0)); m.uv.assign(S * V, Vec2()); m.c.assign(S * V, 0xffffffff); m.aux.resize(S * V); m.idx.resize(S * (size_t)h.segs * 6);
-    for (size_t s = 0; s < S; s++) { u32 b = (u32)(s * V); for (int k = 0; k <= h.segs; k++) for (int e = 0; e < 2; e++) { size_t i = b + (size_t)(k * 2 + e); m.aux[i] = packAux(h.mat, (f32)k / h.segs, h.strands[s].rnd, h.strands[s].matte); m.p[i] = Vec3((f32)s * 1e-3f, k * 0.01f, e * 0.001f); } for (int k = 0; k < h.segs; k++) { u32 a = b + (u32)k * 2; u32* q = &m.idx[(s * (size_t)h.segs + (size_t)k) * 6]; q[0] = a; q[1] = a + 1; q[2] = a + 3; q[3] = a; q[4] = a + 3; q[5] = a + 2; } }
+    for (size_t s = 0; s < S; s++) { u32 b = (u32)(s * V); for (int k = 0; k <= h.segs; k++) for (int e = 0; e < 2; e++) { size_t i = b + (size_t)(k * 2 + e); m.aux[i] = packAux(h.matOf(h.strands[s]), (f32)k / h.segs, h.strands[s].rnd, h.strands[s].matte); m.p[i] = Vec3((f32)s * 1e-3f, k * 0.01f, e * 0.001f); } for (int k = 0; k < h.segs; k++) { u32 a = b + (u32)k * 2; u32* q = &m.idx[(s * (size_t)h.segs + (size_t)k) * 6]; q[0] = a; q[1] = a + 1; q[2] = a + 3; q[3] = a; q[4] = a + 3; q[5] = a + 2; } }
     return m;
 }
 void writeHair(const HairSet& h, const std::vector<Vec3>& G, const Skeleton& sk, const Pose& pose, SkinOut o) {
@@ -74,25 +74,25 @@ void writeHair(const HairSet& h, const std::vector<Vec3>& G, const Skeleton& sk,
     parallelFor((S + 127) / 128, [&](size_t bl) {
         for (size_t s = bl * 128; s < mmin(S, (bl + 1) * 128); s++) {
             const HairStrand& t = h.strands[s]; const Vec3 *a = &G[t.g[0] * (size_t)P], *b = &G[t.g[1] * (size_t)P], *c = &G[t.g[2] * (size_t)P]; const Quat& rq = pose.w[(size_t)h.guides[t.g[0]].bone].q; Vec3 off = rot(rq, t.off);
-            u32 id = hash32((u32)s * 7 + 1); f32 ph = t.curl, ph2 = hashf(id) * TAU, fz = h.frizz * (0.3f + 1.5f * sq(hashf(hash32(id)))); Vec3 pp[40]; int K = h.segs;
+            u32 id = hash32((u32)s * 7 + 1); f32 ph = t.curl, ph2 = hashf(id) * TAU, fz = h.frizzOf(t) * (0.3f + 1.5f * sq(hashf(hash32(id)))), wv = h.waveOf(t); Vec3 pp[40]; int K = h.segs;
             Vec3 nr = norm(rot(rq, h.guides[t.g[0]].n)), sx = norm(cross(nr, Vec3(0.31f, 0.9f, 0.27f))), sy = nr * 0.65f; Vec3 rt = h.guides[t.g[0]].p * t.w[0] + h.guides[t.g[1]].p * t.w[1] + h.guides[t.g[2]].p * t.w[2] + t.off; f32 wp = 5.0f * gnoise(rt * 11.0f, 3) + 0.45f * (ph2 / TAU - 0.5f);
             for (int k = 0; k <= K; k++) {
                 f32 u = (f32)k / K * t.len, x = mmin(u, 1.0f) * (P - 1); int i = mmin((int)x, P - 2); f32 f = x - i; auto cr = [&](const Vec3* g) { return catmull(g[mmax(i - 1, 0)], g[i], g[i + 1], g[mmin(i + 2, P - 1)], f); };
                 Vec3 q = cr(a) * t.w[0] + cr(b) * t.w[1]; if (t.w[2] > 0) q += cr(c) * t.w[2]; if (u > 1) q += (q - pp[k - 1]) * ((u - 1) * 0.5f);
-                f32 cl = 1 - h.clump * ease(u * 1.4f), L = h.guides[t.g[0]].len * u, w = TAU * L / h.waveLen; f32 am = h.wave * ease((u - 0.10f) * 2.4f), fr = fz * u * (0.6f + u);
+                f32 cl = 1 - h.clump * ease(u * 1.4f), L = h.guides[t.g[0]].len * u, w = TAU * L / h.waveLen; f32 am = wv * ease((u - 0.10f) * 2.4f), fr = fz * u * (0.6f + u);
                 q += off * (0.35f + 0.65f * cl) * (1 + 0.8f * u) + sx * (am * sinf(w + wp) + fr * sinf(w * 1.7f + ph)) + sy * (am * cosf(w + wp) + fr * cosf(w * 1.3f + ph * 2)); pp[k] = q;
             }
             f32 tw = hashf(id + 9) * TAU;
-            for (int k = 0; k <= K; k++) { Vec3 T = norm(pp[mmin(k + 1, K)] - pp[mmax(k - 1, 0)]); Vec3 X = norm(cross(T, nr)), Y = cross(T, X); f32 an = tw + k * 0.55f; Vec3 sd = X * cosf(an) + Y * sinf(an); f32 w = h.width * 0.5f * (k == K ? 0.12f : 1 - h.taper * (f32)k / K); size_t i = s * V + (size_t)k * 2; o.p[i] = pp[k] - sd * w; o.p[i + 1] = pp[k] + sd * w; u32 n = packSnorm2(octEnc(norm(cross(sd, T)))), uv = packHalf2(octEnc(T)); f32 u = (f32)k / K; u32 ax = packAux(h.mat, u, t.rnd, t.matte); o.a[i] = {n, 0xffffffff, uv, ax}; o.a[i + 1] = {n, 0xffffffff, uv, ax}; }
+            for (int k = 0; k <= K; k++) { Vec3 T = norm(pp[mmin(k + 1, K)] - pp[mmax(k - 1, 0)]); Vec3 X = norm(cross(T, nr)), Y = cross(T, X); f32 an = tw + k * 0.55f; Vec3 sd = X * cosf(an) + Y * sinf(an); f32 w = h.width * 0.5f * (k == K ? 0.12f : 1 - h.taper * (f32)k / K); size_t i = s * V + (size_t)k * 2; o.p[i] = pp[k] - sd * w; o.p[i + 1] = pp[k] + sd * w; u32 n = packSnorm2(octEnc(norm(cross(sd, T)))), uv = packHalf2(octEnc(T)); f32 u = (f32)k / K; u32 ax = packAux(h.matOf(t), u, t.rnd, t.matte); o.a[i] = {n, 0xffffffff, uv, ax}; o.a[i + 1] = {n, 0xffffffff, uv, ax}; }
         }
     });
 }
 
 HairDesc hairDesc(const HairSet& h) {
-    HairDesc d; d.guides = (u32)h.guides.size(); d.pts = (u32)h.pts; d.segs = (u32)h.segs; d.mat = h.mat; d.clump = h.clump; d.wave = h.wave; d.waveLen = h.waveLen; d.width = h.width; d.taper = h.taper; d.strands.resize(h.strands.size());
+    HairDesc d; d.guides = (u32)h.guides.size(); d.pts = (u32)h.pts; d.segs = (u32)h.segs; d.mat = h.mat; d.mat2 = h.mat2; d.clump = h.clump; d.waveLen = h.waveLen; d.width = h.width; d.taper = h.taper; d.strands.resize(h.strands.size());
     parallelFor(h.strands.size(), [&](size_t s) {
-        const HairStrand& t = h.strands[s]; HairStrandGpu& o = d.strands[s]; u32 id = hash32((u32)s * 7 + 1); for (int k = 0; k < 3; k++) { o.g[k] = t.g[k]; o.w[k] = t.w[k]; } o.off = t.off; o.len = t.len; o.curl = t.curl; o.ph2 = hashf(id) * TAU; o.fz = h.frizz * (0.3f + 1.5f * sq(hashf(hash32(id))));
-        Vec3 rt = h.guides[t.g[0]].p * t.w[0] + h.guides[t.g[1]].p * t.w[1] + h.guides[t.g[2]].p * t.w[2] + t.off; o.wp = 5.0f * gnoise(rt * 11.0f, 3) + 0.45f * (o.ph2 / TAU - 0.5f); o.tw = hashf(id + 9) * TAU; o.rnd = (u32)(msat(t.rnd) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u);
+        const HairStrand& t = h.strands[s]; HairStrandGpu& o = d.strands[s]; u32 id = hash32((u32)s * 7 + 1); for (int k = 0; k < 3; k++) { o.g[k] = t.g[k]; o.w[k] = t.w[k]; } o.off = t.off; o.len = t.len; o.curl = t.curl; const f32 ph2 = hashf(id) * TAU; o.wave = h.waveOf(t); o.fz = h.frizzOf(t) * (0.3f + 1.5f * sq(hashf(hash32(id))));
+        Vec3 rt = h.guides[t.g[0]].p * t.w[0] + h.guides[t.g[1]].p * t.w[1] + h.guides[t.g[2]].p * t.w[2] + t.off; o.wp = 5.0f * gnoise(rt * 11.0f, 3) + 0.45f * (ph2 / TAU - 0.5f); o.tw = hashf(id + 9) * TAU; o.rnd = (u32)(msat(t.rnd) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u);
     }, 512);
     return d;
 }

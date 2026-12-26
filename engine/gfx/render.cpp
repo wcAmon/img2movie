@@ -226,7 +226,7 @@ int Renderer::addMesh(const Mesh& m, bool dynamic) {
     gm_.push_back(std::move(g));
     return (int)gm_.size() - 1;
 }
-struct HairPar { u64 s, r, g, op, oa; u32 n, P, K, mat; f32 clump, wave, waveLen, width, taper; };       // 和 hair.comp 的 Par 同一個排法
+struct HairPar { u64 s, r, g, op, oa; u32 n, P, K, mat, mat2; f32 clump, waveLen, width, taper; };       // 和 hair.comp 的 Par 同一個排法
 int Renderer::addHair(const HairDesc& d) {
     GMesh g; g.dynamic = g.hair = true; g.hd = d; size_t S = d.strands.size(), row = (size_t)(d.segs + 1) * 2; if (!S || d.segs < 1 || d.segs > 39) throw std::runtime_error("髮絲的段數要在 1–39");
     g.nv = (u32)(S * row); g.nt = (u32)(S * d.segs * 2);
@@ -425,7 +425,7 @@ void Renderer::frameScene(const std::vector<RInst>& insts, bool changed, bool st
     for (auto& g : gm_) if (g.dynamic && g.dirty) {
         std::swap(g.pos, g.pos2);                           // pos2 變成「上一格的位置」
         if (g.hair) {
-            const HairDesc& d = g.hd; u64 r = g.guide.addr + 256; HairPar q{g.strands.addr, r, r + (u64)d.guides * sizeof(HairRootGpu), g.pos.addr, g.attr.addr, g.nv / ((d.segs + 1) * 2), d.pts, d.segs, d.mat, d.clump, d.wave, d.waveLen, d.width, d.taper};
+            const HairDesc& d = g.hd; u64 r = g.guide.addr + 256; HairPar q{g.strands.addr, r, r + (u64)d.guides * sizeof(HairRootGpu), g.pos.addr, g.attr.addr, g.nv / ((d.segs + 1) * 2), d.pts, d.segs, d.mat, d.mat2, d.clump, d.waveLen, d.width, d.taper};
             memcpy(g.up[slot_].map, &q, sizeof q); VkBufferCopy c{0, 0, g.up[slot_].size}; vkCmdCopyBuffer(cb, g.up[slot_].b, g.guide.b, 1, &c); anyHair = true; continue;
         }
         VkBufferCopy c0{0, 0, (VkDeviceSize)g.nv * 12}, c1{(VkDeviceSize)g.nv * 12, 0, (VkDeviceSize)g.nv * 16};
