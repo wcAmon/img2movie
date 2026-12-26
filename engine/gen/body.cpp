@@ -150,36 +150,55 @@ void BodyShape::bones(const Pose& P, std::vector<Mat34>& M) const {
 
 void BodyShape::standard() { b = BodyBase::get(); if (!b) return; male = 0; height = HUMAN_HEIGHT; z = b->stdZ; std::vector<f64> q(z.begin(), z.end()); Shape S; shapeOf(*b, q, S); raw = std::move(S.v); rawJ.assign(S.j, S.j + 60); finish(); }
 
+// 臉改得很短、很扁的時候，口腔的內壁會從嘴唇下面穿出來：離外皮不到 2 公釐的往嘴裡收（唇線上不動，越往裡要求越厚）
+static void keepMouthIn(const BodyBase& B, std::vector<Vec3>& P) {
+    std::vector<u32> tri; auto is = [&](u32 v, int m) { return B.mat[v] == m; }; std::vector<f32> D(P.size(), 0); std::vector<std::pair<u32, u32>> E; std::vector<u32> in;      // D：離唇線多遠（沿著內壁）
+    for (size_t f = 0; f + 3 < B.quads.size(); f += 4) { const u32* q = &B.quads[f]; if (B.headOf[q[0]] < 0) continue; bool sk = true; for (int k = 0; k < 4; k++) { sk &= is(q[k], BodyBase::SKIN); if (is(q[k], BodyBase::SOCK)) D[q[k]] = 1; } if (sk) for (int k : {0, 1, 2, 0, 2, 3}) tri.push_back(q[k]); for (int k = 0; k < 4; k++) if (is(q[k], BodyBase::SOCK) || is(q[(k + 1) & 3], BodyBase::SOCK)) E.push_back({q[k], q[(k + 1) & 3]}); }
+    for (bool go = true; go;) { go = false; for (auto& e : E) { const f32 l = dist(P[e.first], P[e.second]); if (D[e.first] > D[e.second] + l) D[e.first] = D[e.second] + l, go = true; if (D[e.second] > D[e.first] + l) D[e.second] = D[e.first] + l, go = true; } }
+    Bvh V; V.build(P, tri); const Vec3 c = pointAt(B, B.pointId.at("lip.middle"), [&](u32 v) { return P[v]; }, nullptr) + Vec3(0, 0, 0.030f); std::vector<f32> mv(P.size(), 0); std::vector<Vec3> o(P.size()); bool any = false;
+    for (u32 v : B.head) if (is(v, BodyBase::SOCK)) {
+        const Vec3 d = o[v] = norm(P[v] - c); const Hit h = V.ray(P[v], d, 0.06f); const bool inside = h.ok() && dot(V.triN(h.tri), d) > 0; f32 deep = h.t; if (!inside) { const Hit g = V.ray(P[v], -d, 0.02f); if (!g.ok() || dot(V.triN(g.tri), d) <= 0) continue; deep = -g.t; }      // 往回打不到皮膚的，是從嘴巴的縫看出去的
+        const f32 want = mmin(0.0020f, 0.5f * D[v]); if (deep < want) mv[v] = want - deep, any = true; }
+    if (!any) return; for (int k = 0; k < 12; k++) for (auto& e : E) { const f32 l = 0.7f * dist(P[e.first], P[e.second]); if (is(e.first, BodyBase::SOCK)) mv[e.first] = mmax(mv[e.first], mv[e.second] - l); if (is(e.second, BodyBase::SOCK)) mv[e.second] = mmax(mv[e.second], mv[e.first] - l); }      // 旁邊的一起退，不留尖角
+    for (u32 v : B.head) if (mv[v] > 0) P[v] += o[v] * -mmin(mv[v], D[v]);
+}
+
 bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     std::string err; b = BodyBase::get(&err); if (!b) { ctx.error(where, err); return false; } const BodyBase& B = *b; const Json &bd = def["body"], &fc = def["face"], &ed = def["edit"]; const size_t e0 = ctx.errors.size();
     auto names = [](const std::vector<BodyBase::Measure>& m) { std::string s; for (auto& x : m) if (x.name != "height") s += (s.empty() ? "" : "、") + x.name; return s; };
     male = bd.str("sex", "female") == "male" ? 1.0f : msat(bd.f("male", 0)); if (bd["sex"].isStr() && bd.str("sex", "") != "male" && bd.str("sex", "") != "female") ctx.error(where + ".body.sex", "只能是 male 或 female；要介於中間就寫 male: 0–1");
-    height = def.f("height", mlerp(1.65f, 1.78f, male)); if (height < 1.2f || height > 2.4f) { ctx.error(where + ".height", strf("身高 %.2f 公尺超出範圍（1.2–2.4）；要更大或更小的角色，把整個人放大縮小用 scale", height)); height = mclamp(height, 1.2f, 2.4f); }
+    height = def.f("height", mlerp(1.65f, 1.78f, male)); if (height < 1.2f || height > 2.4f) { ctx.error(where + ".height", strf("身高 %.2f 超出範圍；單位是公尺，1.2–2.4", height)); height = mclamp(height, 1.2f, 2.4f); }
     // 底子：女、男的混合，再加上這個人自己的一點變化（同一個 seed 永遠是同一個人；沒寫就用 id）
     const u32 seed = def["seed"].isNum() ? (u32)def["seed"].i() : def["id"].isStr() ? hashStr(def.str("id", "")) : 0; const f32 vary = def.f("vary", 0.6f); std::vector<f64> z0((size_t)(B.nb + B.nf)); Rng r(seed * 7919ull + 17); for (size_t i = 0; i < z0.size(); i++) { f32 g = mclamp(r.gauss(), -2.0f, 2.0f); z0[i] = mlerp(B.womanZ[i], B.manZ[i], male) + (seed ? vary * g * (i < (size_t)B.nb ? 0.6f : 1.0f) : 0); }
     Shape S; std::vector<f64> q = z0; Want body, face, soft; auto id = [&](const char* n) { return &B.sizes[(size_t)B.find(B.sizes, n)]; }; auto aim = [](Want& W, const BodyBase::Measure* m, f64 v, f64 hold = 0) { for (auto& y : W) if (y.first == m) { y.second = v; y.hold = hold; return; } W.push_back({m, v, hold}); };
     const f64 WB = 3e6, WF = 3e7; aim(body, id("height"), height); if (seed) { Shape T0; std::vector<f64> m = z0; for (size_t i = 0; i < m.size(); i++) m[i] = mlerp(B.womanZ[i], B.manZ[i], male); shapeOf(B, m, T0); auto at = [&](u32 v) { return T0.v[v]; }; for (const char* n : {"chestOut", "head"}) aim(body, id(n), measure(B, *id(n), at, T0.j)); }      // 每個人自己的變化不動這兩項：前者會和性別混淆，後者讓頭忽大忽小
     solveSizes(B, body, 0, B.nb, q, S, 3, WB); auto now = [&](const BodyBase::Measure& m) { return measure(B, m, [&](u32 v) { return S.v[v]; }, S.j); };
+    auto odd = [&](const std::string& at, f64 want, f64 usual) { if (usual > 0.004 && (want < 0.55 * usual || want > 1.9 * usual)) ctx.note(where + at, strf("%.1f 公分和一般人差很多（這個人本來大約 %.1f）。單位是公分；故意的就不用理", want * 100, usual * 100)); };
     std::map<std::string, f64> w; const f32 wt = mclamp(bd.f("weight", 0), -1.5f, 2.0f);      // 胖瘦：幾個圍度一起變（公分）；瘦的那一邊變得少
     if (wt != 0) for (auto& x : std::initializer_list<std::pair<const char*, f32>>{{"waist", 20}, {"ribs", 13}, {"hips", 14}, {"chest", 14}, {"thigh", 8}, {"upperArm", 5}, {"neck", 3}, {"calf", 3}}) w[x.first] = now(*id(x.first)) + x.second * 0.01 * (wt > 0 ? wt : 0.45f * wt);
     if (bd.has("bust")) w["chestOut"] = mlerp(-0.021f, 0.022f, bd.f("bust", 1));                                          // 舊寫法：0 平、1 一般
     if (bd.isObj()) for (size_t i = 0; i < bd.k.size(); i++) {
         const std::string& n = bd.k[i]; if (n == "sex" || n == "male" || n == "weight" || n == "bust" || n == "note" || n.rfind("//", 0) == 0) continue; int m = n == "height" ? -1 : B.find(B.sizes, n);
-        if (m < 0) { ctx.error(where + ".body." + n, n == "height" ? "身高寫在外面：\"height\": 1.65（公尺）" : "不認得這個尺寸；可以用（公分）：" + names(B.sizes) + "；另外還有 sex、male、weight"); continue; } if (!bd[n].isNum()) { ctx.error(where + ".body." + n, "要寫數字（公分）"); continue; } w[n] = bd[n].f() * 0.01f; }
+        if (m < 0) { ctx.error(where + ".body." + n, n == "height" ? "身高寫在外面：\"height\": 1.65（公尺）" : "不認得這個尺寸；可以用（公分）：" + names(B.sizes) + "；另外還有 sex、male、weight"); continue; } if (!bd[n].isNum()) { ctx.error(where + ".body." + n, "要寫數字（公分）"); continue; } w[n] = bd[n].f() * 0.01f; odd(".body." + n, w[n], now(B.sizes[(size_t)m])); }
     // 先只用身高和圍度解一次：這是「其他尺寸本來會是多少」。再加上長度（腿、手臂、肩寬…），沒寫的圍度盡量維持剛才那樣，不然寫了腿長，腰會自己縮一圈
     auto girth = [](const BodyBase::Measure* m) { return m->kind == BodyBase::AROUND || m->name == "chestOut"; }; for (auto& x : w) if (girth(id(x.first.c_str()))) aim(body, id(x.first.c_str()), x.second);
     q = z0; solveSizes(B, body, 0, B.nb, q, S, 5, WB); bool longer = false; for (auto& x : w) if (!girth(id(x.first.c_str()))) longer = true;
     if (longer) { for (auto& m : B.sizes) if (girth(&m)) { bool had = false; for (auto& y : body) had |= y.first == &m; if (!had) soft.push_back({&m, now(m), 3}); } for (auto& x : w) if (!girth(id(x.first.c_str()))) aim(body, id(x.first.c_str()), x.second); body.insert(body.end(), soft.begin(), soft.end()); q = z0; solveSizes(B, body, 0, B.nb, q, S, 6, WB); }
     auto check = [&](const Want& W, const char* part, f64 tol) { for (auto& x : W) if (x.hold == 0) { f64 g = now(*x.first); if (fabs(g - x.second) > tol) ctx.error(where + (x.first->name == "height" ? "" : std::string(".") + part) + "." + x.first->name, strf("想要 %.1f 公分，最接近只能做到 %.1f；和其他尺寸互相衝突，放寬其中一個", x.second * 100, g * 100)); } }; check(body, "body", 0.008);
     if (fc.isObj()) {
-        for (size_t i = 0; i < fc.k.size(); i++) { const std::string& n = fc.k[i]; if (n == "note" || n.rfind("//", 0) == 0) continue; int m = B.find(B.faceSizes, n); if (m < 0) { ctx.error(where + ".face." + n, "不認得這個尺寸；可以用（公分）：" + names(B.faceSizes)); continue; } if (!fc[n].isNum()) { ctx.error(where + ".face." + n, "要寫數字（公分）"); continue; } aim(face, &B.faceSizes[(size_t)m], fc[n].f() * 0.01); }
+        for (size_t i = 0; i < fc.k.size(); i++) { const std::string& n = fc.k[i]; if (n == "note" || n.rfind("//", 0) == 0) continue; int m = B.find(B.faceSizes, n); if (m < 0) { ctx.error(where + ".face." + n, "不認得這個尺寸；可以用（公分）：" + names(B.faceSizes)); continue; } if (!fc[n].isNum()) { ctx.error(where + ".face." + n, "要寫數字（公分）"); continue; } aim(face, &B.faceSizes[(size_t)m], fc[n].f() * 0.01); odd(".face." + n, fc[n].f() * 0.01, now(B.faceSizes[(size_t)m])); }
         const size_t hard = face.size(); for (auto& m : B.faceSizes) { bool had = false; for (size_t i = 0; i < hard; i++) had |= face[i].first == &m; if (!had) face.push_back({&m, now(m), 1.5}); } solveSizes(B, face, B.nb, B.nf, q, S, 4, WF); check(face, "face", 0.0015); }
     z.assign(q.begin(), q.end()); raw = std::move(S.v); rawJ.assign(S.j, S.j + 60);
 
     // ── 把手、雕塑、部位的大小。方向一律寫成 [往外側, 往上, 往前]（公分）；正中央的部位，第一個數是人的右邊 ──
     static f32 stdHead = 0; { static std::once_flag o; std::call_once(o, [&] { BodyShape s; s.standard(); stdHead = s.size(*id("head")); }); } const f32 hr = size(*id("head")) / stdHead;
     auto at = [&](u32 v) { return raw[v]; }; auto dir = [](Vec3 v, f32 side) { return Vec3(v.x * side, v.y, -v.z); }; std::vector<Vec3> nrm; auto normals = [&]() { nrm.assign(raw.size(), Vec3()); for (size_t i = 0; i < B.quads.size(); i += 4) { const u32* f = &B.quads[i]; Vec3 n = cross(raw[f[2]] - raw[f[0]], raw[f[3]] - raw[f[1]]); for (int e = 0; e < 4; e++) nrm[f[e]] += n; } for (auto& n : nrm) n = norm(n); };
-    auto brush = [&](Vec3 c0, Vec3 push, f32 rad) { for (size_t i = 0; i < raw.size(); i++) { if (B.mat[i] > BodyBase::SOCK) continue; f32 d = len2(raw[i] - c0) / (rad * rad); if (d < 1) raw[i] += push * sq(1 - d); } };
+    auto brush = [&](Vec3 c0, Vec3 push, f32 rad, const std::vector<f32>* only = nullptr) { for (size_t i = 0; i < raw.size(); i++) { if (B.mat[i] > BodyBase::SOCK) continue; f32 d = len2(raw[i] - c0) / (rad * rad); if (d < 1) raw[i] += push * (sq(1 - d) * (only ? (*only)[i] : 1.0f)); } };
+    std::vector<f32> earW; auto ears = [&]() {                                  // 耳朵很薄，後面就是頭皮：推耳朵的時候只動耳朵，離根部 1 公分內漸漸變成不動
+        if (!earW.empty()) return; const auto& m = B.maskOf("ears"); std::vector<f32> D(raw.size(), 0); for (size_t h = 0; h < m.size(); h++) if (m[h] > 0.5f) D[B.head[h]] = 1; std::vector<std::pair<u32, u32>> E;
+        for (size_t i = 0; i < B.quads.size(); i += 4) for (int e = 0; e < 4; e++) { u32 a = B.quads[i + e], b = B.quads[i + (e + 1) % 4]; if (D[a] > 0 || D[b] > 0) E.push_back({a, b}); }
+        for (bool go = true; go;) { go = false; for (auto& e : E) { f32 l = dist(raw[e.first], raw[e.second]); if (D[e.first] > D[e.second] + l) D[e.first] = D[e.second] + l, go = true; if (D[e.second] > D[e.first] + l) D[e.second] = D[e.first] + l, go = true; } }
+        earW.resize(D.size()); for (size_t i = 0; i < D.size(); i++) earW[i] = msmooth(0, 0.010f, D[i]); };
     auto zoom = [&](int joint, const std::function<bool(int)>& mine, f32 s, bool withJoints) { Vec3 c0 = rawJ[(size_t)joint]; for (size_t i = 0; i < raw.size(); i++) { f32 g = 0; for (int e = 0; e < 4; e++) if (mine(B.skin[i].j[e])) g += B.skin[i].w[e]; if (g > 0) raw[i] += (raw[i] - c0) * ((s - 1) * g); } if (withJoints) for (int i = 0; i < 60; i++) if (i != joint && mine(i)) rawJ[(size_t)i] = c0 + (rawJ[(size_t)i] - c0) * s; };
     static const std::map<std::string, std::pair<std::string, bool>> PART = {{"eyes", {"eye", true}}, {"eye", {"eye", true}}, {"jaw", {"jaw", true}}, {"nose", {"nose", false}}, {"mouth", {"mouth", false}}, {"chin", {"chin", false}}, {"skull", {"skull", false}}, {"brows", {"brow", true}}, {"brow", {"brow", true}}, {"cheeks", {"cheek", true}}, {"cheek", {"cheek", true}}, {"ears", {"ear", true}}, {"ear", {"ear", true}}};
     if (!ed.isNull() && !ed.isArr()) ctx.error(where + ".edit", "要寫成一串：[ { \"part\": \"eyes\", \"scale\": 1.2 }, … ]");
@@ -197,7 +216,7 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
             if (P.empty()) { std::string a; for (auto& x : B.points) { std::string y = x.name; if (y.size() > 2 && y.substr(y.size() - 2) == ".L") continue; if (y.size() > 2 && y.substr(y.size() - 2) == ".R") y = y.substr(0, y.size() - 2); a += (a.empty() ? "" : "、") + y; } ctx.error(w2 + ".at", "不認得這個點「" + n + "」；可以用 " + a); continue; }
             const f32 rad = e.f("radius", 2) * 0.01f; if (rad < 0.002f || rad > 0.4f) { ctx.error(w2 + ".radius", "要在 0.2–40 公分之間"); continue; } if (!e.has("push")) { ctx.error(w2, "少了 push：推多少公分（一個數字＝沿著皮膚往外；三個數字＝[往外側, 往上, 往前]）"); continue; } if (e["push"].isNum()) normals(); const Vec3 off = e.vec3("offset", Vec3()) * 0.01f;
             std::vector<std::pair<Vec3, Vec3>> todo; for (auto& x : P) { Vec3 c0 = pointAt(B, x.first, at, rawJ.data()) + dir(off, x.second), ps; if (e["push"].isNum()) { u32 best = 0; f32 bd2 = 1e9f; for (size_t v = 0; v < raw.size(); v++) if (B.mat[v] == BodyBase::SKIN) { f32 d = len2(raw[v] - c0); if (d < bd2) { bd2 = d; best = (u32)v; } } ps = nrm[best] * (e["push"].f() * 0.01f); if (len2(off) > 0) c0 = raw[best]; } else ps = dir(e.vec3("push", Vec3()) * 0.01f, x.second); todo.push_back({c0, ps}); }
-            for (auto& x : todo) brush(x.first, x.second, rad);
+            const bool ear = n.rfind("ear", 0) == 0 || n.rfind("lobe", 0) == 0; if (ear) ears(); for (auto& x : todo) brush(x.first, x.second, rad, ear ? &earW : nullptr);
         } else ctx.error(w2, "每一項要有 part（一整塊：eyes、nose…）或 at（一個點：nose.tip…）");
     }
     if (fc.isArr()) for (auto& e : fc.a) if (e.a.size() >= 3) {                 // 舊寫法：頭表面要經過的點（左右, 高, 前；公尺），原點在兩眼高度、耳道的平面
@@ -205,6 +224,6 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     // 眼睛的關節跟著眼球走
     for (int s = 0; s < 2; s++) { Vec3 c0; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (raw[v].x > 0) == (s == 1)) { c0 += raw[v]; n++; } if (n) { Vec3 m0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == (s == 1)) m0 += B.mean[v]; rawJ[(size_t)(s ? HB_EYER : HB_EYEL)] = c0 / (f32)n + (B.joint[(size_t)(s ? HB_EYER : HB_EYEL)] - m0 / (f32)n); } }
     const f32 as = def.f("asymmetry", seed ? 0.6f : 0.0f); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * a[i]; }
-    finish(); return ctx.errors.size() == e0;
+    keepMouthIn(B, raw); finish(); return ctx.errors.size() == e0;
 }
 }  // namespace i2m

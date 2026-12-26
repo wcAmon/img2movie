@@ -7,6 +7,7 @@
 | | |
 |---|---|
 | 做場景 | 一個 `film.json`：地形、模型、角色、燈光、鏡頭 |
+| 做人 | 寫公分數，引擎從內部底模做出這個人；臉、體型、衣服、表情、說話、視線都能調，也能換成動物頭或機械手 |
 | 看 | `look` 算單格、和參考圖並排；`check` 指出寫錯的地方 |
 | 播放 | `play` 在瀏覽器裡播放、暫停、倒退、拖時間軸，攝影機可以自由移動 |
 | 輸出 | `render` 輸出 mp4，中斷可以接著算，只改一個鏡頭就只重算那個鏡頭 |
@@ -25,6 +26,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 ./build/img2movie play films/ruins/film.json                 # 開 http://127.0.0.1:8095
 ./build/img2movie look films/ruins/film.json --t 16 --compare # 和參考圖並排
+./build/img2movie person examples/people/film.json man        # 做人的工作台
 ./build/img2movie render films/ruins/film.json --out out/film.mp4
 
 ./build/img2movie new films/mine --ref 我的圖.jpg             # 從自己的圖開始
@@ -43,7 +45,9 @@ cmake -S . -B build -G Ninja && cmake --build build
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
 - `examples/`：小例子，各示範一類功能
 - `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器
-- [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**
+- `assets/`：人物底模、內建動作
+- [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**；做人另外看 [`docs/skills/person`](docs/skills/person/SKILL.md)
+- [`docs/design.md`](docs/design.md)：從照片到可以走進去的場景，整體設計和三個階段
 
 ## 環境變數
 
@@ -62,9 +66,14 @@ cmake -S . -B build -G Ninja && cmake --build build
 ./build/img2movie-tests GLB        # 名字含「GLB」的
 ```
 
+## 出處
+
+人物底模整理自 Google 的 [GNM](https://github.com/google/GNM)（Apache 2.0），只取網格、尺寸和表情的統計資料；`tools/human/make_base.py` 是產生它的程式，引擎執行時不需要 GNM。說明在 [`assets/human/NOTICE.md`](assets/human/NOTICE.md)。
+
 ## 限制
 
-- 人臉是程式造形，遠景與中景可信，大特寫看得出是電腦做的；沒有表情與口型。
+- 人是成人的底模，小孩目前做不好。大特寫的皮膚沒有毛孔和細紋，看得出是電腦做的。口型要自己寫，或用自動說話，不會照聲音對嘴。
+- `wear` 的衣服跟著身體動，不做布料模擬；很胖的人配動作很大的片段，手臂可能碰到身體。
 - 四足動物目前只有馬（走路）。
 - Blender 的貼圖會烘成頂點顏色，細字和精細圖樣會糊；形狀鍵、Draco 壓縮不支援。
 - 匯出到 Blender 時，程式算的花紋只剩平均顏色；會變形的角色停在指定的那一刻。

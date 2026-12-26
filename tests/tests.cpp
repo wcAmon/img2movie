@@ -27,7 +27,7 @@ static std::string gFilm = "films/ruins/film.json";
 
 static std::string tmpDir() { static std::string d; if (d.empty()) { char b[] = "/tmp/i2m-test-XXXXXX"; d = mkdtemp(b); atexit([] { std::error_code e; std::filesystem::remove_all(d, e); }); } return d; }
 static Json J(const char* t) { std::string e; Json j = Json::parse(t, &e); CHECK(e.empty(), "%s", e.c_str()); return j; }
-static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts"};
+static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles"};
 static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
 
 TEST(json1, "json 註解、結尾逗號、往返") {
@@ -83,6 +83,22 @@ TEST(body1, "人體 要的尺寸做得到，沒寫的不亂跑") {
     for (auto t : K) { Json j = J(t); GenCtx c; BodyShape s; CHECK(s.build(c, j, "p") && c.errors.empty(), "%s", c.errors.empty() ? "" : c.errors[0].c_str()); for (auto& n : j["body"].k) if (n != "sex" && n != "weight") CHECK(fabsf(of(s, n.c_str()) - j["body"][n].f()) < 0.15f, "%s 要 %.1f 做出 %.2f", n.c_str(), j["body"][n].f(), of(s, n.c_str())); f32 lo = 9, hi = -9; for (u32 q : s.b->quads) { lo = mmin(lo, s.p[q].y); hi = mmax(hi, s.p[q].y); } CHECK(fabsf((hi - lo) / s.k - s.height) < 0.003f && fabsf(lo - HUMAN_SOLE) < 0.004f, "身高 %.3f 做出 %.3f，腳底在 %.4f", s.height, (hi - lo) / s.k, lo); }
     { GenCtx c; BodyShape a, b; a.build(c, J(R"({"height":1.65})"), "a"); b.build(c, J(R"({"height":1.65,"body":{"legs":84}})"), "b"); CHECK(fabsf(of(a, "legs") - of(b, "legs")) > 1); for (auto n : {"waist", "hips", "chest", "upperArm", "neck", "head"}) CHECK(fabsf(of(a, n) - of(b, n)) < 1.5f, "只改腿長，%s 卻從 %.1f 變成 %.1f", n, of(a, n), of(b, n)); }
     { GenCtx c; BodyShape s; CHECK(!s.build(c, J(R"({"body":{"wasit":60}})"), "p") && c.errors.size() == 1 && c.errors[0].find("waist") != std::string::npos, "打錯字要說有哪些可以用"); }
+}
+TEST(body3, "人體 誇張的臉不會破，耳朵拉尖不動頭皮，單位寫錯會提醒") {
+    auto make = [](const char* j, BodyShape& s, GenCtx& c) { std::string e; return s.build(c, Json::parse(j, &e), "p"); }; const BodyBase& B = *BodyBase::get();
+    // 臉縮得很短、嘴唇很薄：口腔的內壁不能從嘴唇下面穿出來。從裡面往前看，每一點都要先碰到皮膚
+    { GenCtx c; BodyShape s; CHECK(make(R"({"seed":3,"height":1.55,"body":{"legs":73,"shoulders":33,"waist":58,"neck":27,"neckLength":11},"face":{"width":14,"jaw":9.6,"cheeks":13,"length":10,"mouth":3.6,"noseWidth":2.4,"noseLength":4.2,"eyeOpen":1.4,"eyeWidth":3.1,"lips":1.1},"edit":[{"part":"head","scale":1.3},{"part":"eyes","scale":1.6,"move":[0.2,-0.6,0]},{"part":"nose","scale":0.6},{"at":"cheek","push":0.35,"radius":3}]})", s, c), "%s", c.errors.empty() ? "" : c.errors[0].c_str());
+      std::vector<u32> t; for (size_t f = 0; f < B.quads.size(); f += 4) { const u32* q = &B.quads[f]; bool k = B.headOf[q[0]] >= 0; for (int i = 0; i < 4; i++) k &= B.mat[q[i]] == BodyBase::SKIN; if (k) for (int i : {0, 1, 2, 0, 2, 3}) t.push_back(q[i]); } Bvh V; V.build(s.p, t); int out = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::SOCK) { int n = 0; for (f32 a : {-0.4f, 0.0f, 0.4f}) n += !V.ray(s.p[v], norm(Vec3(a, 0, -1)), 0.4f).ok(); out += n == 3; } CHECK(out == 0, "口腔內壁有 %d 個點露在外面", out); }
+    // 耳朵拉尖 3.6 公分：只有耳朵動，後面的頭皮不動
+    { GenCtx c; BodyShape a, b; make(R"({"seed":21})", a, c); make(R"({"seed":21,"edit":[{"at":"ear","push":[1.0,3.6,-1.6],"radius":2.4}]})", b, c); const auto& m = B.maskOf("ears"); f32 ear = 0, rest = 0; for (size_t h = 0; h < m.size(); h++) { f32& x = m[h] > 0.5f ? ear : rest; x = mmax(x, dist(a.raw[B.head[h]], b.raw[B.head[h]])); } CHECK(ear > 0.035f && rest < 1e-5f, "耳朵動了 %.1f 公分、旁邊動了 %.2f 公釐", ear * 100, rest * 1000); }
+    { GenCtx c; BodyShape s; make(R"({"body":{"waist":30}})", s, c); CHECK(c.notes.size() == 1, "腰圍 30 公分要提醒"); GenCtx d; make(R"({"body":{"sex":"male","waist":112,"shoulders":54},"face":{"jaw":14}})", s, d); CHECK(d.notes.empty() && d.errors.empty(), "合理的尺寸不該提醒：%s", d.notes.empty() ? "" : d.notes[0].c_str()); }
+}
+TEST(beard, "鬍子 三種都長在該長的地方") {
+    auto roots = [](const char* st, int& n, f32& side, f32& low, f32& high) { GenCtx c; c.materials = stdMaterials(); std::string e; Json j = Json::parse(strf("{\"make\":\"human\",\"seed\":14,\"body\":{\"sex\":\"male\"},\"hairStyle\":\"none\",\"beard\":0.02,\"beardStyle\":\"%s\"}", st), &e); HumanBuild B; buildHuman(c, j, B, "p"); buildHairdo(c, j, B, "p"); const HairSet& H = B.hair;
+        n = (int)H.strands.size(); side = 0; low = 1; high = -1; for (const HairStrand& s : H.strands) { Vec3 r = s.off; for (int z = 0; z < 3; z++) r += H.rest[s.g[z] * (size_t)H.pts] * s.w[z]; r = B.shape.face.toQ(r); side = mmax(side, fabsf(r.x)); low = mmin(low, r.y); high = mmax(high, r.y); } return c.errors.size(); };
+    int n; f32 side, low, high; CHECK(!roots("mustache", n, side, low, high) && n > 2500 && side < 0.040f && low > -0.075f, "八字鬍只在嘴唇上面：%d 根、往旁邊 %.1f 公分、最低 %.1f 公分", n, side * 100, low * 100);
+    CHECK(!roots("goatee", n, side, low, high) && n > 3000 && side < 0.042f && low < -0.100f, "山羊鬍不長到兩頰：%d 根、往旁邊 %.1f 公分", n, side * 100);
+    CHECK(!roots("full", n, side, low, high) && n > 15000 && side > 0.055f && high > 0.0f, "落腮鬍要接到鬢角：%d 根、最高 %.1f 公分", n, high * 100); CHECK(roots("abc", n, side, low, high) == 1, "打錯字要說");
 }
 TEST(body2, "人體 骨架擺成 T 字，皮膚就是 T 字") {
     GenCtx c; BodyShape s; s.build(c, J(R"({"height":1.72,"seed":5,"body":{"sex":"male"}})"), "p"); Skeleton k; s.skeleton(k); CHECK(k.b.size() == HB_COUNT); Pose P; P.w.resize(HB_COUNT); for (int i = 0; i < HB_COUNT; i++) P.w[(size_t)i] = Xf(s.jt[i], Quat()); s.twist(P); std::vector<Mat34> M; s.bones(P, M); auto T = s.tpose(); f32 e = 0; for (size_t v = 0; v < T.size(); v++) { Vec3 q; for (int n = 0; n < 4; n++) q += M[s.b->skin[v].j[n]].pt(s.p[v]) * s.b->skin[v].w[n]; e = mmax(e, dist(q, T[v])); } CHECK(e < 2e-5f, "最多差 %.5f 公釐", e * 1000);

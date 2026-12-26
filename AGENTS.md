@@ -22,6 +22,7 @@ img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、
 img2movie look film.json --set sky.elevation=20          # 試參數，不改檔案
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
 img2movie model film.json 名稱 --views 4                 # 單獨看一個模型
+img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
 img2movie list                                           # 所有生成器、角色、材質、內建動作與參數
 ```
 
@@ -80,20 +81,25 @@ img2movie list                                           # 所有生成器、角
 
 **人**（`make: human`）：站著用 `at`、`turn`；走路用 `path`、`start`、`speed`、`motion`。
 
+> **要做人，先讀 [`docs/skills/person/SKILL.md`](docs/skills/person/SKILL.md)**：怎麼從照片量尺寸、每個尺寸的一般範圍、臉和衣服怎麼改、常見毛病。這裡只列欄位。
+
 ```jsonc
-{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "height": 1.75,
-  "body": { "sex": "male", "weight": 0.2 }, "skinTone": "#c99a78",
-  "hairStyle": "short", "hairColor": "#2a1c14", "beard": 0.004,
-  "wear": [ { "kind": "shirt", "color": "#b03030", "check": 0.05 }, { "kind": "jeans" }, { "kind": "sneakers" } ],
-  "pose": "stand", "gaze": [ { "t": 0, "at": "小美.head" } ],
-  "hands": { "right": { "grip": "point" } } }
+{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "seed": 7, "height": 1.75,          // seed：換一個數字就換一張臉
+  "body": { "sex": "male", "weight": 0.2, "shoulders": 43 }, "face": { "jaw": 12.6 },            // 公分；沒寫的自動補成自然的比例
+  "skinTone": "#c99a78", "hairStyle": "short", "hairColor": "#2a1c14", "beard": 0.004,
+  "wear": [ { "kind": "shirt", "color": "#b03030", "check": 0.05 }, "jeans", "sneakers" ],
+  "expression": [ { "t": 0, "smile": 0.2 }, { "t": 2, "talk": 0.7 } ],
+  "pose": "stand", "gaze": "小美.head", "hands": { "right": { "grip": "point" } } }
 ```
 
+- `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`。
 - `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`。沒寫就穿素色衣褲。
 - `dress: true` 是參考片那套會飄的多層洋裝（布料模擬）；`wear` 的衣服跟著身體動，不做模擬。
 - `hairStyle`：long、short、bob、ponytail、bun、none。
+- `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。眨眼和細微的眼動是自動的。
+- `gaze`：看著誰（`"小美.head"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }]`。
 - `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
-- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。
+- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。
 - `on: "車"`：坐在、站在別的角色上，跟著走。
 
 **馬**（`make: horse`）走 `path`。**韁繩**（`make: reins`）連馬嘴和手。
@@ -112,7 +118,7 @@ img2movie list                                           # 所有生成器、角
   { "t": 5, "at": { "of": "阿明", "offset": [1, 1.5, 3] }, "look": "阿明.head", "fov": 30 } ] } ]
 ```
 
-`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ of, offset }` 就是跟拍。人臉用 20–30 度、離 2 公尺以上比較好看。
+`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ of, offset }` 就是跟拍。人臉用 15–30 度、離 2 公尺以上比較好看。
 
 播放器裡也能擺鏡頭：自由移動、加鏡頭點、存檔（在 `cameras/`），再用 `render --shots 檔案` 輸出，或把內容貼進 `shots`。
 
@@ -138,7 +144,8 @@ img2movie list                                           # 所有生成器、角
 |---|---|
 | 畫面整片糊綠、糊黑 | 鏡頭貼在葉子或牆上。用 `--pick` 看是什麼 |
 | 全黑、全白 | `exposure`；或鏡頭在牆裡、地底 |
-| 腳滑 | `strideScale` 和 `speed` 不配 |
+| 走路像快轉或慢動作 | `speed` 和動作不配：stroll 約 1.1、walk 約 1.3 |
+| 人剛好閉著眼睛 | 自動眨眼。換一個 `t`，或 `"blink": false` |
 | 手沒碰到東西 | 太遠，手臂搆不到；移近或改 `offset` |
 | 第一次很慢 | 在生模型和烘布料；第二次讀快取 |
 | 整台電腦變慢、程式被殺 | 記憶體不足。大場景匯出要 `--keep`；用 `systemd-run --user --scope -p MemoryMax=8G 指令` 設上限 |

@@ -13,7 +13,7 @@ bool WalkClip::load(const std::string& dir, const Skeleton& sk, f32 ss, std::str
     // 著地：腳趾速度小
     auto planted = [&](int s, int t) { if (t <= 0 || t >= T - 1) return false; Vec3 d = toe[s][(size_t)t + 1] - toe[s][(size_t)t - 1]; return len(xz(d)) * fps * 0.5f < 0.40f; };
     std::vector<int> mid; for (int t = 1; t < T; t++) if (planted(0, t) && !planted(0, t - 1)) { int e = t; while (e < T && planted(0, e)) e++; if (e - t > 6 && t > 24 && e < T - 24) mid.push_back((t + e) / 2); t = e; }
-    if (mid.size() < 2) { *err = dir + "：找不到至少兩步完整的走路"; return false; }
+    if (mid.size() < 2) { *err = dir + "：找不到至少兩步完整的走路。走路線（path）只能用走路的片段，例如 stroll、walk；跑步、跳舞這些寫 at 和 motion，不要寫 path"; return false; }
     int t0 = mid.front(), t1 = mid.back(), per = (t1 - t0) / (int)(mid.size() - 1), n = t1 - t0;
     // 平滑的中心線（一個步幅的移動平均）
     std::vector<Vec3> c((size_t)T); for (int t = 0; t < T; t++) { int h = mmin(per / 2, mmin(t, T - 1 - t)); Vec3 m; for (int k = -h; k <= h; k++) m += root[(size_t)(t + k)]; c[(size_t)t] = m / (f32)(2 * h + 1); c[(size_t)t].y = 0; }

@@ -157,6 +157,5 @@ template <class F> static void skinT(const Model& m, const std::vector<Mat34>& M
 void skinMesh(const Model& m, const std::vector<Mat34>& M, SkinOut o) { skinT(m, M, [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }); }
 void skinMesh(const Model& m, const std::vector<Mat34>& M, SkinOut o, const std::vector<Vec3>& P, const std::vector<Vec3>& N, const std::vector<Vec2>& U) { skinT(m, M, [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }, P.data(), N.data(), U.data()); }
 void skinMesh(const Model& m, const Pose& ps, SkinOut o) { skinT(m, boneMats(m, ps), [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }); }
-void skinMesh(const Model& m, const Pose& ps, Mesh& o) { o = m.mesh; skinT(m, boneMats(m, ps), [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.n[i] = n; o.uv[i] = uv; }); }
 
 }  // namespace i2m

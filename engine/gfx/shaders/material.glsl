@@ -247,7 +247,7 @@ Surf evalSurf(HitI h, vec3 ro, vec3 rd, float cone) {
         case K_SKIN: mSkin(s, m, po, vc, ax, I.seed, fp, nm); break;
         case K_HAIR: {
             s.T = normalize(L * octDec(uv)); float r = ax.y, t = ax.x;                       // t：根→梢
-            s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y, (fract(r * 7.31) - 0.5) * 0.30, 0.0); break; }
+            s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y * (1.0 - 0.86 * ax.z), (fract(r * 7.31) - 0.5) * 0.30, 0.0); break; }
         case K_COAT: s.T = normalize(L * octDec(uv)); mCoat(s, m, po, vc, ax, I.seed, fp, nm); break;
         case K_CLOTH: {
             vec2 q0 = unpackHalf2x16(a0.uv), d1 = unpackHalf2x16(a1.uv) - q0, d2 = unpackHalf2x16(a2.uv) - q0; float det = d1.x * d2.y - d1.y * d2.x; vec3 e1 = L * (p1 - p0), e2 = L * (p2 - p0), Tu = vec3(0), Tv = vec3(0);

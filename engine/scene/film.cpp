@@ -164,6 +164,7 @@ bool Film::open(const Json& d, const std::string& p) {
     if (lamps.size() > 16) warnings.push_back(strf("lights 有 %zu 盞，只會用前 16 盞", lamps.size()));
     parseShots(doc["shots"], shots, "shots");
     if (shots.empty()) { Shot s; s.to = duration; s.name = "預設"; CamKey k; k.at = Json::vec(Vec3(0, 1.6f, 6)); k.look = Json::vec(Vec3(0, 1, 0)); s.keys.push_back(k); shots.push_back(s); }
+    for (auto& n : ctx.notes) warnings.push_back(n);
     std::vector<std::string> un; doc["shots"].markAll(); doc.unused("", un); if (ctx.errors.empty()) for (auto& u : un) warnings.push_back("沒有用到的欄位：" + u);      // 有錯的時候讀到一半就停了，沒讀到的欄位不算多餘
     if (world.useCache) { const char* g = getenv("I2M_CACHE_GB"); size_t n = trimCache(world.cacheDir, {".mdl", ".pts"}, (u64)((g ? atof(g) : 2.0) * 1e9)); if (n) VLOG("清掉 %zu 個很久沒用的快取檔", n); }
     size_t nt = 0; for (auto& i : items) { nt += i.model->mesh.tris(); for (auto& q : i.model->parts) nt += q.mesh.tris(); }

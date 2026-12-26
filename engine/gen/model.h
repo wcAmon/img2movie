@@ -41,6 +41,8 @@ struct GenCtx {
     std::function<const Model*(const Json& ref, const std::string& where)> model;         // 影片裡的模型（名字或 { make: … }）；給 group 與會動的物件用
     std::vector<std::string> errors;
     void error(const std::string& where, const std::string& what) { errors.push_back(where + "：" + what); }
+    std::vector<std::string> notes;                                           // 提醒：做得出來，但很可能不是想要的
+    void note(const std::string& where, const std::string& what) { notes.push_back(where + "：" + what); }
     u32 slot(Model& m, const std::string& name, const std::string& where = "");           // 材質名 → 這個模型的材質槽
     u32 slot(Model& m, const std::string& name, Vec3 color, const std::string& where);      // 同一種材質換底色（第二色照原本的深淺比例）
 };
@@ -56,7 +58,6 @@ std::map<std::string, Material> stdMaterials();                               //
 struct Pose { std::vector<Xf> w; };
 struct SkinOut { Vec3* p; Renderer::DynMap::A* a; };
 void skinMesh(const Model& m, const Pose& pose, SkinOut out);                 // 線性混合蒙皮，法線與順毛方向一起轉
-void skinMesh(const Model& m, const Pose& pose, Mesh& out);
 void skinMesh(const Model& m, const std::vector<Mat34>& bones, SkinOut out);    // 骨頭矩陣直接給（GLB）
 void skinMesh(const Model& m, const std::vector<Mat34>& bones, SkinOut out, const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Vec2>& uv);      // 蒙皮之前的位置、法線、uv 另外給（臉有表情的時候）
 
