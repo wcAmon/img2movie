@@ -54,7 +54,7 @@ struct Stuck { u32 v0, n; Pin at; bool lash; };                               //
 struct Lap { u32 v; f32 x, dz; Vec3 n; };                                    // 坐下來的時候，裙子前片往腿上塌多少（靜止座標的 +Z）、法線因此改變多少
 struct HumanBuild { std::vector<Lap> lap; std::vector<Vec2> lapTop;
     std::vector<Garment> wear; std::vector<Buttons> buttons;
-    Model m; HumanShape shape; HairSet hair; bool noHead = false;                              // noHead：頭拿掉了（hide），頭髮、眉毛都不做
+    Model m; HumanShape shape; HairSet hair; bool noHead = false, shod = false;                // noHead：頭拿掉了（hide），頭髮、眉毛都不做；shod：腳底有鞋底（鞋子、涼鞋，或腳換成別的零件）
     Subdiv fine; std::vector<u32> fineOf; std::vector<Stuck> stuck; std::vector<std::pair<u32, Pin>> beard;            // beard：鬍子的引導髮（第幾根）釘在臉上的哪裡； fine：m.mesh 最前面的 fine.size() 個頂點就是底模細分的結果；fineOf：底模的頂點 → 它在網格裡的編號（被衣服蓋掉的是 ~0）
 };
 inline const std::vector<Vec2>& wrapEdge() { static const std::vector<Vec2> w = {{1.055f, -0.150f}, {1.10f, -0.118f}, {1.15f, -0.085f}, {1.22f, -0.034f}, {1.285f, 0.010f}, {1.34f, 0.038f}, {1.40f, 0.063f}, {1.478f, 0.086f}}; return w; }      // 洋裝交疊的領口：高度（不含鞋底）→ 離中線多遠；V 字最低點約在 1.27

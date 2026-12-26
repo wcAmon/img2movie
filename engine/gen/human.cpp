@@ -113,7 +113,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     std::vector<u8> hid(D.t.size(), 0); parallelFor(hid.size(), [&](size_t i) {
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
         hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
-    { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
+    { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; B.shod |= h[HB_FOOTL] || h[HB_FOOTR]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
     std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];
@@ -139,7 +139,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
         mk(s ? "hand.L" : "hand.R", H, hole); mk(s ? "thumb.L" : "thumb.R", H, hole - half); mk(s ? "pinky.L" : "pinky.R", H, hole + half); mk(s ? "foot.L" : "foot.R", A, Vec3(J[A].x, 0.04f, J[A].z - 0.06f));      // 拳頭的中心與兩端（握的東西從這裡穿過）
     }
     if (general) buildWear(c, j, B, where);
-    if (j.boolean("sandals", !general)) {                                     // 涼鞋
+    if (j.boolean("sandals", !general)) { B.shod = true;                      // 涼鞋
         u32 lea = c.slot(M, j.str("sandalMat", "leather"), where); const Vec3 A = D.b.jt[HB_FOOTR];
         for (int s = 0; s < 2; s++) {
             f32 g = s ? -1.0f : 1.0f, X = A.x; auto P = [&](f32 x, f32 y, f32 f) { return Vec3(g * (X + x), y, -f); };

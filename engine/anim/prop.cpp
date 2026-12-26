@@ -61,7 +61,7 @@ struct PropActor : Actor {
     Mat34 place(f32 t) const {                                                // 主體在哪裡（不含拿在手上）
         Key k = body.at(t); if (base) k.at.z = -k.at.z; /* 相對別的角色：[右, 高, 前] */ Mat34 m = mtrs(k.at, quatOf(k.turn), k.sc);
         if (bobT > 0 && (bobUp != 0 || bobRoll != 0 || bobPitch != 0)) { f32 w = TAU / bobT; m = m * mtrs(Vec3(0, bobUp * (0.7f * sinf(t * w) + 0.3f * sinf(t * w * 1.73f + 1)), 0), qx(bobPitch * (0.7f * sinf(t * w * 0.83f + 0.6f) + 0.3f * sinf(t * w * 1.9f))) * qz(bobRoll * (0.75f * sinf(t * w * 0.71f + 2) + 0.25f * sinf(t * w * 1.6f)))); }
-        if (onPath) { f32 d = path.dist(t); Xf x = path.at(*W, d, 1.0f); if (fly) { Vec3 p = path.line->at(d), f = path.line->at(d + 0.2f) - path.line->at(d - 0.2f); Vec3 g = path.line->dir(d); x = Xf(p + cross(g, Vec3(0, 1, 0)) * path.side, qlook(g) * qx(atan2f(f.y, mmax(1e-4f, len(xz(f)))))); } m = mtrs(x.p, x.q) * m; }
+        if (onPath) { f32 d = path.dist(t); Xf x = path.at(*W, d, 1.0f); if (fly) { Vec3 p = path.line->at(d), f = path.line->at(d + 0.2f) - path.line->at(d - 0.2f); Vec3 g = path.dir(d); x = Xf(p + cross(g, Vec3(0, 1, 0)) * path.side, qlook(g) * qx(atan2f(f.y, mmax(1e-4f, len(xz(f)))))); } m = mtrs(x.p, x.q) * m; }
         if (base) { Xf b = base->root(t); m = mtrs(b.p, b.q) * m; }
         return m;
     }
@@ -69,7 +69,7 @@ struct PropActor : Actor {
     template <class Ask> void state(f32 t, State& s, Ask&& ask) const {
         Mat34& cur = s.cur; cur = place(t); if (holder) { Xf h; f32 k = ease((t - h0) / hBlend + 1) * ease((h1 - t) / hBlend + 1); if (h0 < -1e8f && h1 > 1e8f) k = 1; if (k > 0 && ask(&h)) { if (upright > 0) h.q = slerp(h.q, holder->root(t).q, upright);      /* 傘、杯子、提燈：保持直立，只跟著人轉向 */ Mat34 m = mtrs(h.p, h.q) * mtrs(hAt, quatOf(hTurn), body.at(t).sc); if (k >= 1) cur = m; else for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) cur.m[r][c] = mlerp(cur.m[r][c], m.m[r][c], k); } }
         if (glb) { f32 u = clipFrom + t * clipSpeed, L = clip < 0 ? glb->togetherLen : glb->anim[(size_t)clip].len; if (clipLoop && L > 0) { u = fmodf(u, L); if (u < 0) u += L; } glb->pose(clip, u, s.node); } s.now.clear();
-        f32 d = onPath ? path.dist(t) : 0, turn = 0; if (!trav.empty()) { f32 x = mclamp(t * 60, 0.0f, (f32)trav.size() - 1.001f); size_t i = (size_t)x; d = mlerp(trav[i], trav[mmin(i + 1, trav.size() - 1)], x - i); } if (onPath) { Vec3 a = path.line->dir(d - 0.6f), b = path.line->dir(d + 1.4f); turn = atan2f(cross(a, b).y, dot(a, b)); }
+        f32 d = onPath ? path.dist(t) : 0, turn = 0; if (!trav.empty()) { f32 x = mclamp(t * 60, 0.0f, (f32)trav.size() - 1.001f); size_t i = (size_t)x; d = mlerp(trav[i], trav[mmin(i + 1, trav.size() - 1)], x - i); } if (onPath) { Vec3 a = path.dir(d - 0.6f), b = path.dir(d + 1.4f); turn = atan2f(cross(a, b).y, dot(a, b)); }
         for (auto& p : pc) {
             Key k = p.tr.at(t); Mat34 m = mtrs(k.at, quatOf(k.turn), k.sc); if (p.steer != 0) m = m * mtrs(Vec3(), qy(mclamp(turn * p.steer * 1.4f, -0.7f, 0.7f)));
             f32 a = p.spin * DEG * t; if (p.roll > 0) a -= d / p.roll; if (a != 0) m = m * mtrs(Vec3(), qaxis(p.axis, fmodf(a, TAU))); s.now.push_back(p.node >= 0 ? cur * s.node[(size_t)p.node] : (p.up >= 0 ? s.now[(size_t)p.up] : cur) * m);

@@ -20,10 +20,10 @@ f32 Follow::dist(f32 t) const {
     if (t > x) d += (t - x) * speed.back().y;
     return d;
 }
+// 高度取前後一段路的平均。取樣的點固定在路上，只有權重跟著走：點跟著走的話，每越過一次台階的邊緣，高度就會跳一下
 Xf Follow::at(const World& w, f32 d, f32 sm) const {
-    Vec3 p = line->at(d), f = line->dir(d); Vec3 rt = cross(f, Vec3(0, 1, 0)); p += rt * side;
-    f32 h = 0, k = 0; const int N = 7; for (int i = 0; i < N; i++) { f32 u = (f32)i / (N - 1) * 2 - 1, g = 1 - 0.75f * u * u; Vec3 q = line->at(d + u * sm) + rt * side; h += g * (w.ground ? w.floor(q.x * sc, q.z * sc, w.ground->height(q.x * sc, q.z * sc) + 0.15f) / sc : 0); k += g; }
-    p.y = h / k; return Xf(p, qlook(f), 1);
+    Vec3 p = on(d, side); f32 h = 0, k = 0; if (w.ground) { const f32 r = 1.4f * sm, st = mmin(0.10f, r / 6); for (int i = (int)ceilf((d - r) / st); i * st < d + r; i++) { const Vec3 q = on(i * st, side) * sc; const f32 g = sq(1 - sq((i * st - d) / r)); h += g * w.floor(q.x, q.z, w.ground->height(q.x, q.z) + 0.15f) / sc; k += g; } }
+    p.y = k > 0 ? h / k : 0; return Xf(p, qlook(dir(d)), 1);
 }
 void PointCache::sample(f32 t, std::vector<Vec3>& o) const {
     o.resize(n); f32 x = mclamp((t - t0) * fps, 0.0f, (f32)(frames - 1)); int i = mmin((int)x, frames - 2); f32 u = x - i; const Vec3 *a = &p[(size_t)i * n], *b = a + n;

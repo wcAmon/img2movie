@@ -196,6 +196,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 - 站著：`"pose": "stand"`；坐著：`"pose": "sit", "seat": 0.45`（椅面高度，公尺）。
 - 動起來：`"motion": "talk"`（bow、cheer、clap、dance、idle、look-around、pickup、point、run、stroll、talk、walk、wave），或用 `img2movie motion` 從文字做新的。沒事做的人用 `idle`，比 `stand` 自然。
 - 走路線：`path`、`start`、`speed`、`motion`（stroll 或 walk）。腳步照走過的距離擺，什麼速度都不會滑，但差太多會像快轉：stroll 約 1.1、walk 約 1.3 最自然。`run` 不能走路線，用 `at`＋`motion` 直接播。
+- 路線可以上下台階：石階、樓梯、平台在 `place` 寫 `"floor": true`，路線從上面經過就好，不必寫高度，多高的樓梯都可以。一般的樓梯（一階深 0.29）寫 `"strideScale": 0.45, "speed": 0.55`，一步剛好一階；不寫會一次跨兩三階。
 
 ## 手、拿東西
 

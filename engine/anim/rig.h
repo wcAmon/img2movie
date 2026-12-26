@@ -15,7 +15,9 @@ struct Rig {                                                                  //
 struct Follow {                                                               // 沿路線走：走了幾公尺 ↔ 時間
     const Polyline* line = nullptr; f32 start = 0, side = 0, sc = 1; std::vector<Vec2> speed{{0, 1.1f}};      // sc：路線的座標要乘多少才是世界座標（把人放大縮小用）
     f32 dist(f32 t) const;                                                    // 第 t 秒走到幾公尺（速度曲線積分）
+    Vec3 dir(f32 d) const { const Vec3 v = xz(line->at(d + 0.25f / sc) - line->at(d - 0.25f / sc)); return len2(v) > 1e-8f ? norm(v) : line->dir(d); }      // 朝哪裡走：前後各 25 公分連起來，連續地轉（Polyline::dir 在每個折點會跳半度，離路中線越遠看得越清楚）
     Xf at(const World& w, f32 d, f32 smooth) const;                           // 走了 d 公尺時的位置與朝向；高度取前後 smooth 公尺的平均
+    Vec3 on(f32 d, f32 across) const { return line->at(d) + cross(dir(d), Vec3(0, 1, 0)) * across; }         // 路上 d 公尺、偏右 across 公尺的地方（高度是路線自己的）
 };
 
 // 逐格快取：每格 n 個點，世界座標。查詢時在兩格之間內插

@@ -120,6 +120,21 @@ TEST(shoulder, "姿勢 手臂放下，鎖骨跟著往下；手臂的方向照寫
     f32 c, k; Vec3 a, b; CHECK(ang("\"stand\"", c, a) && c < -12 && c > -24, "站著的時候鎖骨 %.1f 度（真人 -10 到 -20）", c); CHECK(ang("\"sit\"", c, b) && c < -8, "坐著的時候鎖骨 %.1f 度", c);
     CHECK(ang("{\"base\":\"stand\",\"RightShoulder\":[0,0,-4]}", k, b) && k > -8 && dot(a, b) > 0.95f, "自己寫了肩膀就照寫的：%.1f 度", k); CHECK(ang("{\"base\":\"stand\",\"RightArm\":[0,0,64]}", c, b) && c > 4 && b.y > 0.8f, "舉手的時候鎖骨往上：%.1f 度、手臂朝上 %.2f", c, b.y);
 }
+TEST(steps, "走路 上下台階、轉彎，身體和腳不會忽然跳一下") {
+    Film F; F.world.useCache = false; std::string e; Json d = Json::parse(R"({"title":"x","duration":7,"ground":{"noise":0},"paths":{"p":[[0,4],[0.5,1.5],[0,-1],[-0.6,-3.5],[0.4,-8]]},
+        "models":{"s":{"make":"stairs","steps":5,"width":2.9,"rise":0.084,"run":0.34,"seed":2},"t":{"make":"shape","material":"concrete","parts":[{"box":[2.9,0.42,2.0],"at":[0,0.21,0]}]}},
+        "place":[{"model":"s","at":[0,0,0],"floor":true},{"model":"t","at":[0,0,-2.7],"floor":true},{"model":"s","at":[0,0,-5.4],"turn":180,"floor":true}],
+        "actors":[{"id":"a","make":"human","path":"p","motion":"stroll","start":1,"hairStyle":"none","wear":["tshirt","jeans"]},{"id":"h","make":"horse","path":"p","side":0.6,"start":1.5}]})", &e);
+    CHECK(F.open(d, "x.json"), "%s", F.ctx.errors.empty() ? e.c_str() : F.ctx.errors[0].c_str()); if (F.actors.size() != 2) return; const int m = F.actors[0]->id == "a" ? 0 : 1; Actor &A = *F.actors[(size_t)m], &H = *F.actors[(size_t)(1 - m)]; f32 top[4] = {}, high = 0; Vec3 q[4][4];
+    for (int i = 0; i < 7 * 240; i++) { F.evalActors(i / 240.0f); Xf x; const char* N[] = {"Hips", "RightFoot", "LeftFoot"}; for (int k = 0; k < 4; k++) { Vec3 p; if (k < 3) { A.frame(N[k], &x); p = x.p; } else H.mark("head", &p); for (int s = 0; s < 3; s++) q[k][s] = q[k][s + 1]; q[k][3] = p; if (i > 3) { const Vec3 a = q[k][1] - q[k][0], b = q[k][2] - q[k][1], c = q[k][3] - q[k][2]; top[k] = mmax(top[k], mmin(len(b - a), len(b - c))); } } high = mmax(high, q[0][3].y); }
+    CHECK(high > 1.2f, "有走上台階：臀部最高 %.2f 公尺", high); CHECK(top[0] < 0.002f && top[3] < 0.002f, "1/240 秒裡的突跳：人 %.1f、馬的頭 %.1f 公釐", top[0] * 1000, top[3] * 1000); CHECK(top[1] < 0.005f && top[2] < 0.005f, "腳的突跳：右 %.1f、左 %.1f 公釐", top[1] * 1000, top[2] * 1000);
+}
+TEST(ground, "站著 赤腳、穿鞋都踩在地上") {
+    Film F; F.world.useCache = false; std::string e; Json d = Json::parse(R"({"title":"x","duration":1,"ground":{"noise":0},"actors":[
+        {"id":"a","make":"human","at":[0,0],"motion":"idle","hairStyle":"none","wear":["tshirt","shorts"]},{"id":"b","make":"human","at":[1,0],"height":1.8,"motion":"idle","hairStyle":"none","wear":["tshirt","shorts","sneakers"]},{"id":"c","make":"human","at":[2,0,0],"height":1.5,"motion":"idle","hairStyle":"none","wear":["tshirt","shorts"]}]})", &e);
+    CHECK(F.open(d, "x.json"), "%s", F.ctx.errors.empty() ? e.c_str() : F.ctx.errors[0].c_str()); F.evalActors(0.5f); std::vector<Vec3> P; std::vector<Renderer::DynMap::A> A;
+    for (auto& a : F.actors) { f32 lo[2] = {1, 1}; const Vec3 r = a->root(0.5f).p; P.resize(a->parts()[0].verts); A.resize(P.size()); a->write(0, {P.data(), A.data()}); for (auto& p : P) { f32& l = lo[p.x > r.x]; l = mmin(l, p.y); } CHECK(mmin(lo[0], lo[1]) > -0.006f && mmax(lo[0], lo[1]) < 0.004f, "%s：左腳 %.1f、右腳 %.1f 公釐", a->id.c_str(), lo[0] * 1000, lo[1] * 1000); }
+}
 TEST(follow, "衣服 袖口跟著手腕、褲腳跟著腳踝") {
     Film F; F.world.useCache = false; if (!F.open(J(R"({"title":"x","duration":1,"actors":[
         {"id":"a","make":"human","at":[0,0],"hairStyle":"none","seed":3,"wear":["shirt","trousers"],"pose":"stand"},

@@ -78,7 +78,7 @@ img2movie list                                           # 所有生成器、角
 
 ### 擺放
 
-`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面。大量撒植物的寫法見 `films/ruins/film.json`。
+`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。大量撒植物的寫法見 `films/ruins/film.json`。
 藤蔓、苔蘚、鋪石是「世界模型」：直接用 `on` 指定長在哪些 `id` 上，不必擺。
 
 ### 角色
