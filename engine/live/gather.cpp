@@ -49,19 +49,30 @@ static void fillBuried(LiveGrid& g, std::vector<u8> ok) {
     }
 }
 
+// 只放一次的藤蔓：每片葉子有自己的亮度。一片量幾個地方（第一個朝背面，其餘朝正面）；看得到的多半是沒被蓋住的部分，所以越亮的點算得越重
+static const int OWN = 5; static const f32 OWN_AT[OWN][2] = {{0, 0.45f}, {0, 0.25f}, {-0.25f, 0.5f}, {0.25f, 0.5f}, {0, 0.78f}};
+static f32 lum(Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }
+static f32 leafLit(const BakeLight* b) { f32 s = 0, w = 1e-9f; for (int k = 1; k < OWN; k++) { const f32 e = lum(b[k].c[0]); s += e * e; w += e; } return s / w; }
+// 固定網格的一個角也不只量一點：角的光會一路漸層到隔壁的角，所以量的是「這個角管的那一片」，越靠近算得越重；葉縫裡露出來的牆同樣是越亮的點越看得到
+static const int VERT = 6;
 bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
-    setGrids(F, S, o); std::vector<BakePoint> pts; const f64 t0 = nowSec();
+    setGrids(F, S, o); std::vector<BakePoint> pts, vp; std::vector<f32> vw; Rng rng(7); const f64 t0 = nowSec();
     // 一、固定網格的每個頂點
-    for (auto& t : S.items) { const LiveSrcModel& m = S.models[t.model]; if (!m.lit) continue; t.light = (u32)pts.size(); for (size_t k = 0; k < m.solid.verts(); k++) { BakePoint b; b.p = t.xf.pt(m.solid.p[k]); b.n = t.xf.nrm(m.solid.n[k]); b.r = 0.012f; pts.push_back(b); } }
-    const size_t nv = pts.size();
+    size_t nv = 0; for (auto& t : S.items) { const LiveSrcModel& m = S.models[t.model]; if (!m.lit) continue; t.light = (u32)nv; const Mesh& M = m.solid; nv += M.verts();
+        std::vector<u32> at(M.verts() + 1, 0), of(M.idx.size()); for (u32 i : M.idx) at[i + 1]++; for (size_t i = 0; i < M.verts(); i++) at[i + 1] += at[i]; { std::vector<u32> c(at.begin(), at.end() - 1); for (u32 i = 0; i < M.idx.size(); i++) of[c[M.idx[i]]++] = i; }
+        for (size_t k = 0; k < M.verts(); k++) for (int q = 0; q < VERT; q++) {
+            Vec3 p = M.p[k], n = M.n[k]; f32 w = 1; const u32 deg = at[k + 1] - at[k];
+            if (q && deg) { const u32 e = of[at[k] + mmin(deg - 1, (u32)((f32)deg * ((f32)(q - 1) + rng.f()) / (f32)(VERT - 1)))], T = e / 3 * 3, j = e % 3, a = M.idx[T + (j + 1) % 3], c = M.idx[T + (j + 2) % 3]; const f32 r = sqrtf(rng.f()), s = rng.f(), l1 = r * (1 - s), l2 = r * s; w = 1 - r; p = p * w + M.p[a] * l1 + M.p[c] * l2; n = norm(n * w + M.n[a] * l1 + M.n[c] * l2); w = mmax(w, 0.02f); }
+            BakePoint b; b.p = t.xf.pt(p); b.n = t.xf.nrm(n); b.r = 0.012f; vp.push_back(b); vw.push_back(w);
+        } }
     // 二、空間裡的光點
     for (auto& g : S.grid) for (int k = 0; k < g.nz; k++) for (int j = 0; j < g.ny; j++) for (int i = 0; i < g.nx; i++) { const f32 h = g.up(j); BakePoint b; b.mode = 1; b.p = Vec3(g.x + (f32)i * g.step, g.floor[(size_t)k * g.nx + i] + h, g.z + (f32)k * g.step); b.r = mmin(g.step * 0.35f, h * 0.6f); pts.push_back(b); }
     // 三、只放一次的植物：每片葉子自己一個亮度（層層疊著的常春藤，相鄰兩片可以差好幾倍，光點抓不到）
     std::vector<u32> cnt(S.models.size(), 0); std::vector<const LiveSrcItem*> one(S.models.size()); for (auto& t : S.items) { cnt[t.model]++; one[t.model] = &t; } struct Own { u32 model; size_t at; }; std::vector<Own> own;
     auto two = [&](Vec3 p, Vec3 n, f32 r) { for (int s = 1; s >= -1; s -= 2) { BakePoint b; b.p = p; b.n = n * (f32)s; b.r = r; pts.push_back(b); } };
-    for (u32 m = 0; m < S.models.size(); m++) if (cnt[m] == 1 && !S.models[m].f.leaf.empty()) { own.push_back({m, pts.size()}); const Mat34& x = one[m]->xf; for (auto& l : S.models[m].f.leaf) two(x.pt(l.p + rot(l.q, Vec3(0, l.L * 0.45f, 0))), norm(x.dir(rot(l.q, Vec3(0, 0, 1)))), l.L * 0.25f * len(x.col(0))); }
+    for (u32 m = 0; m < S.models.size(); m++) if (cnt[m] == 1 && !S.models[m].f.leaf.empty()) { own.push_back({m, pts.size()}); const Mat34& x = one[m]->xf; for (auto& l : S.models[m].f.leaf) { const Vec3 n = norm(x.dir(rot(l.q, Vec3(0, 0, 1)))); const f32 r = l.L * 0.15f * len(x.col(0)); for (int k = 0; k < OWN; k++) { BakePoint b; b.p = x.pt(l.p + rot(l.q, Vec3(OWN_AT[k][0] * l.W, OWN_AT[k][1] * l.L, 0))); b.n = k ? n : -n; b.r = r; pts.push_back(b); } } }
     // 四、校正：放很多次的東西查光點，會有系統性的偏差（光點量的是空隙裡的亮度，葉子偏偏長在暗處）。每種隨機挑幾百個，看真正照到多少
-    struct Try { u32 model; int g; f32 ao; size_t at; Vec3 p, n; }; std::vector<Try> tr; Rng rng(7);
+    struct Try { u32 model; int g; f32 ao; size_t at; Vec3 p, n; }; std::vector<Try> tr;
     { std::vector<std::vector<u32>> at[2]; for (auto& a : at) a.resize(S.models.size()); for (u32 i = 0; i < S.items.size(); i++) at[S.grid[0].has(S.items[i].xf.col(3), 0.5f) ? 0 : 1][S.items[i].model].push_back(i);
       for (u32 m = 0; m < S.models.size(); m++) {
           const LiveSrcModel& M = S.models[m]; if (M.lit || (at[0][m].empty() && at[1][m].empty())) continue; const Foliage& f = M.f; Box3 bb; for (auto& l : f.leaf) bb.add(l.p); const bool leaf = !f.leaf.empty() && cnt[m] > 1; const LeafShade sh(leaf ? f.leaf : std::vector<LeafRec>(), bb);
@@ -75,15 +86,16 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
               p = x.pt(p); n = norm(x.dir(n)); tr.push_back({m, g, ao, pts.size(), p, n}); two(p, n, r);
           }
       } }
-    Renderer R; if (!R.init(err)) return false; Stage St; if (!St.attach(R, F, err)) return false; R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> B; const f64 t1 = nowSec(); R.bake(pts, o.rays, B, ro); const f64 t2 = nowSec();
-    for (size_t i = 0; i < nv; i++) S.vert.push_back(B[i].c[0]);
-    { size_t at = nv; for (auto& g : S.grid) { const size_t N = (size_t)g.nx * g.ny * g.nz; g.sh.resize(N * 12); std::vector<u8> ok(N); for (size_t i = 0; i < N; i++) { const BakeLight& b = B[at + i]; ok[i] = b.inside < 0.3f; for (int c = 0; c < 4; c++) { g.sh[i * 12 + (size_t)c] = b.c[c].x; g.sh[i * 12 + 4 + (size_t)c] = b.c[c].y; g.sh[i * 12 + 8 + (size_t)c] = b.c[c].z; } } fillBuried(g, ok); at += N; } }
-    auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; };
-    for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) { const f32 a = lum(B[w.at + i * 2].c[0]), b = lum(B[w.at + i * 2 + 1].c[0]); S.models[w.model].f.leaf[i].lit = litCode(a > 3 * b ? a : (a + b) / 2); }      // 貼著牆的只看正面
+    Renderer R; if (!R.init(err)) return false; Stage St; if (!St.attach(R, F, err)) return false; R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> B; const f64 t1 = nowSec(); std::vector<BakeLight> C; R.bake(vp, mmax(32, o.rays / 3), C, ro); R.bake(pts, o.rays, B, ro); const f64 t2 = nowSec();
+    for (size_t i = 0; i < nv; i++) { Vec3 s; f32 w = 0; for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[i * VERT + q]; const f32 k = vw[i * VERT + q] * mmax(0.0f, 1 - b.inside * 2) * (lum(b.c[0]) + 1e-4f); s += b.c[0] * k; w += k; } S.vert.push_back(w > 0 ? s / w : C[i * VERT].c[0]); }
+    { size_t at = 0; for (auto& g : S.grid) { const size_t N = (size_t)g.nx * g.ny * g.nz; g.sh.resize(N * 12); std::vector<u8> ok(N); for (size_t i = 0; i < N; i++) { const BakeLight& b = B[at + i]; ok[i] = b.inside < 0.3f; for (int c = 0; c < 4; c++) { g.sh[i * 12 + (size_t)c] = b.c[c].x; g.sh[i * 12 + 4 + (size_t)c] = b.c[c].y; g.sh[i * 12 + 8 + (size_t)c] = b.c[c].z; } } fillBuried(g, ok); at += N; } }
+    for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) { S.models[w.model].f.leaf[i].lit = litCode(leafLit(&B[w.at + i * OWN])); }      // 每片記正面；背面用整株的比例
+    for (auto& w : own) { f64 a = 0, b = 0; for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) { a += leafLit(&B[w.at + i * OWN]); b += lum(B[w.at + i * OWN].c[0]); } S.models[w.model].back = mclamp((f32)(b / mmax(1e-9, a)), 0.05f, 1.5f);
+    }
     std::vector<f64> sum(S.models.size() * 2 * 3, 0); for (auto& t : tr) { Vec3 l[4]; S.grid[t.g].sample(t.p, l); for (int s = 0; s < 2; s++) { const BakeLight& b = B[t.at + (size_t)s]; if (b.inside > 0.3f) continue; f64* q = &sum[(t.model * 2 + (u32)t.g) * 3]; q[0] += sqrtf(lum(b.c[0])); q[1] += sqrtf(lum(liveIrr(l, s ? -t.n : t.n)) * t.ao); q[2]++; } }
     auto cal = [&](u32 m, int g) { const f64* q = &sum[(m * 2 + (u32)g) * 3]; if (q[2] < 60 || q[1] <= 0) q = &sum[(m * 2 + (u32)(1 - g)) * 3]; return q[2] < 60 || q[1] <= 0 ? 1.0f : mclamp((f32)sq(q[0] / q[1]), 0.2f, 2.5f); };
     for (auto& t : S.items) t.cal = cal(t.model, S.grid[0].has(t.xf.col(3), 0.5f) ? 0 : 1);
-    if (o.verbose) { printf("烘光：%zu 個頂點、%zu 個光點、%zu 片葉子、%zu 次校正 × %d 條，準備 %.1f 秒、追光 %.1f 秒\n", nv, S.grid[0].sh.size() / 12 + S.grid[1].sh.size() / 12, own.empty() ? 0 : (tr.empty() ? pts.size() : tr[0].at) / 2 - own[0].at / 2, tr.size(), o.rays, t1 - t0, t2 - t1); for (u32 m = 0; m < S.models.size(); m++) if (!S.models[m].lit) printf("  %s %.2f/%.2f", S.models[m].name.c_str(), cal(m, 0), cal(m, 1)); printf("\n"); }
+    if (o.verbose) { printf("烘光：%zu 個頂點、%zu 個光點、%zu 片葉子、%zu 次校正 × %d 條，準備 %.1f 秒、追光 %.1f 秒\n", nv, S.grid[0].sh.size() / 12 + S.grid[1].sh.size() / 12, own.empty() ? 0 : ((tr.empty() ? pts.size() : tr[0].at) - own[0].at) / OWN, tr.size(), o.rays, t1 - t0, t2 - t1); for (u32 m = 0; m < S.models.size(); m++) if (!S.models[m].lit) printf("  %s %.2f/%.2f", S.models[m].name.c_str(), cal(m, 0), cal(m, 1)); printf("\n"); }
     return true;
 }
 

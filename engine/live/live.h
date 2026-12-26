@@ -34,7 +34,7 @@ struct LiveScene {
     std::vector<Vec4> limb; std::vector<f32> style;                           // 枝的支點與風；葉子的樣式（一筆 8 個數）
     std::vector<LiveCluster> cl; std::vector<LiveModel> models; std::vector<LiveItem> items; std::vector<LiveGroup> groups;
     // 加一個模型：植物的紀錄＋其餘的網格（mesh.uv.x＝第幾塊枝）。matKind：每個材質槽的種類
-    u32 add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase);
+    u32 add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
     void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
     void finish();                                                            // 全部放好之後：照位置排、分組
     std::vector<LiveItemRec> itemRecs() const;

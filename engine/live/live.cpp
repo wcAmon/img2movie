@@ -65,7 +65,7 @@ static void thin(const StemRec& s, f32 tol, std::vector<u32>& keep) {
 }
 static void ball(LiveCluster& c, const Box3& b) { c.c = c.o = b.center(); c.r = len(b.hi - b.lo) * 0.5f; }
 
-u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase) {
+u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase, f32 back) {
     LiveModel M; Box3 bb; for (auto& l : f.leaf) bb.add(l.p); for (auto& l : f.blade) bb.add(l.p); for (auto& l : f.fuzz) bb.add(l.p); for (auto& s : f.stem) for (auto& p : s.p) bb.add(p);
     M.mat = matBase; M.style = (u32)style.size() / 8; M.limb = (u32)limb.size(); limb.insert(limb.end(), limbs.begin(), limbs.end()); if (limbs.size() > 1) M.wind = 2; std::vector<std::pair<Vec3, f32>> all;
     // 葉子：三種拓撲各自分層。樣式（形狀、材質、寬長比、摺）種類不多，放在另一張表
@@ -76,7 +76,7 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& 
             LiveCluster q; q.kind = (u8)g; q.cls = (u8)c; q.first[0] = (u32)leaf.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 sl = 0; for (u32 i : ids) { const LeafRec& l = G[g][i]; b.add(l.p); b.add(l.p + rot(l.q, Vec3(0, l.L, 0))); sl += l.L; } ball(q, b); q.size = (f32)(sl / (f64)ids.size()); q.r += q.size * 0.3f;
             for (u32 i : ids) {
                 const LeafRec& l = G[g][i]; const f32 as = l.W / l.L; const u32 fo = l.shape == 4 ? (u32)l.fold : (u32)mclamp(l.fold * 8 + 0.5f, 0.0f, 7.0f), key = l.shape | (u32)l.flat << 3 | (u32)l.mat << 4 | fo << 12 | (u32)mclamp(as * 20 + 0.5f, 0.0f, 63.0f) << 16 | (l.lit ? 1u : 0u) << 22;
-                u32 s = 0; while (s < keys.size() && keys[s] != key) s++; if (s == keys.size()) { if (s < 64) { keys.push_back(key); const f32 v[8] = {(f32)l.shape, (f32)(matBase + l.mat), as, l.shape == 4 ? 0.1f : l.fold, (f32)l.flat, l.lit ? 1.0f : 0.0f, 0, 0}; style.insert(style.end(), v, v + 8); } else s = 63; }
+                u32 s = 0; while (s < keys.size() && keys[s] != key) s++; if (s == keys.size()) { if (s < 64) { keys.push_back(key); const f32 v[8] = {(f32)l.shape, (f32)(matBase + l.mat), as, l.shape == 4 ? 0.1f : l.fold, (f32)l.flat, l.lit ? 1.0f : 0.0f, matKind[l.mat] == 5 ? 1.0f : 0.0f, back}; style.insert(style.end(), v, v + 8); } else s = 63; }
                 LiveRec r; u32 z; r.w[0] = pos0(l.p, q.o, z); r.w[1] = z | log8(l.L, 0.002f, 28) << 16 | (u32)l.rnd << 24; r.w[2] = quat32(l.q); const u32 ao = l.lit ? l.lit : (u32)mclamp(sh.get(l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0))) * 15.5f + 0.5f, 0.0f, 31.0f);
                 r.w[3] = (u32)(l.tint >> 3) | (u32)(l.dry >> 5) << 5 | (u32)mclamp((l.curl + 1) * 15.5f + 0.5f, 0.0f, 31.0f) << 8 | s << 13 | (u32)l.limb << 19 | ao << 25; leaf.push_back(r);
             }
@@ -142,7 +142,7 @@ void LiveScene::finish() {
 }
 
 void liveBuild(const LiveSrc& src, LiveScene& S) {
-    std::vector<u32> base, id; for (auto& m : src.models) { base.push_back((u32)S.vtx.size() / LIVE_VTX); id.push_back(S.add(m.f, &m.solid, m.kinds, m.limbs, m.mat)); }
+    std::vector<u32> base, id; for (auto& m : src.models) { base.push_back((u32)S.vtx.size() / LIVE_VTX); id.push_back(S.add(m.f, &m.solid, m.kinds, m.limbs, m.mat, m.back)); }
     for (auto& t : src.items) S.place(t.xf, id[t.model], t.tint, t.seed, t.wind, t.light == LIVE_DARK ? LIVE_DARK : t.light - base[t.model], t.mask, t.cal);
     S.finish();
 }
@@ -195,7 +195,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
                     if (k == LK_STEM) { const int l = 0.025f * px < Q.stemTol ? 2 : 0.006f * px < Q.stemTol ? 1 : 0; const u32 n = C.n[l]; b_[LS_STEM][mmin(3u, (n - 1) / SUB)].push_back({ii, q | (u32)l << 30, (f32)n, 1, d}); continue; }
                     f32 f, s, P; LiveShape sh;
                     if (k == LK_BLADE) { P = Q.bladePx; const f32 x = C.size * px / P; f = mmin(1.0f, x); s = 1 / f; const f32 h = C.h * px; sh = h > Q.blade4 ? LS_BLADE4 : h > Q.blade2 ? LS_BLADE2 : LS_BLADE1; }
-                    else { P = Q.leafPx; if (Q.soft > 0) P = mmax(P, Q.soft * w.y * V.ppm); const f32 l = C.size * px, x = l / P; f = mmin(1.0f, x * x); s = 1 / sqrtf(f); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) ? (LiveShape)(LS_LEAF7 + k) : mmax(l, P) > Q.leafTri ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) continue; }
+                    else { P = Q.leafPx; if (Q.soft > 0) P = mmax(P, Q.soft * w.y * V.ppm); const f32 l = C.size * px, x = l / P; f = mmin(1.0f, x * x); s = 1 / sqrtf(f); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) ? (LiveShape)(LS_LEAF7 + k) : k == LK_IVY && l > Q.leafNear * 0.45f ? LS_LEAF7 : mmax(l, P) > Q.leafTri ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) continue; }
                     if (f <= lo) continue; const f32 x = f >= hi ? 1.0f : (f - lo) / (hi - lo); const f32 n = (f32)C.n[0] * x * 1.25f + 0.01f;      // 最後兩成慢慢長出來，走近的時候不會一片片冒
                     b_[sh][mmin(3u, ((u32)mmin(ceilf(n), (f32)C.n[0]) - 1) / SUB)].push_back({ii, q, n, s, d});
                 }

@@ -22,6 +22,7 @@ struct LiveSrcModel {
     std::string name; Foliage f; Mesh solid;                                  // solid.uv.x＝第幾塊會擺動的枝（0 是本體）
     std::vector<u32> kinds; std::vector<Vec4> limbs; u32 mat = 0;             // 每個材質槽的種類；枝的支點與風（[0] 是本體）；材質在總表裡從第幾個開始
     bool lit = false;                                                         // 固定網格的每個頂點有自己的光
+    f32 back = 1;                                                             // 葉子有自己的亮度時：背面大約是正面的幾成
 };
 struct LiveSrcItem { Mat34 xf; u32 model = 0, seed = 0; Vec3 tint{1, 1, 1}; f32 wind = 0, cal = 1; u32 mask = 7, light = LIVE_DARK; };      // cal：這一帶、這種東西的光點校正；light：頂點的光從第幾個開始
 struct LiveSrc {

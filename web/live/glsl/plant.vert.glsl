@@ -21,7 +21,8 @@ float keep(int i) { if (i > int(iU.x >> 24)) return 0.0; float n = float(iU.w >>
 const vec2 UV0[7] = vec2[7](vec2(0, 0), vec2(-0.86, 0.26), vec2(0.86, 0.26), vec2(-0.72, 0.62), vec2(0.72, 0.62), vec2(0, 0.48), vec2(0, 1));
 const vec2 UV2[7] = vec2[7](vec2(0, 0), vec2(-0.9, 0.28), vec2(0.9, 0.28), vec2(-0.7, 0.65), vec2(0.7, 0.65), vec2(0, 0.48), vec2(0, 1));
 const vec2 UV3[7] = vec2[7](vec2(0, 0), vec2(-0.95, 0.30), vec2(0.95, 0.30), vec2(-0.80, 0.78), vec2(0.80, 0.78), vec2(0, 0.48), vec2(0, 1));
-vec2 corner(int s, int c) { return s == 0 ? UV0[c] : s == 2 ? UV2[c] : UV3[c]; }
+const vec2 UV4[7] = vec2[7](vec2(0, -0.02), vec2(-1.18, 0.28), vec2(1.18, 0.28), vec2(-0.38, 0.58), vec2(0.38, 0.58), vec2(0, 0.42), vec2(0, 1.2));      // 中距離的常春藤：三裂，面積和五裂的一樣
+vec2 corner(int s, int c) { return s == 0 ? UV0[c] : s == 1 ? UV4[c] : s == 2 ? UV2[c] : UV3[c]; }
 #elif defined(LEAF13)
 const vec2 UV1[13] = vec2[13](vec2(0, 0.38), vec2(0, 0), vec2(0.42, -0.06), vec2(0.92, 0.20), vec2(0.56, 0.36), vec2(0.80, 0.70), vec2(0.30, 0.64), vec2(0, 1), vec2(-0.30, 0.64), vec2(-0.80, 0.70), vec2(-0.56, 0.36), vec2(-0.92, 0.20), vec2(-0.42, -0.06));
 vec2 corner(int s, int c) { return UV1[c]; }
@@ -58,8 +59,8 @@ void main() {
 #ifdef SHADOW
     gl_Position = shadowPos(P);
 #else
-    gl_Position = uVP * vec4(P, 1.0); vN = dirWorld(Z - X * (sign(q.x) * fold * 0.8) + Y * (curl * q.y)); float ao = float((r.w >> 25) & 31u); vC = vec4(iTint * toLin(vec3(float(r.w & 31u) / 31.0)), s2.y > 0.5 ? -exp2((ao - 1.0) / 3.0 - 9.0) : ao / 15.5 * iCal); vU = vec4(q, float(r.y >> 24) / 255.0, float((r.w >> 5) & 7u) / 7.0); vM = ivec2(int(st.y), 0);
-    if (s2.x > 0.5) vU.xy = vec2(0, 1);
+    gl_Position = uVP * vec4(P, 1.0); vN = dirWorld(Z - X * (sign(q.x) * fold * 0.8) + Y * (curl * q.y)); float ao = float((r.w >> 25) & 31u); vC = vec4(iTint * toLin(vec3(float(r.w & 31u) / 31.0)), s2.y > 0.5 ? -exp2((ao - 1.0) / 3.0 - 9.0) : ao / 15.5 * iCal); vU = vec4(q, float(r.y >> 24) / 255.0, float((r.w >> 5) & 7u) / 7.0); vM = ivec2(int(st.y), s2.y > 0.5 ? -int(s2.w * 64.0) : 0);
+    if (s2.x > 0.5) vU.xy = vec2(0, 1); if (s2.z > 0.5) vU.z = fract(vU.z + float(iSeed & 255u) / 255.0);      // 草穗：黃不黃看是哪一叢
 #endif
 #elif defined(STEM)
     int si = gl_VertexID >> 2, c = gl_VertexID & 3; if (si >= int(iU.x >> 24)) HIDE

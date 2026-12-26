@@ -2,7 +2,7 @@
 import { boot, lookAt, wait, QUALITY } from "./engine.mjs"; import { DEG } from "./math.mjs";
 const $ = (s) => document.querySelector(s), cv = $("canvas"), phone = matchMedia("(pointer: coarse)").matches, show = (s, on) => { $(s).hidden = !on; }, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const PLACES = { 拱門: [[-5.55, 0.95, -10.2], [-7.1, 1.65, -20.5], 30, 1.7], 拱廊: [[0.4, 1.5, -4.6], [3.4, 1.5, -10.5], 42, 1.4], 石板路: [[0.2, 0.55, -2.6], [-1.2, 0.1, -6.0], 40, 1.4], 神殿: [[-5.2, 1.6, -6.2], [-1.0, 2.2, -11.8], 48, 1.4], 大樹下: [[0, 1.26, 0], [0, 1.135, -10], 34.8, 1.4] };
-let E, R, gl, busy = false, area = phone ? 0.45e6 : 1.0e6;
+let E, R, gl, walk, busy = false, area = phone ? 0.45e6 : 1.0e6;
 const me = { x: 0, z: 0, y: 1.6, yaw: 0, pitch: 0, vx: 0, vz: 0, fov: 50, ev: 1.4 }, keys = new Set(), hold = { look: null, move: null, mx: 0, my: 0, lx: 0, ly: 0, ox: 0, oy: 0 };
 
 // ── 畫多大：螢幕多大是一回事，裡面算多大是另一回事（跑不動就算小一點）──
@@ -49,9 +49,12 @@ function controls() {
   const up = (e) => { if (e.pointerId === hold.move) { hold.move = null; stick(0, 0); } else if (e.pointerId === hold.look) hold.look = null; }; cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
   addEventListener("keydown", (e) => { keys.add(e.key.toLowerCase()); }); addEventListener("keyup", (e) => { keys.delete(e.key.toLowerCase()); }); addEventListener("blur", () => keys.clear()); addEventListener("resize", () => { if (!busy) layout(); });
   for (const [n, v] of Object.entries(PLACES)) { const b = document.createElement("button"); b.textContent = n; b.addEventListener("click", () => jump(v)); $("#go").append(b); }
-  const walk = () => { show("#out", false); show("#top", true); show("#go", true); show("#stick", phone); }; $("#walk").addEventListener("click", walk); $("#redo").addEventListener("click", () => bench()); $("#again").addEventListener("click", () => bench());
+  walk = () => { show("#out", false); show("#top", true); show("#go", true); show("#stick", phone); }; $("#walk").addEventListener("click", walk); $("#redo").addEventListener("click", () => bench()); $("#again").addEventListener("click", () => bench());
   cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); busy = true; show("#out", true); $("#ttl").textContent = "畫面被系統收走了"; $("#big").textContent = ""; $("#note").textContent = "顯示卡太忙或記憶體不夠。請重新整理頁面；如果每次都這樣，請告訴我是哪一支手機。"; $(".act").hidden = true; });
 }
 (async () => {
-  cv.width = 1280; cv.height = 720; E = await boot(cv, { base: "app/", scene: $("script[data-scene]").dataset.scene, bytes: +$("script[data-scene]").dataset.bytes, quality: phone ? "low" : "high", on: (m, k, n) => { $("#say").textContent = n ? `${m}　${(n / 1e6).toFixed(1)} MB` : `${m}　${Math.round(k * 100)}%`; $(".bar i").style.width = (k ? k * 100 : 4) + "%"; } }); window.E = E; ({ R, gl } = E); R.resize(960, 540); R.render(lookAt(...PLACES.大樹下), 0, 16, 9); controls(); $("#load").classList.add("off"); await bench();
+  cv.width = 1280; cv.height = 720; E = await boot(cv, { base: "app/", scene: $("script[data-scene]").dataset.scene, bytes: +$("script[data-scene]").dataset.bytes, quality: phone ? "low" : "high", on: (m, k, n) => { $("#say").textContent = n ? `${m}　${(n / 1e6).toFixed(1)} MB` : `${m}　${Math.round(k * 100)}%`; $(".bar i").style.width = (k ? k * 100 : 4) + "%"; } }); window.E = E; ({ R, gl } = E); R.resize(960, 540); R.render(lookAt(...PLACES.大樹下), 0, 16, 9); controls(); $("#load").classList.add("off"); const way = location.hash.slice(1);
+  if (way === "still") { layout(); jump(PLACES.大樹下); for (let i = 0; i < 24; i++) { R.render(camera(), 0, cv.width, cv.height); await new Promise((r) => requestAnimationFrame(r)); } return; }      // 只畫一張（檢查頁面打不打得開）
+  if (way === "walk") { busy = false; layout(); jump(PLACES.大樹下); walk(); requestAnimationFrame(loop); return; }                       // 不測速，直接走
+  await bench();
 })().catch((e) => { console.error(e); window.failed = e.stack || String(e); $("#load").classList.remove("off"); $("#say").textContent = "打不開：" + (e.message || e); });

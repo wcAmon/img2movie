@@ -17,6 +17,6 @@ void main() {
 #endif
     float nv = dot(s.N, V); if (nv < 0.02) s.N = normalize(s.N + (0.02 - nv) * V);
     bool lit = vL.a < 0.0; Lv l = lvol(vW + (lit ? n0 * 0.2 : vec3(0.0)), ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0))); vec3 e1 = lirr(l, s.N), E = e1 * vL.a; if (lit) E = vL.rgb * clamp(luma(e1) / max(1e-4, luma(lirr(l, n0))), 0.35, 2.0);
-    vec3 amb = min(s.diff, vec3(0.92)) * E + envSpec(s.F0, s.rough, max(0.02, dot(s.N, V))) * lrad(l, reflect(-V, s.N)) * clamp(luma(E) / max(1e-4, luma(e1)), 0.0, 1.5);
+    vec3 amb = amb2(min(s.diff, vec3(0.92)) * E, envSpec(s.F0, s.rough, max(0.02, dot(s.N, V))) * lrad(l, reflect(-V, s.N)) * clamp(luma(E) / max(1e-4, luma(e1)), 0.0, 1.5));
     put(s.diff, s.N, s.rough, s.F0.x * 8.0, 0, amb, motion(vW));
 }

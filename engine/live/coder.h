@@ -27,6 +27,7 @@ struct Dec {
     u32 raw(u32, int n) { u32 v = 0; while (n-- > 0) { range >>= 1; const u32 b = code >= range; if (b) code -= range; v = v << 1 | b; while (range < (1u << 24)) { range <<= 8; code = code << 8 | next(); } } return v; }
 };
 
+template <class C> u32 raw32(C& c, u32 v) { const u32 h = c.raw(v >> 16, 16); return h << 16 | c.raw(v & 0xffff, 16); }      // 先後順序要固定，所以分兩句寫
 // 有號整數：是不是 0 → 正負 → 有幾位（一位一題）→ 最高兩位各自學、其餘照抄。小的數字便宜，偶爾一個大的也不會太貴
 struct Num {
     Bit z, s, e[24], m[24][3];

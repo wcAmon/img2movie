@@ -2,6 +2,9 @@
 #include "screen.glsl"
 #include "shadow.glsl"
 uniform highp sampler2D tAO, tFog, tSky;
+#ifndef DBG
+#define DBG 0
+#endif
 out vec4 oC;
 vec3 skyL(vec3 d) { return textureLod(tSky, vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI), 0.0).rgb; }
 float ggxD(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
@@ -15,8 +18,12 @@ void main() {
         vec3 tr = vec3(0); if (cls == 1) { vec3 col = diff / max(0.05, 1.0 - a.a * 0.45); tr = pow(col, vec3(0.82)) * vec3(1.10, 1.08, 0.45) * a.a; }
         vec3 D = nl > 0.0 ? diff * (nl / PI) : tr * (-nl / PI), S = vec3(0); float vis = max(max(D.r, D.g), D.b) > 1e-5 ? sunVis(P, nl > 0.0 ? N : -N, rnd, 8, 14) : 0.0;
         if (nl > 0.0) { vec3 H = normalize(L + V); float nh = sat(dot(N, H)), lh = sat(dot(L, H)), al = max(0.03, rough * rough), f0 = cls == 1 ? 0.04 : a.a / 8.0; S = vec3((f0 + (1.0 - f0) * pow(1.0 - lh, 5.0)) * min(ggxD(nh, al) * smithV(nl, nv, al), 60.0) * nl); }
-        float ao = cls == 1 ? 1.0 : texture(tAO, uv).r; /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (D + S) * vis + texelFetch(tE, px, 0).rgb * ao;
+        float ao = cls == 1 ? 1.0 : texture(tAO, uv).r; /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * ao;
     }
+#if DBG
+    if (z >= 1.0) { oC = vec4(DBG == 1 ? vec3(0.012) : DBG == 4 ? vec3(0) : c, 1.0); return; }
+    { vec4 a = texelFetch(tA, px, 0); vec3 A = a.rgb * a.rgb; if (int(texelFetch(tNr, px, 0).w * 3.0 + 0.5) == 1) { vec3 col = A / max(0.05, 1.0 - a.a * 0.45); A += pow(col, vec3(0.82)) * vec3(1.10, 1.08, 0.45) * a.a; } A = max(A, vec3(0.012)); oC = vec4(DBG == 1 ? A : DBG == 4 ? c / A * 0.18 : DBG == 2 ? octDec(texelFetch(tNr, px, 0).xy * 2.0 - 1.0) * 0.5 + 0.5 : c, 1.0); return; }
+#endif
     c *= exp(-fogOD(o, -V, min(dist, uFogB.w))); c += texture(tFog, uv).rgb;
     oC = vec4(max(c, vec3(0.0)), 1.0);
 }

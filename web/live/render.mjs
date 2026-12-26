@@ -5,12 +5,12 @@ export const QUALITY = {
   high: { leafPx: 6, leafNear: 16, pinnaNear: 34, leafTri: 9, bladePx: 1.3, blade4: 60, blade2: 22, stemPx: 0.35, stemTol: 0.6, minPx: 3, shadow: 4096, fogDiv: 4, fogN: 16 },
   low: { leafPx: 7.5, leafNear: 24, pinnaNear: 44, leafTri: 11, bladePx: 1.7, blade4: 90, blade2: 30, stemPx: 0.5, stemTol: 0.8, minPx: 4, shadow: 2048, fogDiv: 4, fogN: 10 },
 };
-export function makeRenderer(G, S, qname) {
-  const gl = G.gl, Q = { ...QUALITY[qname] }, J = S.json, R = { Q, stats: {}, frame: 0, shadowBox: { c: [0, 2, -7], h: 30, z: 45 } }, NOISE = {};
+export function makeRenderer(G, S, qname, debug = 0) {                      // debug：1 只看顏色、4 只看漫射光、5 只看反光（和電影版的 RenderOpt::debug 同一套編號）
+  const gl = G.gl, Q = { ...QUALITY[qname] }, J = S.json, R = { Q, stats: {}, frame: 0, shadowBox: { c: [0, 2, -7], h: 30, z: 45 } }, NOISE = debug ? { DBG: debug } : {};
   const P = { solid: {}, solidS: G.program("solid.vert.glsl", "none.frag.glsl", { SHADOW: 1 }), plant: {}, plantS: {} };
   for (const k of [0, 1, 2, 3]) P.solid[k] = G.program("solid.vert.glsl", "solid.frag.glsl", { KIND: k, ...NOISE });
-  for (const [k, d] of Object.entries({ leaf7: "LEAF7", leaf13: "LEAF13", leaf2: "LEAF2", leaf1: "LEAF1", pinna: "PINNA", stem: "STEM", blade: "BLADE", fuzz: "FUZZ" })) { P.plant[k] = G.program("plant.vert.glsl", "plant.frag.glsl", { [d]: 1 }); P.plantS[k] = G.program("plant.vert.glsl", "none.frag.glsl", { [d]: 1, SHADOW: 1 }); }
-  const F = (n, d) => G.program("full.vert.glsl", n, d); P.ao = F("ao.frag.glsl"); P.far = F("far.frag.glsl"); P.fog = F("fog.frag.glsl", { FOG_DIV: Q.fogDiv.toFixed(1), FOG_N: Q.fogN, NV: "1.25" }); P.light = F("light.frag.glsl"); P.taa = F("taa.frag.glsl"); P.down = F("down.frag.glsl"); P.up = F("up.frag.glsl"); P.post = F("post.frag.glsl");
+  for (const [k, d] of Object.entries({ leaf7: "LEAF7", leaf13: "LEAF13", leaf2: "LEAF2", leaf1: "LEAF1", pinna: "PINNA", stem: "STEM", blade: "BLADE", fuzz: "FUZZ" })) { P.plant[k] = G.program("plant.vert.glsl", "plant.frag.glsl", { [d]: 1, ...NOISE }); P.plantS[k] = G.program("plant.vert.glsl", "none.frag.glsl", { [d]: 1, SHADOW: 1 }); }
+  const F = (n, d) => G.program("full.vert.glsl", n, d); P.ao = F("ao.frag.glsl"); P.far = F("far.frag.glsl"); P.fog = F("fog.frag.glsl", { FOG_DIV: Q.fogDiv.toFixed(1), FOG_N: Q.fogN, NV: "1.25" }); P.light = F("light.frag.glsl", NOISE); P.taa = F("taa.frag.glsl"); P.down = F("down.frag.glsl"); P.up = F("up.frag.glsl"); P.post = F("post.frag.glsl", NOISE);
   R.programs = () => [P.solidS, ...Object.values(P.solid), ...Object.values(P.plant), ...Object.values(P.plantS), P.far, P.ao, P.fog, P.light, P.taa, P.down, P.up, P.post];
   const U = G.ubo(16 * 4 + 4 * 28, 0), D = U.data, at = { VP: 0, prev: 16, inv: 32, sunVP: 48, cam: 64, eye: 68, sun: 72, sunE: 76, avg: 80, fogA: 84, fogB: 88, fogC: 92, res: 96, misc: 100, jit: 104, shadow: 108, sh: 112, vol: 148 };
   const cmp = gl.createSampler(); for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(cmp, k, v);

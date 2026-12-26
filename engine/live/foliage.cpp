@@ -31,7 +31,7 @@ struct Scan {
             bool ok = true; for (int k = 0; k < nt * 3 && ok; k++) ok = m.idx[t * 3 + (size_t)k] == b + LEAF_IX[s][k]; if (!ok) continue;
             bool uv = true, flat = true; for (int k = 0; k < nv; k++) { const Vec2 q = m.uv[b + (u32)k]; uv &= near2(q, LEAF_UV[s][k][0], LEAF_UV[s][k][1]); flat &= near2(q, 0, 1); }
             if (!uv && !flat) continue;
-            const Vec3* P = &m.p[b]; LeafRec l; l.shape = (u8)s; l.flat = flat && !uv; l.limb = limb;
+            const Vec3* P = &m.p[b]; LeafRec l; l.stem = (u32)F.stem.size(); l.shape = (u8)s; l.flat = flat && !uv; l.limb = limb;
             // 中肋上的兩點（y1 與 1）解出「往葉尖」和「葉面方向×捲曲」：P(y) = 柄 + dir·L·y − nrm·curl·L·y²/2
             const int mid = s == 1 ? 0 : s == 2 ? 6 : 5, tip = s == 1 ? 7 : nv - 1, base = s == 1 ? 1 : 0, r = s == 1 ? 5 : s == 2 ? 2 : 2, q = s == 1 ? 9 : 1; const f32 y1 = LEAF_UV[s][mid][1];
             const Vec3 a = P[mid] - P[base], e = P[tip] - P[base], C = (a - e * y1) / (y1 * y1 - y1), D = e - C;      // a = D y1 + C y1²、e = D + C
@@ -92,7 +92,7 @@ struct Scan {
             q += 6; T++; c.push_back((m.p[r + 10] + m.p[r + 11]) * 0.5f);
         }
         if (T < 3) return 0;
-        LeafRec l; l.shape = 4; l.limb = limb; const Vec3 e = c.back() - c[0], a = c[(size_t)(T / 2)] - c[0]; const f32 y1 = (f32)(T / 2) / T; const Vec3 C = (a - e * y1) / (y1 * y1 - y1), D = e - C;
+        LeafRec l; l.shape = 4; l.limb = limb; l.stem = (u32)F.stem.size(); const Vec3 e = c.back() - c[0], a = c[(size_t)(T / 2)] - c[0]; const f32 y1 = (f32)(T / 2) / T; const Vec3 C = (a - e * y1) / (y1 * y1 - y1), D = e - C;
         const Vec3 wv = m.p[b] - m.p[b + 1]; l.L = len(D); const Vec3 Y = D / mmax(1e-9f, l.L); Vec3 X = norm(wv - Y * dot(wv, Y)), Z = cross(X, Y); if (dot(Z, m.n[b]) < 0) { X = -X; Z = -Z; }
         l.W = len(wv) / 0.16f; l.q = qbasis(X, Y, Z); l.curl = -2 * dot(C, Z) / l.L; l.fold = (f32)T; l.p = c[0] + off; const u32 ax = m.aux[b]; l.mat = ax & 255; l.rnd = ax >> 16 & 255; l.dry = ax >> 24; l.tint = m.c[b] >> 8 & 255;
         F.leaf.push_back(l); return (int)(q - t);
