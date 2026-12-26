@@ -6,14 +6,6 @@ namespace i2m {
 
 // ───────────────────────────── PNG ─────────────────────────────
 namespace {
-u32 crc32(const u8* p, size_t n) {
-    static u32 T[256];
-    static bool init = [] { for (u32 i = 0; i < 256; i++) { u32 c = i; for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320U ^ (c >> 1) : c >> 1; T[i] = c; } return true; }();
-    (void)init;
-    u32 crc = ~0u;
-    for (size_t i = 0; i < n; i++) crc = T[(crc ^ p[i]) & 255] ^ (crc >> 8);
-    return ~crc;
-}
 struct BitW {                                               // deflate：低位先送
     std::vector<u8>& o; u32 acc = 0; int n = 0;
     void put(u32 v, int bits) { acc |= v << n; n += bits; while (n >= 8) { o.push_back((u8)acc); acc >>= 8; n -= 8; } }

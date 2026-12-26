@@ -33,6 +33,7 @@ template <class T> constexpr T mclamp(T x, T lo, T hi) { return x < lo ? lo : x 
 constexpr u32 hash32(u32 x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
 constexpr u32 hash2(u32 a, u32 b) { return hash32(a * 0x9e3779b9U + hash32(b + 0x85ebca6bU)); }
 constexpr u32 hash3(u32 a, u32 b, u32 c) { return hash2(hash2(a, b), c); }
+u32 crc32(const void* p, size_t n);                                           // 和 PNG、zip 用的同一種
 inline u32 hashStr(const std::string& s) { u32 h = 2166136261U; for (char c : s) { h ^= (u8)c; h *= 16777619U; } return h; }
 constexpr f32 hashf(u32 h) { return (f32)(h >> 8) * (1.0f / 16777216.0f); }
 

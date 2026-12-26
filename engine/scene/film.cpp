@@ -125,7 +125,7 @@ bool Film::open(const Json& d, const std::string& p) {
         if (!q) ctx.errors.push_back("--set " + o.first + "：找不到這個位置");
     }
     ctx.dir = dir; world.dir = dir; world.cacheDir = joinPath(dir, "cache"); if (world.useCache) makeDirs(world.cacheDir);
-    title = doc.str("title", "未命名"); Vec2 sz = doc.vec2("size", Vec2(1920, 1080)); width = (int)sz.x & ~1; height = (int)sz.y & ~1; fps = doc.f("fps", 24); duration = doc.f("duration", 10); world.duration = duration; world.fps = fps;
+    title = doc.str("title", "未命名"); Vec2 sz = doc.vec2("size", Vec2(1920, 1080)); for (int k = 0; k < 2; k++) if (f32& v = k ? sz.y : sz.x; !(v >= 16 && v <= 16384)) { ctx.error("size", strf("%g 超出範圍；寬和高要在 16–16384 像素之間", v)); v = 1024; } width = (int)sz.x & ~1; height = (int)sz.y & ~1; fps = ctx.num(doc, "fps", 24, 1, 240, "影片"); duration = ctx.num(doc, "duration", 10, 0.04f, 3600, "影片"); world.duration = duration; world.fps = fps;
     { const Json& s = doc["sky"]; sky.azimuth = s.f("azimuth", sky.azimuth); sky.elevation = s.f("elevation", sky.elevation); sky.sunSize = s.f("sunSize", sky.sunSize); sky.sunPower = s.f("sunPower", 1); sky.skyPower = s.f("skyPower", 1); sky.haze = s.f("haze", 1); sky.sunTint = s.color("sunTint", Vec3(1)); sky.skyTint = s.color("skyTint", Vec3(1)); sky.clouds = s.f("clouds", 0); sky.cloudScale = s.f("cloudScale", 1); sky.seed = (u32)s.i("seed", 1);
       sky.puffy = msat(s.f("puffy", 0)); sky.stars = s.f("stars", 0); sky.disc = s.boolean("disc", true); sky.paint = s.has("zenith") || s.has("horizon");      // 寫了 zenith 或 horizon＝自己指定顏色
       if (sky.paint) { sky.horizon = s.color("horizon", s.color("zenith", Vec3(0.5f))); sky.zenith = s.color("zenith", sky.horizon); sky.ground = s.color("ground", sky.horizon * 0.4f); } sky.glow = s.color("glow", Vec3()); sky.glowSize = s.f("glowSize", 20); }
@@ -148,13 +148,18 @@ bool Film::open(const Json& d, const std::string& p) {
     // 腳踩得到的東西
     { std::vector<Vec3> P; std::vector<u32> ix; for (size_t i = 0; i < doc["place"].a.size(); i++) { const Json& j = doc["place"].a[i]; if (!j.boolean("floor", false)) continue; std::string id = j.str("id", j["model"].str("")); for (auto& q : ctx.placed) if (q.id == id) { u32 b = (u32)P.size(); for (auto& v : q.model->mesh.p) P.push_back(q.xf.pt(v)); for (u32 k : q.model->mesh.idx) ix.push_back(b + k); } } if (!ix.empty()) world.floorBvh.build(P, ix); }
     // 角色（only：只載入這幾個，看單一角色或場景時不必等布料模擬）
-    if (!only.empty()) { Json A = doc["actors"]; std::vector<Json> keep; for (auto& q : A.a) { std::string id = q["id"].str(""); for (auto& o : only) if (o == id) { keep.push_back(q); break; } } A.a = keep; doc.set("actors", A); }
+    if (!only.empty()) { Json A = doc["actors"]; std::vector<Json> keep; for (auto& q : A.a) { std::string id = q["id"].str(""); for (auto& o : only) if (o == id) { keep.push_back(q); break; } } A.a = keep; doc.set("actors", A); world.partial = true; }
     for (size_t i = 0; i < doc["actors"].a.size(); i++) {
         const Json& j = doc["actors"][i]; std::string k = j.str("make", ""), w = strf("actors[%zu]", i); auto it = actorKinds().find(k);
         if (it == actorKinds().end()) { std::string all; for (auto& x : actorKinds()) all += (all.empty() ? "" : "、") + x.first; ctx.error(w + ".make", "不認得「" + k + "」。可以用的有：" + all); continue; }
-        auto a = it->second.fn(); a->id = j.str("id", k); f64 t1 = nowSec(); if (a->init(ctx, j, world, w)) actors.push_back(std::move(a)); VLOG("  角色 %s：%.2f 秒", j.str("id", k).c_str(), nowSec() - t1);
+        auto a = it->second.fn(); a->id = j.str("id", k); if (j.has("id")) for (auto& o : actors) if (o->id == a->id) { ctx.note(w + ".id", "前面已經有叫「" + a->id + "」的角色；提到這個名字的地方只會找到前面那個"); break; } f64 t1 = nowSec(); if (a->init(ctx, j, world, w)) actors.push_back(std::move(a)); VLOG("  角色 %s：%.2f 秒", j.str("id", k).c_str(), nowSec() - t1);
     }
     std::stable_sort(actors.begin(), actors.end(), [](auto& a, auto& b) { return a->order() < b->order(); });
+    if (ctx.errors.empty()) {
+        for (auto& a : actors) a->link(actors);
+        for (auto& a : actors) { std::vector<const Actor*> go, seen; a->leans(go); while (!go.empty()) { const Actor* p = go.back(); go.pop_back(); if (p == a.get()) { ctx.error(a->id, "on（或 hold）繞了一圈又回到自己，不知道該站在哪裡"); break; } if (std::find(seen.begin(), seen.end(), p) == seen.end()) { seen.push_back(p); p->leans(go); } } }
+    }
+    if (ctx.errors.empty()) for (int k = 0; k < 3; k++) { for (auto& a : actors) a->aim(false); for (auto& a : actors) a->aim(true); }      // 兩個人互相看、互相牽手，要來回幾次才會對準
     if (ctx.errors.empty()) for (auto& a : actors) { f64 t1 = nowSec(); a->prepare(world, actors); if (nowSec() - t1 > 0.3) VLOG("  準備 %s：%.2f 秒", a->id.c_str(), nowSec() - t1); }
     for (size_t i = 0; i < doc["lights"].a.size(); i++) {
         const Json& j = doc["lights"][i]; std::string w = strf("lights[%zu]", i); LampDef l; l.at = j["at"]; l.look = j["look"]; j["at"].markAll(); j["look"].markAll(); l.power = j.color("color", Vec3(1, 0.78f, 0.5f)) * j.f("power", 10); l.radius = j.f("radius", 0.05f); l.flicker = j.f("flicker", 0); l.from = j.f("from", -1e9f); l.to = j.f("to", 1e9f);

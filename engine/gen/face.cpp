@@ -60,7 +60,7 @@ bool FaceState::add(const std::string& name, f32 k) {
 std::vector<std::pair<std::string, std::string>> FaceState::mixes() { std::vector<std::pair<std::string, std::string>> r; for (auto& m : mixTable()) r.push_back({m.name, m.zh}); r.push_back({"blink", "閉眼"}); return r; }
 const std::vector<std::string>& FaceState::basic() { static const std::vector<std::string> r = [] { std::vector<std::string> v; for (auto& q : raws()) v.push_back(q.name); return v; }(); return r; }
 std::string FaceState::known() {
-    std::string a, b, last; for (auto& m : mixTable()) a += std::string(a.empty() ? "" : "、") + m.name; for (auto& r : raws()) if (r.stem != last) { b += std::string(b.empty() ? "" : "、") + r.stem; last = r.stem; }
+    std::string a, b; std::vector<std::string> had; for (auto& m : mixTable()) a += std::string(a.empty() ? "" : "、") + m.name; for (auto& r : raws()) if (std::find(had.begin(), had.end(), r.stem) == had.end()) { b += std::string(b.empty() ? "" : "、") + r.stem; had.push_back(r.stem); }
     return "組合：" + a + "、blink、talk；基本：" + b + "（名字後面加 .L 或 .R 只動一邊）";
 }
 
@@ -112,10 +112,10 @@ void FaceRig::pose(const HumanBuild& B, const FaceState& s) {
     const Mesh& m = B.m.mesh; parallelFor(fv.size(), [&](size_t k) { const u32 i = fv[k]; Vec3 x; for (u32 c = sd.off[i]; c < sd.off[i + 1]; c++) x += d[sd.id[c]] * sd.w[c]; p[i] = m.p[i] + x; }, 2048);
     for (auto& e : eye) for (auto& q : e.near) { const Vec3 x = p[q.first] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + q.second; if (l < need) p[q.first] = e.c + x * (need / l); }
     parallelFor(qn.size(), [&](size_t k) { const u32* q = &nq[k * 4]; qn[k] = cross(p[q[2]] - p[q[0]], p[q[3]] - p[q[1]]); }, 4096); parallelFor(nv.size(), [&](size_t k) { Vec3 x; for (u32 c = no[k]; c < no[k + 1]; c++) x += qn[ni[c]]; n[nv[k]] = norm(x); }, 4096);
-    // 眉毛跟著皮膚走；睫毛還要跟著眼皮繞著眼球轉
+    // 眉毛跟著皮膚走；睫毛還要跟著眼皮繞著眼球轉。眼皮蓋下來的時候邊緣自己也往下翻，所以多轉六成：閉上眼睛，睫毛是朝下的
     parallelFor((B.stuck.size() + 31) / 32, [&](size_t bl) { for (size_t k = bl * 32; k < mmin(B.stuck.size(), bl * 32 + 32); k++) {
         const Stuck& q = B.stuck[k]; Vec3 a, c; for (int z = 0; z < 3; z++) { const u32 i = B.fineOf[q.at.v[z]]; if (i == ~0u) { a += me.p[q.at.v[z]] * q.at.w[z]; c += (me.p[q.at.v[z]] + d[q.at.v[z]]) * q.at.w[z]; } else { a += m.p[i] * q.at.w[z]; c += p[i] * q.at.w[z]; } }
-        const Quat r = q.lash ? qbetween(norm(a - eye[a.x < 0].c), norm(c - eye[a.x < 0].c)) : Quat(); for (u32 i = q.v0; i < q.v0 + q.n; i++) { p[i] = c + rot(r, m.p[i] - a); if (q.lash) { n[i] = rot(r, m.n[i]); uv[i] = octEnc(rot(r, octDec(m.uv[i]))); } } } });
+        Quat r; if (q.lash) { const Vec3 o = eye[a.x < 0].c, u = norm(a - o), v = norm(c - o), ax = cross(u, v); if (const f32 sn = len(ax); sn > 1e-5f) r = qaxis(ax / sn, 1.6f * atan2f(sn, dot(u, v))); } for (u32 i = q.v0; i < q.v0 + q.n; i++) { p[i] = c + rot(r, m.p[i] - a); if (q.lash) { n[i] = rot(r, m.n[i]); uv[i] = octEnc(rot(r, octDec(m.uv[i]))); } } } });
 }
 Vec3 FaceRig::moved(const HumanBuild& B, const Pin& at) const { Vec3 x; (void)B; for (int z = 0; z < 3; z++) x += d[at.v[z]] * at.w[z]; return x; }
 
@@ -125,7 +125,7 @@ bool FaceTrack::load(GenCtx& c, const Json& j, const std::string& where) {
     auto one = [&](const Json& k, f32 t, bool first, const std::string& at) {
         const f32 over = mmax(0.01f, k.f("over", 0.35f)); for (size_t i = 0; i < k.k.size(); i++) {
             const std::string& n = k.k[i]; if (n == "t" || n == "over" || n == "step" || n == "note" || n.rfind("//", 0) == 0) continue; k.a[i].used = true;
-            if (n == "mouth") { const f32 st = mclamp(k.f("step", 0.15f), 0.04f, 2.0f); f32 u = t; for (char q : k.a[i].str()) { if (q == ' ' || q == ',') continue; const char* z = strchr(MOUTH, q); if (q != '-' && (!z || !q)) { c.error(at + ".mouth", strf("不認得口型「%c」；可以用 a i u e o m f，和 -（放鬆）", q)); ok = false; break; } say.push_back({u + st * 0.5f, q == '-' ? -1 : (int)(z - MOUTH), st}); u += st; } say.push_back({u + st * 0.5f, -1, st}); continue; }
+            if (n == "mouth") { const f32 st = mclamp(k.f("step", 0.15f), 0.04f, 2.0f); f32 u = t; const std::string say_ = k.a[i].str(); for (size_t b = 0; b < say_.size(); b++) { const char q = say_[b]; if (q == ' ' || q == ',') continue; const char* z = strchr(MOUTH, q); if (q != '-' && (!z || !q)) { size_t e = b + 1; while (e < say_.size() && ((u8)say_[e] & 0xC0) == 0x80) e++; c.error(at + ".mouth", "不認得口型「" + say_.substr(b, e - b) + "」；寫嘴巴的形狀，不是要說的話：a i u e o m f，和 -（放鬆）"); ok = false; break; } say.push_back({u + st * 0.5f, q == '-' ? -1 : (int)(z - MOUTH), st}); u += st; } say.push_back({u + st * 0.5f, -1, st}); continue; }
             if (!k.a[i].isNum()) { c.error(at + "." + n, "表情的強度要寫數字（0–1）"); ok = false; continue; } FaceState test; if (n != "talk" && !test.add(n, 1)) { c.error(at + "." + n, "不認得這個表情。" + FaceState::known()); ok = false; continue; }
             Track* r = nullptr; for (auto& q : tracks) if (q.name == n) r = &q; if (!r) { tracks.push_back({n, {}}); r = &tracks.back(); } const f32 v = k.a[i].f(); if (v > 1.5f || v < -0.5f) c.note(at + "." + n, strf("%g 太大；強度是 0–1，自然的大約 0.2–0.6", v)); r->k.push_back({t, v, first && t <= 0 ? 0.0f : over});
         } };

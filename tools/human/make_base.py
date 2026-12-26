@@ -12,7 +12,7 @@ GNM資料夾裡要有 gnm_body.npz、gnm_openxr_head.npz（Hugging Face 的 goog
 再加上這裡自己算的：量尺寸用的圈和點、眼皮和嘴唇的線、把手編輯的影響範圍。
 座標換成引擎的：公尺、Y 向上、面向 −Z、右手在 +X。左右完全對稱，所以只存一半。
 """
-import argparse, json, os, struct, sys
+import argparse, json, os, struct, sys, zlib
 from collections import Counter, deque
 
 import numpy as np
@@ -228,9 +228,10 @@ idx = np.argsort(-W, 0)[:4].T; w4 = np.take_along_axis(W.T, idx, 1); print("每�
 EN = [str(x) for x in o["expression_names"]]; EB = HS * (o["expression_basis"].astype(np.float64)[:, PM] @ HR.T) * ROT; EX = []
 def full(D): r = np.zeros((N, 3)); r[head] = D; return r
 other = lambda n: {"_l": n[:-2] + "_r", "lb": n[:-2] + "rb", "lt": n[:-2] + "rt"}.get(n[-2:]) if n[-2:] in ("_l", "lb", "lt") else (n[:-4] + "right" if n.endswith("left") else None)
+turn = lambda n: n and (n.replace("look_left", "look_right") if "look_left" in n else n.replace("look_right", "look_left"))      # 照鏡子的時候「左眼往左看」變成「右眼往右看」
 for n in EN:
     if n[-2:] in ("_r", "rb", "rt") or n.endswith("right"): continue
-    D = full(EB[EN.index(n)]); r = other(n); D = 0.5 * (D + full(EB[EN.index(r)])[mir] * FX) if r else sym(D); i = np.where(np.abs(D).max(1) > 2e-5)[0]; EX.append((n, r, i, D[i]))
+    D = full(EB[EN.index(n)]); r = turn(other(n)); D = 0.5 * (D + full(EB[EN.index(r)])[mir] * FX) if r else sym(D); i = np.where(np.abs(D).max(1) > 2e-5)[0]; EX.append((n, r, i, D[i]))
 print("表情", len(EN), "個，存", len(EX), "組；頂點數合計", sum(len(e[2]) for e in EX))
 # GNM 的平均臉是掃描時瞇著眼的：從正面看，上眼皮只在瞳孔上方 2.1–2.5 公釐，睜開眼的人是 4 左右。平均臉先把上眼皮抬起來，尺寸表和表情都從這裡開始算
 _, _, i, D = next(e for e in EX if e[0] == "upper_lid_raiser_l"); D0 = np.zeros((N, 3)); D0[i] = D; T = T + 0.45 * (D0 + D0[mir] * FX)
@@ -259,6 +260,17 @@ for L in border(ext, on("eye_sockets")):
     if T[L, 0].mean() < 0: continue
     a, c = min(L, key=lambda v: T[v, 0]), max(L, key=lambda v: T[v, 0]); LINE["lidUp.R"], LINE["lidLow.R"] = split(L, a, c)
 for n in ("lidUp", "lidLow"): LINE[n + ".L"] = [int(mir[v]) for v in LINE[n + ".R"]]
+nb = {}                                                                            # 睫毛長在眼皮的外緣，不是貼著眼球的內緣：從內緣往外走幾圈，上眼皮第 5 圈、下眼皮第 3 圈剛好是轉角
+for f in QUADS[ext[QUADS].all(1)]:
+    for k in range(4): nb.setdefault(int(f[k]), set()).add(int(f[(k + 1) % 4])); nb.setdefault(int(f[(k + 1) % 4]), set()).add(int(f[k]))
+ring = {v: 0 for n in ("lidUp.R", "lidLow.R") for v in LINE[n]}; edge = list(ring)
+for d in range(1, 6):
+    edge = sorted({w for v in edge for w in nb[v] if w not in ring}); ring.update((w, d) for w in edge)
+def outward(v, k):
+    for d in range(1, k + 1): v = min((w for w in nb[v] if ring.get(w) == d), key=lambda w: np.linalg.norm(T[w] - T[v]))
+    return v
+LINE["lashUp.R"] = [outward(v, 5) for v in LINE["lidUp.R"]]; LINE["lashLow.R"] = [outward(v, 3) for v in LINE["lidLow.R"]]
+for n in ("lashUp", "lashLow"): LINE[n + ".L"] = [int(mir[v]) for v in LINE[n + ".R"]]
 lip = on("upper_lip") | on("lower_lip"); Lo = sorted(border(lip, ~lip & skin), key=lambda L: -np.ptp(T[L, 1]))
 for n, L in (("lipOut", Lo[0]), ("lipIn", Lo[1])): LINE[n + "Up"], LINE[n + "Low"] = split(L, min(L, key=lambda v: T[v, 0]), max(L, key=lambda v: T[v, 0]))
 print("線", {k: len(v) for k, v in LINE.items()})
@@ -324,5 +336,5 @@ meas = [{"name": k, "kind": v[0], **({"point": v[1]} if v[0] == "up" else {"bone
 hdr = {"about": "img2movie 的人物底模。由 GNM v4 整理而來（Copyright Google LLC，Apache License 2.0），經過修改：座標、左右對稱、係數壓縮、骨架換成 SOMA30；出處和修改說明見 NOTICE.md。產生的程式：tools/human/make_base.py",
        "bones": BONES, "twist": TW, "points": list(PT), "measures": meas, "face": [{"name": k, "pairs": v[0], "axis": v[1]} for k, v in FACE.items()], "expressions": [{"name": e[0], **({"mirror": e[1]} if e[1] else {})} for e in EX], "lines": {k: [int(li[i]), int(li[i + 1])] for i, k in enumerate(LINE)}, "materials": MATN, "masks": list(MASK), "handles": [{"name": r, "center": [round(float(x), 5) for x in CEN[r]]} for r in keep], "arrays": arr}
 h = json.dumps(hdr, ensure_ascii=False, separators=(",", ":")).encode(); h += b" " * (-len(h) % 16); os.makedirs(os.path.dirname(A.out) or ".", exist_ok=True)
-open(A.out, "wb").write(struct.pack("<4sIII", b"I2MB", 1, len(h), 0) + h + bytes(blob)); print("→", A.out, round((16 + len(h) + len(blob)) / 1e6, 2), "MB", {k: round(np.prod(v["shape"]) * int(v["type"][1:]) / 8e6, 2) for k, v in arr.items() if np.prod(v["shape"]) * int(v["type"][1:]) / 8e6 > 0.05})
+body = h + bytes(blob); open(A.out, "wb").write(struct.pack("<4sIII", b"I2MB", 2, len(h), zlib.crc32(body)) + body); print("→", A.out, round((16 + len(h) + len(blob)) / 1e6, 2), "MB", {k: round(np.prod(v["shape"]) * int(v["type"][1:]) / 8e6, 2) for k, v in arr.items() if np.prod(v["shape"]) * int(v["type"][1:]) / 8e6 > 0.05})
 if A.dump: np.savez(A.dump, T=T, J=J, BV=BV.astype(F32), BJ=BJ, FV=FV.astype(F32), FJ=FJ, QB=QB, QF=QF, zS=zS, zW=zW, zM=zM, zH=zH, fS=fS, fW=fW, fM=fM, W=W, W64=W64, PJ=PJ, X=Vh, HF=HF, head=head, quads=QUADS, **{"ex_" + e[0]: full(np.zeros((len(head), 3))) for e in EX[:0]})

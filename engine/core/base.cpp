@@ -106,6 +106,14 @@ void parallelFor(size_t n, const std::function<void(size_t)>& fn, size_t grain) 
 int threadCount() { return pool().want; }
 void setThreadCount(int n) { Pool& p = pool(); p.stop(); p.want = mclamp(n, 1, 64); p.start(); }
 
+u32 crc32(const void* data, size_t n) {
+    static u32 T[8][256];                                                     // 一次吃 8 個位元組：底模 9 MB，一格一格算要多花二十幾毫秒
+    static bool init = [] { for (u32 i = 0; i < 256; i++) { u32 c = i; for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320U ^ (c >> 1) : c >> 1; T[0][i] = c; } for (u32 i = 0; i < 256; i++) for (int k = 1; k < 8; k++) T[k][i] = T[0][T[k - 1][i] & 255] ^ (T[k - 1][i] >> 8); return true; }();
+    (void)init; const u8* p = (const u8*)data; u32 c = ~0u;
+    for (; n >= 8; n -= 8, p += 8) { u32 a, b; memcpy(&a, p, 4); memcpy(&b, p + 4, 4); a ^= c; c = T[7][a & 255] ^ T[6][a >> 8 & 255] ^ T[5][a >> 16 & 255] ^ T[4][a >> 24] ^ T[3][b & 255] ^ T[2][b >> 8 & 255] ^ T[1][b >> 16 & 255] ^ T[0][b >> 24]; }
+    for (; n; n--, p++) c = T[0][(c ^ *p) & 255] ^ (c >> 8);
+    return ~c;
+}
 bool readFile(const std::string& path, std::string& out) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;

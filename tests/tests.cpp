@@ -27,12 +27,12 @@ static std::string gFilm = "films/ruins/film.json";
 
 static std::string tmpDir() { static std::string d; if (d.empty()) { char b[] = "/tmp/i2m-test-XXXXXX"; d = mkdtemp(b); atexit([] { std::error_code e; std::filesystem::remove_all(d, e); }); } return d; }
 static Json J(const char* t) { std::string e; Json j = Json::parse(t, &e); CHECK(e.empty(), "%s", e.c_str()); return j; }
-static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles"};
+static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles", "outfits"};
 static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
 
 TEST(json1, "json 註解、結尾逗號、往返") {
     Json j = J("{ // 註解\n \"a\": [1, 2.5, -3e2,], \"中文\": \"x\\n\\u4e2d\", }"); CHECK(j["a"].size() == 3 && j["a"][2].f() == -300); CHECK(j["中文"].str() == "x\n中"); Json k = J(j.dump().c_str()); CHECK(k.dump() == j.dump());
-    for (const char* bad : {"{\"a\":}", "[1,2", "{\"a\" 1}", "", "[1] x"}) { std::string e; Json::parse(bad, &e); CHECK(!e.empty(), "「%s」應該要報錯", bad); }
+    CHECK(J("[-0.5, .5, 1e3, 4000000000]")[3].i() == (int)4000000000u); for (const char* bad : {"{\"a\":}", "[1,2", "{\"a\" 1}", "", "[1] x", "[NaN]", "[-Infinity]", "[1e39]", "[0x10]", "[-]"}) { std::string e; Json::parse(bad, &e); CHECK(!e.empty(), "「%s」應該要報錯", bad); }
 }
 TEST(pool, "執行緒池 每個編號剛好一次") {
     for (size_t n : {0u, 1u, 7u, 1000u, 100003u}) { std::vector<std::atomic<int>> c(n); parallelFor(n, [&](size_t i) { c[i]++; }, 3); size_t bad = 0; for (auto& x : c) bad += x != 1; CHECK(bad == 0, "n=%zu 有 %zu 個不對", n, bad); }
@@ -56,7 +56,7 @@ TEST(errors, "錯誤 寫錯的檔案要講得出哪裡") {
     const std::string sh = "\"duration\":1,\"shots\":[{\"from\":0,\"to\":1,\"at\":[0,1,5],\"look\":[0,1,0]}]"; CHECK(err("{" + sh + ",\"actors\":[{\"id\":\"a\",\"make\":\"dragon\"}]}").find("dragon") != std::string::npos); CHECK(err("{" + sh + ",\"models\":{\"m\":{\"make\":\"nope\"}},\"place\":[{\"model\":\"m\",\"at\":[0,0,0]}]}").find("nope") != std::string::npos);
     CHECK(err("{" + sh + ",\"typo\":1}").find("typo") != std::string::npos); err("{\"duration\":1,\"shots\":[{\"from\":0,\"to\":1,\"look\":[0,1,0]}]}"); err("{" + sh + ",\"actors\":[{\"id\":\"p\",\"make\":\"prop\",\"glb\":\"沒有.glb\"}]}"); err("這不是 JSON");
     auto man = [&](const std::string& s) { return err("{" + sh + ",\"actors\":[{\"id\":\"a\",\"make\":\"human\",\"hairStyle\":\"none\"," + s + "}]}"); };      // 人物：拼錯、型別不對、數字離譜，都要講出是哪一格
-    for (auto& q : std::vector<std::pair<std::string, std::string>>{{R"("wear":[{"kind":"shirt","colour":"#ff0000"}])", "wear[0].colour"}, {R"("wear":["jeans",{"kind":"dress","length":50}])", "wear[1].length"}, {R"("wear":["jeans",{"kind":"tshirt","color":"red"}])", "wear[1].color"}, {R"("wear":["jeans",{"kind":"tshrt"}])", "wear[1].kind"}, {R"("height":"170")", "height"}, {R"("expression":{"smile":3})", "smile"}, {R"("body":{"legs":130})", "body.legs"}, {R"("body":{"weight":5})", "body.weight"}, {R"("beard":0.02,"beardStyle":"moustache")", "beardStyle"}, {R"("hands":["fist"])", "hands"}}) { const std::string a = man(q.first); CHECK(a.find(q.second) != std::string::npos, "%s：沒有講出 %s，只說了「%s」", q.first.c_str(), q.second.c_str(), a.c_str()); }
+    for (auto& q : std::vector<std::pair<std::string, std::string>>{{R"("wear":[{"kind":"shirt","colour":"#ff0000"}])", "wear[0].colour"}, {R"("wear":["jeans",{"kind":"dress","length":50}])", "wear[1].length"}, {R"("wear":["jeans",{"kind":"tshirt","color":"red"}])", "wear[1].color"}, {R"("wear":["jeans",{"kind":"tshrt"}])", "wear[1].kind"}, {R"("height":"170")", "height"}, {R"("expression":{"smile":3})", "smile"}, {R"("body":{"legs":130})", "body.legs"}, {R"("body":{"weight":5})", "body.weight"}, {R"("beard":0.02,"beardStyle":"moustache")", "beardStyle"}, {R"("hands":["fist"])", "hands"}, {R"("hairSegs":60,"hairStyle":"bob")", "hairSegs"}, {R"("dress":true,"clothDetail":0)", "clothDetail"}, {R"("pose":[])", "pose"}, {R"("pose":[{"t":1,"base":"stand"},{"t":0,"base":"sit"}])", "pose[1].t"}, {R"("gaze":[{"t":1,"at":[0,1,2]},{"t":0,"at":[0,1,3]}])", "gaze[1].t"}, {R"("gaze":"沒有這個人")", "沒有這個人"}, {R"("on":"a")", "繞了一圈"}, {R"("wear":["jeans",{"kind":"shirt","buttons":100000}])", "wear[1].buttons"}, {R"("wear":["jeans","sneakers",{"kind":"shirt","belt":true}])", "wear[2].belt"}, {R"("wear":[{"kind":"skirt","fit":"slim"}])", "wear[0].fit"}, {R"("expression":{"mouth":"你好"})", "「你」"}, {R"("edit":[{"part":"head","move":[0,1,0]}])", "edit[0].move"}, {R"("gaze":"a.尾巴")", "尾巴"}, {R"("hands":{"right":{"near":"b.head"}})", "hands.right.near"}, {R"("hands":{"right":{"at":[0,1.2,3]}})", "搆不到"}}) { const std::string a = man(q.first); CHECK(a.find(q.second) != std::string::npos, "%s：沒有講出 %s，只說了「%s」", q.first.c_str(), q.second.c_str(), a.c_str()); }
 }
 // 快取認的是「實際的動作」：檔案裡這個人一個字都沒改，但他看著的人換了位置，頭髮就要重算
 TEST(cache2, "快取 看著的人移動了，頭髮要重算") {
@@ -85,6 +85,10 @@ TEST(glb2, "GLB 匯出再讀回來") {
 }
 TEST(cache1, "模型快取 存取一致（含換色的材質）") {
     const char* d = "{\"make\":\"humanStatic\",\"wear\":[{\"kind\":\"shirt\",\"color\":\"#3366aa\"},{\"kind\":\"jeans\"}]}"; Json j = J(d); GenCtx c; c.materials = stdMaterials(); Model m; generators()["humanStatic"].fn(c, j, m, "m"); CHECK(c.errors.empty() && !m.mesh.p.empty()); std::string f = joinPath(tmpDir(), "m.mdl"); CHECK(m.save(f)); Model q; CHECK(q.load(f)); CHECK(q.mesh.p.size() == m.mesh.p.size() && q.mesh.idx == m.mesh.idx && q.matNames == m.matNames && q.mats.size() == m.mats.size()); for (size_t i = 0; i < q.mats.size() && i < m.mats.size(); i++) CHECK(!memcmp(&q.mats[i], &m.mats[i], sizeof(Material)), "材質 %s", m.matNames[i].c_str());
+}
+TEST(body0, "人體 底模壞了要講清楚，不能照讀") {
+    std::string raw, e; CHECK(readFile(joinPath(I2M_ROOT, "assets/human/base.bin"), raw)); const std::string f = joinPath(tmpDir(), "base.bin"); BodyBase B; auto bad = [&](std::string s, const char* what) { writeFile(f, s); e.clear(); CHECK(!BodyBase::load(f, B, &e) && !e.empty(), "%s的底模居然讀得進來", what); };
+    bad(raw.substr(0, raw.size() / 2), "只有一半"); bad(raw.substr(0, 7), "只有 7 個位元組"); { std::string s = raw; s[s.size() / 2] ^= 1; bad(s, "中間錯一個位元"); } bad("", "空"); writeFile(f, raw); CHECK(BodyBase::load(f, B, &e), "%s", e.c_str());
 }
 TEST(body1, "人體 要的尺寸做得到，沒寫的不亂跑") {
     BodyShape std0; std0.standard(); auto of = [](const BodyShape& s, const char* n) { return s.size(s.b->sizes[(size_t)s.b->find(s.b->sizes, n)]) * 100; };
@@ -144,6 +148,17 @@ TEST(surface1, "人體 軀幹的距離場、衣服跟著身體走") {
     f64 s = 0; int bad = 0; for (f32 x : e) s += x; for (u8 x : in) bad += x; std::sort(e.begin(), e.end()); CHECK(s / N < 2e-4 && e[(size_t)(N * 0.99)] < 2e-3f, "平均差 %.3f 公釐、99%% %.3f 公釐", s / N * 1000, e[(size_t)(N * 0.99)] * 1000); CHECK(bad == 0, "內外判錯 %d 點", bad);
     SurfaceWrap w; w.build(D.t, D.t, D.tri, D.part); f32 m = 0; for (int i = 0; i < 4000; i++) { auto R = [&](u32 k) { return hashf(hash32((u32)i * 5 + k)); }; Vec3 x(R(1) * 1.4f - 0.7f, R(2) * 1.6f, R(3) * 0.4f - 0.2f); m = mmax(m, dist(w.pt(x), x)); } CHECK(m < 5e-5f, "標準身體穿自己的衣服，布動了 %.4f 公釐", m * 1000);
 }
+// 布是有厚度的殼：內外兩面太近，做網格的時候會黏在一起，看起來就是一排小破口
+TEST(shell, "衣服 寬裙襬、百褶、大帽簷沒有破口") {
+    const char* W[] = {R"({"kind":"skirt","flare":0.5})", R"({"kind":"skirt","flare":1.2})", R"({"kind":"skirt","flare":0.35,"pleats":40})", R"({"kind":"dress","flare":0.9,"length":"calf"})", R"("coat")", R"({"kind":"hat","brim":0.3,"curl":1.5})", R"({"kind":"skirt","flare":0.4},"shirt","trousers"],"detail":3,"x":[)"};
+    const size_t K = sizeof W / sizeof *W; std::vector<std::string> out(K); parallelFor(K, [&](size_t i) {
+        std::string e; GenCtx c; c.materials = stdMaterials(); HumanBuild B; if (!buildHuman(c, Json::parse(std::string(R"({"make":"human","seed":0,"hairStyle":"none","wear":[)") + W[i] + "]}", &e), B, "p")) { out[i] = "做不出來"; return; }
+        const Mesh& m = B.m.mesh; const size_t N = B.fine.size(); std::vector<std::pair<std::array<i32, 3>, u32>> at; std::vector<u32> id(m.p.size()); for (size_t v = N; v < m.p.size(); v++) at.push_back({{(i32)lroundf(m.p[v].x * 1e6f), (i32)lroundf(m.p[v].y * 1e6f), (i32)lroundf(m.p[v].z * 1e6f)}, (u32)v}); std::sort(at.begin(), at.end()); u32 n = 0; for (size_t k = 0; k < at.size(); k++) { n += k && at[k].first != at[k - 1].first; id[at[k].second] = n; }      // 位置一樣的頂點算同一點
+        std::vector<u64> E; for (size_t t = 0; t < m.idx.size(); t += 3) { if (m.idx[t] < N) continue; for (size_t k = 0; k < 3; k++) { const u32 a = id[m.idx[t + k]], b = id[m.idx[t + (k + 1) % 3]]; if (a != b) E.push_back((u64)mmin(a, b) << 32 | mmax(a, b)); } } std::sort(E.begin(), E.end());
+        size_t open = 0, stuck = 0; for (size_t k = 0, e; k < E.size(); k = e) { for (e = k; e < E.size() && E[e] == E[k]; e++) {} open += e - k == 1; stuck += e - k > 2; } if (open > 60 || stuck > 200) out[i] = strf("%zu 個三角形裡有 %zu 條邊開口、%zu 條邊黏住", E.size() / 3, open, stuck);
+    });
+    for (size_t i = 0; i < K; i++) CHECK(out[i].empty(), "%s：%s", W[i], out[i].c_str());
+}
 TEST(subdiv1, "細分 沒有破洞") {
     const BodyBase& B = *BodyBase::get(); std::vector<u32> q; for (size_t f = 0; f + 3 < B.quads.size(); f += 4) if (B.mat[B.quads[f]] <= BodyBase::SOCK) q.insert(q.end(), &B.quads[f], &B.quads[f] + 4); Subdiv d; d.build(q); auto open = [](const std::vector<u32>& Q) { std::map<std::pair<u32, u32>, int> e; for (size_t i = 0; i < Q.size(); i++) { u32 a = Q[i], b = Q[(i & 3) == 3 ? i - 3 : i + 1]; if (a != b) e[{mmin(a, b), mmax(a, b)}]++; } int o = 0; for (auto& x : e) o += x.second != 2; return o; };
     CHECK(d.quads.size() == q.size() * 4 && open(q) == 0 && open(d.quads) == 0, "開口邊 %d → %d", open(q), open(d.quads)); f32 m = 0; for (size_t i = 0; i < d.size(); i++) { f32 s = 0; for (u32 k = d.off[i]; k < d.off[i + 1]; k++) s += d.w[k]; m = mmax(m, fabsf(s - 1)); } CHECK(m < 1e-5f, "權重加起來差 %.6f", m);
@@ -171,7 +186,7 @@ TEST(face1, "表情 眼皮剛好閉合、眼球不穿出來、張嘴看得到牙
 // 顯示卡展開的髮絲要和 CPU 版一樣
 // 一部只有幾個人的影片（不用檔案），給下面的測試用
 static bool people(Film& F, const char* actors) {
-    F.world.useCache = false; std::string e; Json d = Json::parse(strf(R"({"title":"x","fps":24,"duration":4,"models":{"角":{"make":"shape","material":"plastic","parts":[{"ball":0.02}]}},"actors":[%s]})", actors), &e); const bool ok = e.empty() && F.open(d, "x.json"); CHECK(ok, "%s %s", e.c_str(), F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return ok;
+    F.world.useCache = false; std::string e; Json d = Json::parse(strf(R"({"title":"x","fps":24,"duration":4,"models":{"角":{"make":"shape","material":"plastic","parts":[{"ball":0.02}]}},"paths":{"後面":[[-2.2,9.4],[2.2,9.4]],"馬路":[[-4,-3],[4,-3]]},"actors":[%s]})", actors), &e); const bool ok = e.empty() && F.open(d, "x.json"); CHECK(ok, "%s %s", e.c_str(), F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return ok;
 }
 static f32 topOf(Actor& a) { f32 y = -1; auto P = a.parts(); for (size_t p = 0; p < P.size(); p++) if (!P[p].hair) { std::vector<Vec3> v(P[p].verts); std::vector<Renderer::DynMap::A> q(v.size()); a.write((int)p, {v.data(), q.data()}); for (auto& x : v) y = mmax(y, x.y); } return y; }
 TEST(parts1, "換零件 拿掉一塊、裝上一塊，零件跟著身體走") {
@@ -190,6 +205,23 @@ TEST(gaze1, "視線 看著別人；動作不會整段仰著頭") {
     { const Vec3 d = face(0, 1); CHECK(dot(d, to(0, 1)) > cosf(20 * DEG), "沒有看著旁邊那個人：差 %.0f 度", acosf(mclamp(dot(d, to(0, 1)), -1.0f, 1.0f)) / DEG); }
     { const Vec3 d = face(2, 3.5f); CHECK(d.x > 0.2f, "後來應該轉過去看右邊的人（x=%.2f）", d.x); }
     f32 s = 0; int n = 0; for (f32 t = 0; t < 4; t += 0.2f, n++) s += asinf(mclamp(face(3, t).y, -1.0f, 1.0f)) / DEG; CHECK(fabsf(s / n) < 7, "揮手的時候頭平均仰 %.1f 度", s / n);
+}
+// 誰看著誰、手伸向誰，都先算好全部人的動作再決定；所以檔案裡誰先寫都一樣
+TEST(actors1, "角色 誰先寫誰後寫，結果都一樣") {
+    const std::string A = R"({"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"talk","gaze":"b","hands":{"left":{"near":"b.hand.R"}}})", B = R"({"id":"b","make":"human","hairStyle":"none","at":[0.75,0.1],"turn":60,"height":1.5,"motion":"wave","gaze":"杯子"})", C = R"({"id":"杯子","make":"prop","model":"角","hold":"a.hand.R"})"; std::vector<Vec3> first;
+    for (auto& s : {A + "," + B + "," + C, C + "," + B + "," + A, B + "," + C + "," + A}) { Film F; if (!people(F, s.c_str())) return; std::vector<Vec3> v; for (f32 t : {0.2f, 1.3f, 2.9f}) { F.evalActors(t); for (auto n : {"a.head", "a.hand.L", "a.hand.R", "b.head", "b.hand.R", "杯子"}) { Vec3 p; CHECK(F.point(Json(n), t, &p), "%s", n); v.push_back(p); } for (auto n : {"a", "b"}) for (auto& a : F.actors) if (a->id == n) { Xf x; a->frame("Head", &x); v.push_back(rot(x.q, Vec3(0, 0, -1))); } } if (first.empty()) first = v; f32 d = 0; for (size_t i = 0; i < v.size(); i++) d = mmax(d, dist(v[i], first[i])); CHECK(d < 1e-5f, "換個順序差了 %.2f 公釐", d * 1000); }
+}
+TEST(gaze2, "視線 手上的東西、別人的手、馬；從背後走過去，頭不會一下子甩過去") {
+    Film F; if (!people(F, R"({"id":"a","make":"human","hairStyle":"none","at":[0,0],"pose":"stand","gaze":"杯子","hands":{"right":{"at":[0.2,1.3,0.35]}}},{"id":"杯子","make":"prop","model":"角","hold":"a.hand.R"},{"id":"b","make":"human","hairStyle":"none","at":[3,0],"pose":"stand","gaze":"c.hand.R"},{"id":"c","make":"human","hairStyle":"none","at":[3,-1.5],"turn":180,"pose":[{"t":0,"base":"stand","RightArm":[0,0,80]}]},{"id":"d","make":"human","hairStyle":"none","at":[-3,0],"pose":"stand","gaze":"馬.head"},{"id":"馬","make":"horse","path":"馬路","start":2.4,"speed":0.01},{"id":"e","make":"human","hairStyle":"none","at":[0,8],"pose":"stand","gaze":"f.head"},{"id":"f","make":"human","hairStyle":"none","path":"後面","motion":"walk"})")) return;
+    auto who = [&](const char* n) -> Actor& { for (auto& a : F.actors) if (a->id == n) return *a; return *F.actors[0]; }; F.evalActors(1.5f);
+    for (auto& q : std::vector<std::pair<const char*, const char*>>{{"a", "杯子"}, {"b", "c.hand.R"}, {"d", "馬.head"}}) { Vec3 e, l, r, p; Xf x; Actor& a = who(q.first); a.mark("eye.L", &l); a.mark("eye.R", &r); e = (l + r) * 0.5f; a.frame("Head", &x); CHECK(F.point(Json(q.second), 1.5f, &p)); const f32 off = acosf(mclamp(dot(rot(x.q, Vec3(0, 0, -1)), norm(p - e)), -1.0f, 1.0f)) / DEG; CHECK(off < 20, "%s 看著 %s：頭的方向差 %.0f 度", q.first, q.second, off); }
+    f32 last = 0, top = 0; for (int i = 0; i < 48 * 4; i++) { F.evalActors(i / 48.0f); Xf x; who("e").frame("Head", &x); const Vec3 g = rot(x.q, Vec3(0, 0, -1)); const f32 y = atan2f(g.x, -g.z) / DEG; if (i) top = mmax(top, fabsf(y - last) * 48); last = y; } CHECK(top < 260, "頭一秒轉了 %.0f 度", top);
+}
+TEST(hands2, "手 垂著的手在外套和裙子外面，不會插進布裡") {
+    Film F; if (!people(F, R"({"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"idle","body":{"sex":"male"},"wear":["shirt","trousers",{"kind":"coat","color":"#222222"}]},{"id":"b","make":"human","hairStyle":"none","at":[2,0],"motion":"idle","wear":["tshirt",{"kind":"skirt","flare":0.5}]})")) return;
+    for (int k = 0; k < 2; k++) { Actor& a = *F.actors[(size_t)k]; const Mesh* m = a.parts()[0].rest; std::vector<u32> tri; for (size_t i = 0; i < m->idx.size(); i += 3) if (a.mats[m->aux[m->idx[i]] & 255].kind != K_SKIN) tri.insert(tri.end(), {m->idx[i], m->idx[i + 1], m->idx[i + 2]}); int in = 0, n = 0;
+        for (f32 t = 0.1f; t < 4; t += 0.45f) { F.evalActors(t); std::vector<Vec3> P(m->p.size()); std::vector<Renderer::DynMap::A> A(P.size()); a.write(0, {P.data(), A.data()}); Bvh b; b.build(P, tri); Vec3 c; a.mark("hips", &c); for (int s = 0; s < 2; s++) { Vec3 h; a.mark(s ? "hand.L" : "hand.R", &h); h.y -= 0.03f; n++; in += b.ray(h, norm(Vec3(h.x - c.x, 0, h.z - c.z)), 0.4f).ok(); } }      // 從手往外（離身體中心的方向）走，不應該再碰到布
+        CHECK(in == 0, "%s：%d 次裡有 %d 次手在布裡面", a.id.c_str(), n, in); }
 }
 // 轉頭的時候頭髮跟著頭走，不會被「沒轉過去的那顆頭」推開（曾經整排往外平移一階）
 TEST(hair_turn, "頭髮 轉頭的時候不會折出一階") {

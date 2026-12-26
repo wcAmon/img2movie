@@ -35,6 +35,9 @@ void writeHair(const HairSet& h, const std::vector<Vec3>& guides, const Skeleton
 HairDesc hairDesc(const HairSet& h);                                          // 給顯示卡展開用的靜態資料（和 writeHair 同一個算法）
 void hairGuides(const HairSet& h, const std::vector<Vec3>& guides, const Pose& pose, HairMap out);
 std::string cacheKey(const World& w, const std::string& what, const std::string& deps);
+std::string hashOf(const void* p, size_t n);                                  // 一塊記憶體的指紋（十六進位）
+// 骨架在模擬的這段時間裡怎麼動的指紋：看著誰、手跟著什麼、踩在哪裡都已經算在裡面，快取不必一項一項列
+std::string motionKey(const World& w, f32 preroll, const std::function<void(f32, Pose&)>& pose);
 
 inline f32 ease(f32 x) { x = msat(x); return x * x * (3 - 2 * x); }
 }  // namespace i2m

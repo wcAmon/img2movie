@@ -1,0 +1,58 @@
+{ // 穿搭：帽子的寫法、一層一層的衣服、用 parts 做的領結和眼鏡、拿在手上的手杖、提包、提燈。欄位說明在 docs/skills/person/clothes.md
+  "title": "穿搭", "size": [1280, 720], "fps": 24, "duration": 6,
+  "sky": { "azimuth": 325, "elevation": 38, "skyPower": 4.5 }, "grade": { "exposure": 0.6 },
+  "models": {
+    "floor": { "make": "shape", "material": "concrete", "parts": [{ "box": [14, 0.1, 9], "at": [0, -0.05, 0], "round": 0 }] },
+
+    // 裝在身上的零件：原點就是裝上去的點，身體的前面是 -Z，右邊是 +X
+    "領結": { "make": "shape", "material": "silk", "color": "#7a1420", "parts": [
+      { "extrude": [[0.004, 0.006], [0.040, 0.019], [0.046, 0.014], [0.046, -0.014], [0.040, -0.019], [0.004, -0.006]], "depth": 0.009, "round": 0.003, "smooth": true, "turn": [0, 12, 0], "mirror": "x" },
+      { "box": [0.013, 0.017, 0.015], "round": 0.005 } ] },
+    "眼鏡": { "make": "shape", "material": "plastic", "color": "#1b1512", "parts": [
+      { "torus": [0.0225, 0.0015], "at": [0.0315, -0.004, -0.062], "turn": [90, 0, 0], "mirror": "x" },
+      { "capsule": [[-0.0095, 0.001, -0.063], [0.0095, 0.001, -0.063]], "r": 0.0014 },
+      { "capsule": [[0.0535, 0.002, -0.061], [0.0735, 0.003, -0.050]], "r": 0.0014, "mirror": "x" },
+      { "capsule": [[0.0735, 0.003, -0.050], [0.0760, 0.000, 0.028]], "r": 0.0014, "mirror": "x" } ] },
+    "珍珠項鍊": { "make": "shape", "material": "ceramic", "color": "#f4ede0", "parts": [
+      { "ball": 0.0042, "at": [0, 0, 0], "repeat": { "ring": 46, "radius": 0.066 } } ] },
+
+    // 拿在手上的東西：原點是握住的地方
+    "手杖": { "make": "shape", "material": "wood", "parts": [
+      { "capsule": [[0, 0.03, 0], [0, -0.83, 0]], "r": [0.0095, 0.007] }, { "ball": 0.021, "at": [0, 0.052, 0], "material": "gold" }, { "cylinder": [0.0085, 0.030], "at": [0, -0.845, 0], "material": "iron" } ] },
+    "提包": { "make": "shape", "material": "plastic", "color": "#8a3a24", "parts": [
+      { "tube": [[0, -0.115, -0.070], [0, -0.030, -0.045], [0, 0, 0], [0, -0.030, 0.045], [0, -0.115, 0.070]], "r": 0.0055 },
+      { "box": [0.085, 0.170, 0.250], "at": [0, -0.200, 0], "round": 0.022 }, { "box": [0.090, 0.070, 0.256], "at": [0, -0.148, 0], "round": 0.020, "color": "#74301e" }, { "ball": 0.010, "at": [-0.047, -0.182, 0], "material": "gold" } ] },
+    "提燈": { "make": "shape", "material": "iron", "parts": [
+      { "tube": [[0, -0.120, -0.058], [0, -0.045, -0.048], [0, 0, 0], [0, -0.045, 0.048], [0, -0.120, 0.058]], "r": 0.003 },
+      { "cone": [0.066, 0.022, 0.050], "at": [0, -0.140, 0] }, { "cylinder": [0.064, 0.016], "at": [0, -0.318, 0] },
+      { "cylinder": [0.0035, 0.150], "at": [0.053, -0.240, 0], "repeat": { "ring": 4, "radius": 0 } },
+      { "cylinder": [0.046, 0.140], "at": [0, -0.240, 0], "material": "glass" }, { "ellipsoid": [0.012, 0.028, 0.012], "at": [0, -0.255, 0], "material": "light" } ] }
+  },
+  "place": [{ "model": "floor", "at": [0, 0, 0] }],
+  "actors": [
+    { "id": "紳士", "make": "human", "at": [-1.65, 0], "turn": 172, "seed": 4, "height": 1.80, "body": { "sex": "male" }, "hairStyle": "short", "hairColor": "#3a2a1e", "beard": 0.012, "beardStyle": "mustache",
+      "wear": [ { "kind": "shirt", "color": "#f0eee8", "tuck": true }, { "kind": "trousers", "color": "#6e675e", "material": "wool" }, { "kind": "vest", "open": false, "color": "#3d4346", "buttons": 6, "buttonColor": "#b89a50", "fit": "slim", "material": "wool" },
+                { "kind": "coat", "color": "#2a2c2e", "material": "wool" }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.150, "brim": 0.050, "curl": 0.40, "color": "#141414", "color2": "#2a2a2c" } ],
+      "parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ],
+      "motion": "idle", "hands": { "right": { "at": [0.33, 0.86, 0.20], "grip": "fist" } }, "gaze": [{ "t": 0, "at": "老師.head" }, { "t": 3, "at": [0.6, 1.6, 4], "over": 0.6 }] },
+    { "id": "手杖1", "make": "prop", "model": "手杖", "hold": { "of": "紳士.hand.R", "upright": 1 } },
+
+    { "id": "老師", "make": "human", "at": [-0.55, 0.1], "turn": 180, "seed": 11, "height": 1.67, "hairStyle": "bob", "hairColor": "#2a1c18",
+      "wear": [ { "kind": "sweater", "neck": "high", "color": "#b7a58a", "fit": "regular", "tuck": true }, { "kind": "skirt", "color": "#5a3a34", "length": "calf", "flare": 0.16, "material": "wool" }, { "kind": "boots", "color": "#2a1a12" } ],
+      "parts": [ { "model": "眼鏡", "on": "head" } ],
+      "motion": "idle", "expression": { "smile": 0.35 }, "hands": { "left": { "at": [-0.36, 0.82, 0.05], "grip": "fist" } } },
+    { "id": "提包1", "make": "prop", "model": "提包", "hold": { "of": "老師.hand.L", "upright": 1 } },
+
+    { "id": "旅人", "make": "human", "at": [0.55, 0], "turn": 184, "seed": 8, "height": 1.76, "body": { "sex": "male", "weight": 0.3 }, "hairStyle": "short", "hairColor": "#6a5a48", "beard": 0.006,
+      "wear": [ { "kind": "shirt", "color": "#8a9aa6", "check": 0.02, "color2": "#6a7a88" }, "jeans", { "kind": "coat", "color": "#8a7452", "length": 0.42, "material": "cotton" }, { "kind": "boots", "color": "#4a3018", "height": 0.20 },
+                { "kind": "hat", "crown": 0.115, "brim": 0.058, "dent": 0.030, "curl": 0.25, "color": "#5a4a38", "color2": "#1e1812" } ],
+      "motion": "idle", "hands": { "right": { "at": [0.30, 1.16, 0.34], "grip": "fist" } }, "gaze": "老師.head" },
+    { "id": "提燈1", "make": "prop", "model": "提燈", "hold": { "of": "旅人.hand.R", "upright": 1 } },
+
+    { "id": "鄰居", "make": "human", "at": [1.65, 0.1], "turn": 190, "seed": 15, "height": 1.63, "hairStyle": "long", "hairColor": "#1c1412", "skinTone": "#a8744e",
+      "wear": [ { "kind": "dress", "color": "#c9803a", "stripe": 0.03, "color2": "#e8d8b8", "neck": "boat" }, { "kind": "jacket", "color": "#3a5a52", "material": "knit", "collar": false, "neck": "deep" }, { "kind": "sneakers" }, { "kind": "beanie", "color": "#8a2a34" } ],
+      "parts": [ { "model": "珍珠項鍊", "on": "Chest", "at": [0, 0.258, 0.022], "turn": [-32, 0, 0] } ],
+      "motion": "talk", "expression": [{ "t": 0, "smile": 0.4 }, { "t": 1.5, "talk": 0.7 }], "gaze": "旅人.head" }
+  ],
+  "shots": [{ "name": "四個人", "from": 0, "to": 6, "keys": [ { "t": 0, "at": [-0.8, 1.35, 7.0], "look": [0, 0.95, 0], "fov": 20 }, { "t": 6, "at": [0.8, 1.30, 6.8], "look": [0, 0.95, 0], "fov": 20 } ] }]
+}

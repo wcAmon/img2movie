@@ -14,7 +14,7 @@ struct World {                                                                //
     Bvh floorBvh;                                                             // 標了 floor 的東西（石階、石板）
     std::string dir, cacheDir;
     f32 duration = 10, fps = 24;
-    bool useCache = true;
+    bool useCache = true, partial = false;                                    // partial：只載入了幾個角色（--actors），提到別的角色找不到是正常的
     f32 simFrom = 0, simTo = 1e9f;                                            // 只模擬這一段（預覽單格時不用從頭算；快取分開存）
     f32 simT0() const { return mclamp(simFrom, 0.0f, duration); }
     f32 simSpan() const { return mclamp(simTo, 0.0f, duration) - simT0(); }
@@ -30,7 +30,11 @@ struct Actor {
     struct Rigid { const Model* model = nullptr; u32 seed = 1; Vec3 tint{1, 1, 1}; u8 mask = 7; };                // 整塊移動、不變形的東西
     virtual ~Actor() {}
     virtual bool init(GenCtx& c, const Json& def, World& w, const std::string& where) = 0;
-    virtual void prepare(World& w, const std::vector<std::unique_ptr<Actor>>& all) { (void)w; (void)all; }
+    // 開拍前分三步，每一步都是全部的角色做完才進下一步，所以誰寫在前面結果都一樣
+    virtual void link(const std::vector<std::unique_ptr<Actor>>& all) { (void)all; }      // 1. 認人：站在誰上面、拿在誰手上、看著誰
+    virtual void leans(std::vector<const Actor*>& on) const { (void)on; }      //    自己在哪裡要靠誰才算得出來（不能繞一圈回到自己）
+    virtual void aim(bool done) { (void)done; }                               // 2. 照別人的動作算出要看的方向、手要碰的點，抽成表。false：算新的；true：大家都算完了，一起換上
+    virtual void prepare(World& w, const std::vector<std::unique_ptr<Actor>>& all) { (void)w; (void)all; }      // 3. 布和頭髮的模擬
     virtual std::vector<DynPart> parts() const = 0;
     virtual void eval(f32 t) = 0;                                             // 算好第 t 秒的姿勢
     virtual void write(int part, SkinOut out) = 0;                            // 把頂點寫出去（out 可能是顯示卡的上傳區：只寫不讀）
@@ -41,7 +45,7 @@ struct Actor {
     virtual bool frame(const std::string& name, Xf* x) const { (void)name; (void)x; return false; }                // 同一個點，連方向（拿東西用）
     virtual bool contact(Vec3 p, f32 reach, Vec3* on, Vec3* n) const { (void)p; (void)reach; (void)on; (void)n; return false; }      // 離 p 最近的衣服表面（現在這一刻）與朝外的法向
     virtual Xf root(f32 t) const = 0;                                         // 走在路線上的平滑位置與朝向（跟拍用，不會上下晃）
-    virtual Vec3 roughly(const std::string& name, f32 t) const { (void)name; return root(t).p; }      // 那個點大約在哪裡，不必先 eval（看著別人用的）
+    virtual bool where(const std::string& name, f32 t, Xf* x) const { (void)name; *x = root(t); return true; }      // 具名的點在第 t 秒的位置和方向：只算骨架，link 之後就能問，不必先 prepare、eval。沒寫名字是這個角色的代表點（人和馬：頭）
     virtual int order() const { return 0; }                                   // prepare／eval 的先後（馬先、人後、韁繩最後）
 };
 typedef std::unique_ptr<Actor> (*ActorFn)();

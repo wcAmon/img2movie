@@ -71,7 +71,7 @@ struct HorseActor : Actor {
     }
     f32 foot0(f32 d, int leg, bool hind) const { static const f32 PH[4] = {0.75f, 0.25f, 0.0f, 0.5f}; f32 c = d / stride + PH[(hind ? 2 : 0) + leg]; return (c - floorf(c)) / duty; }
     void prepare(World& w, const std::vector<std::unique_ptr<Actor>>&) override {
-        std::string dep = key + w.paths.begin()->first + strf("|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.dir.x, w.wind.dir.z); for (auto& p : path.line->p) dep += strf("%.2f,%.2f;", p.x, p.z);
+        std::string dep = key + strf("|%g|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.speed, w.wind.dir.x, w.wind.dir.z) + motionKey(w, 1.2f, [&](f32 t, Pose& p) { pose(t, p); });
         std::string a = cacheKey(w, "mane", dep), b = cacheKey(w, "tail", dep); size_t na = B.mane.guides.size() * (size_t)B.mane.pts, nb = B.tail.guides.size() * (size_t)B.tail.pts;
         auto pf = [&](f32 t, Pose& p) { pose(t, p); };
         // 碰撞：把點轉回骨頭的靜止座標，用脖子的膠囊近似
@@ -105,6 +105,7 @@ struct HorseActor : Actor {
     void write(int part, SkinOut o) override { if (part == 0) skinMesh(B.m, cur, o); else if (part == 1) writeHair(B.mane, gm, B.m.skel, cur, o); else writeHair(B.tail, gt, B.m.skel, cur, o); }
     bool mark(const std::string& n, Vec3* p) const override { auto it = B.m.marks.find(n); if (it != B.m.marks.end()) { *p = cur.w[(size_t)it->second.bone].pt(it->second.p - at(it->second.bone)); return true; } int b = B.m.skel.find(n); if (b < 0) return false; *p = cur.w[(size_t)b].p; return true; }
     bool frame(const std::string& n, Xf* x) const override { auto it = B.m.marks.find(n); int b = it != B.m.marks.end() ? it->second.bone : B.m.skel.find(n); if (b < 0 || !mark(n, &x->p)) return false; x->q = cur.w[(size_t)b].q; return true; }
+    bool where(const std::string& n0, f32 t, Xf* x) const override { const std::string n = n0.empty() ? "head" : n0; auto it = B.m.marks.find(n); const int b = it != B.m.marks.end() ? it->second.bone : B.m.skel.find(n); if (b < 0) return false; Pose P; pose(t, P); const Xf& w = P.w[(size_t)b]; *x = Xf(it != B.m.marks.end() ? w.pt(it->second.p - at(b)) : w.p, w.q); return true; }
     Xf root(f32 t) const override { return path.at(*W, path.dist(t), 1.2f); }
 };
 ActorReg r1("horse", []() -> std::unique_ptr<Actor> { return std::make_unique<HorseActor>(); }, "會走路的馬：path、start（起點走了幾公尺）、side（離路線中心往右幾公尺）、speed、stride、color、saddle、bridle");

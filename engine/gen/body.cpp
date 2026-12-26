@@ -7,11 +7,12 @@ namespace {
 const Vec3 THIGH = norm(Vec3(0, -1, 0.0186f)), SHIN = norm(Vec3(0, -1, 0.0826f));      // T 字骨架的腿：直的，膝蓋以下略往後
 const Vec3 FX(-1, 1, 1);                                                                 // 左右鏡射
 
-struct BaseFile {                                                             // 檔頭是 JSON，後面接一塊塊的陣列（格式見 tools/human/make_base.py）
+struct BaseFile {                                                             // "I2MB"、版本、JSON 的長度、後面全部的 crc32。接著是 JSON，後面接一塊塊的陣列（格式見 tools/human/make_base.py）
     std::string raw; Json h; size_t at = 0;
     bool open(const std::string& path, std::string* err) {
         if (!readFile(path, raw)) { *err = "讀不到 " + path; return false; } u32 hd[4]; if (raw.size() < 16) { *err = path + " 不完整"; return false; } memcpy(hd, raw.data(), 16);
-        if (memcmp(raw.data(), "I2MB", 4) || hd[1] != 1 || 16 + (size_t)hd[2] > raw.size()) { *err = path + " 的格式不對（用 tools/human/make_base.py 重做）"; return false; }
+        if (memcmp(raw.data(), "I2MB", 4) || hd[1] != 2) { *err = path + " 的格式不對（用 tools/human/make_base.py 重做）"; return false; }
+        if (16 + (size_t)hd[2] > raw.size() || crc32(raw.data() + 16, raw.size() - 16) != hd[3]) { *err = path + " 壞掉了或沒有下載完整；從版本庫重新取出這個檔（git checkout -- assets/human/base.bin）"; return false; }
         std::string e; h = Json::parse(raw.substr(16, hd[2]), &e); if (!e.empty()) { *err = path + "：" + e; return false; } at = 16 + hd[2]; return true;
     }
     template <class T> std::vector<T> arr(const char* name, int* cols = nullptr) const {      // 不管存成哪一種數字，都轉成 T
@@ -21,8 +22,9 @@ struct BaseFile {                                                             //
     }
     std::vector<Vec3> vecs(const char* name) const { auto f = arr<f32>(name); std::vector<Vec3> r(f.size() / 3); for (size_t i = 0; i < r.size(); i++) r[i] = {f[i * 3], f[i * 3 + 1], f[i * 3 + 2]}; return r; }
 };
-bool loadBase(BodyBase& B, std::string* err) {
-    BaseFile F; if (!F.open(joinPath(I2M_ROOT, "assets/human/base.bin"), err)) return false; const Json& H = F.h;
+}  // namespace
+bool BodyBase::load(const std::string& path, BodyBase& B, std::string* err) {
+    BaseFile F; if (!F.open(path, err)) return false; const Json& H = F.h;
     B.mirror = F.arr<u32>("mirror"); B.head = F.arr<u32>("head"); B.quads = F.arr<u32>("quads"); B.mean = F.vecs("mean"); B.joint = F.vecs("joint"); B.bodyJ = F.vecs("bodyJoint"); B.faceJ = F.vecs("faceJoint"); B.nv = (int)B.mean.size(); B.nh = (int)B.head.size();
     B.headOf.assign((size_t)B.nv, -1); for (size_t i = 0; i < B.head.size(); i++) B.headOf[B.head[i]] = (int)i;
     // 對稱的方向只存一半，這裡鏡射成完整的；不對稱的方向鏡射時還要變號
@@ -48,6 +50,7 @@ bool loadBase(BodyBase& B, std::string* err) {
     B.ring.resize((size_t)B.nv); for (size_t i = 0; i < B.quads.size(); i++) { u32 a = B.quads[i], b = B.quads[(i & 3) == 3 ? i - 3 : i + 1]; for (int s = 0; s < 2; s++) { auto& r = B.ring[s ? b : a]; u32 o = s ? a : b; if (std::find(r.begin(), r.end(), o) == r.end()) r.push_back(o); } }
     return true;
 }
+namespace {
 
 // ── 量尺寸。at(v)：第 v 個頂點的位置；J：60 個關節 ──
 f64 hullLen(std::vector<Vec2>& q) {                                           // 二維凸包的周長：皮尺拉緊的樣子
@@ -99,7 +102,7 @@ int parentOf(int j) { return j < 30 ? SOMA_PARENT[j] : j < HB_TWIST ? ((j - 30) 
 }  // namespace
 
 const BodyBase* BodyBase::get(std::string* err) {
-    static std::once_flag once; static BodyBase B; static std::string e; static bool ok = false; std::call_once(once, [] { ok = loadBase(B, &e); }); if (!ok && err) *err = e; return ok ? &B : nullptr;
+    static std::once_flag once; static BodyBase B; static std::string e; static bool ok = false; std::call_once(once, [] { ok = load(joinPath(I2M_ROOT, "assets/human/base.bin"), B, &e); }); if (!ok && err) *err = e; return ok ? &B : nullptr;
 }
 f32 BodyShape::size(const BodyBase::Measure& m) const { return (f32)measure(*b, m, [&](u32 v) { return raw[v]; }, rawJ.data()); }
 Vec3 BodyShape::point(const std::string& n) const { auto it = b->pointId.find(n); return it == b->pointId.end() ? Vec3() : pointAt(*b, it->second, [&](u32 v) { return p[v]; }, jb); }
@@ -169,7 +172,7 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     male = bd.str("sex", "female") == "male" ? 1.0f : msat(bd.f("male", 0)); if (bd["sex"].isStr() && bd.str("sex", "") != "male" && bd.str("sex", "") != "female") ctx.error(where + ".body.sex", "只能是 male 或 female；要介於中間就寫 male: 0–1");
     height = def.f("height", mlerp(1.65f, 1.78f, male)); if (height < 1.2f || height > 2.4f) { ctx.error(where + ".height", strf("身高 %.2f 超出範圍；單位是公尺，1.2–2.4", height)); height = mclamp(height, 1.2f, 2.4f); }
     // 底子：女、男的混合，再加上這個人自己的一點變化（同一個 seed 永遠是同一個人；沒寫就用 id）
-    seed = def["seed"].isNum() ? (u32)def["seed"].i() : def["id"].isStr() ? hashStr(def.str("id", "")) : 0; vary = seed ? def.f("vary", 1.0f) : 0 * def.f("vary", 0); std::vector<f64> z0((size_t)(B.nb + B.nf)); Rng r(seed * 7919ull + 17); for (size_t i = 0; i < z0.size(); i++) { f32 g = mclamp(r.gauss(), -2.0f, 2.0f); z0[i] = mlerp(B.womanZ[i], B.manZ[i], male) + (seed ? vary * g * (i < (size_t)B.nb ? 0.36f : 1.0f) : 0); }      // 臉每個人都不一樣；身材沒寫就只差一點，胖瘦由 weight 和尺寸決定
+    seed = def["seed"].isNum() ? (u32)def["seed"].i() : def["id"].isStr() ? hashStr(def.str("id", "")) : 0; const f32 vr = ctx.num(def, "vary", 1, 0, 3, where); vary = seed ? vr : 0; if (def["seed"].isNum() && !(def["seed"].n >= 0 && def["seed"].n < 4294967296.0 && def["seed"].n == floor(def["seed"].n))) ctx.note(where + ".seed", "要是 0 到 4294967295 之間的整數，否則不同的數字可能做出同一個人"); std::vector<f64> z0((size_t)(B.nb + B.nf)); Rng r(seed * 7919ull + 17); for (size_t i = 0; i < z0.size(); i++) { f32 g = mclamp(r.gauss(), -2.0f, 2.0f); z0[i] = mlerp(B.womanZ[i], B.manZ[i], male) + (seed ? vary * g * (i < (size_t)B.nb ? 0.36f : 1.0f) : 0); }      // 臉每個人都不一樣；身材沒寫就只差一點，胖瘦由 weight 和尺寸決定
     Shape S; std::vector<f64> q = z0; Want body, face, soft; auto id = [&](const char* n) { return &B.sizes[(size_t)B.find(B.sizes, n)]; }; auto aim = [](Want& W, const BodyBase::Measure* m, f64 v, f64 hold = 0) { for (auto& y : W) if (y.first == m) { y.second = v; y.hold = hold; return; } W.push_back({m, v, hold}); };
     const f64 WB = 3e6, WF = 3e7; aim(body, id("height"), height); if (seed) { Shape T0; std::vector<f64> m = z0; for (size_t i = 0; i < m.size(); i++) m[i] = mlerp(B.womanZ[i], B.manZ[i], male); shapeOf(B, m, T0); auto at = [&](u32 v) { return T0.v[v]; }; for (const char* n : {"chestOut", "head"}) aim(body, id(n), measure(B, *id(n), at, T0.j)); }      // 每個人自己的變化不動這兩項：前者會和性別混淆，後者讓頭忽大忽小
     solveSizes(B, body, 0, B.nb, q, S, 3, WB); auto now = [&](const BodyBase::Measure& m) { return measure(B, m, [&](u32 v) { return S.v[v]; }, S.j); };
@@ -206,6 +209,7 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
         const Json& e = ed[i]; const std::string w2 = where + strf(".edit[%zu]", i); e.str("note", ""); Vec3 mv = e.vec3("move", Vec3()) * 0.01f, sc = e.vec3("scale", Vec3(1));
         if (e.has("part")) {
             std::string n = e.str("part", ""), sd; size_t dt = n.find('.'); if (dt != std::string::npos) { sd = n.substr(dt + 1); n = n.substr(0, dt); } if (sc.x <= 0.05f || sc.y <= 0.05f || sc.z <= 0.05f) { ctx.error(w2 + ".scale", "要大於 0.05"); continue; }
+            if (n == "head" || n[0] == 'h' || n == "feet" || n == "foot") { if (e.has("move")) ctx.note(w2 + ".move", "head、hands、feet 只能改大小（scale 一個數字），搬不動；脖子、手臂、腿的長度在 body 裡寫"); if (e["scale"].isArr()) ctx.note(w2 + ".scale", "head、hands、feet 三個方向一起變，只看第一個數字"); }
             if (n == "head") { zoom(HB_HEAD, [](int j) { return j == HB_HEAD || j == HB_JAW || j == HB_EYEL || j == HB_EYER; }, sc.x, true); continue; }
             if (n == "hands" || n == "hand" || n == "feet" || n == "foot") { const bool hand = n[0] == 'h'; for (int s = 0; s < 2; s++) { if (!sd.empty() && sd != (s ? "R" : "L")) continue; const int g = hand ? (s ? HB_HANDR : HB_HANDL) : (s ? HB_FOOTR : HB_FOOTL), f = s ? HB_FINGERR : HB_FINGERL; zoom(g, [=](int j) { return j == g || (hand ? (j >= f && j < f + 15) || j == g + 1 || j == g + 2 : j == g + 1); }, sc.x, true); } continue; }
             auto it = PART.find(n); if (it == PART.end() || (!sd.empty() && sd != "L" && sd != "R")) { std::string a; for (auto& x : PART) if (x.first != "eye" && x.first != "brow" && x.first != "cheek" && x.first != "ear") a += (a.empty() ? "" : "、") + x.first; ctx.error(w2 + ".part", "不認得「" + e.str("part", "") + "」；可以用 " + a + "、head、hands、feet；只改一邊就加 .L 或 .R"); continue; }
@@ -223,7 +227,7 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
         Vec3 q0 = e.vec3(), O((rawJ[HB_EYEL].x + rawJ[HB_EYER].x) / 2, (rawJ[HB_EYEL].y + rawJ[HB_EYER].y) / 2, rawJ[HB_HEAD].z - 0.002f); for (f32 s : {1.0f, -1.0f}) { if (s < 0 && fabsf(q0.x) < 1e-4f) break; Vec3 d = norm(Vec3(q0.x * s, q0.y, -q0.z)), c0; f32 bs = -1; for (u32 v : B.head) if (B.mat[v] == BodyBase::SKIN) { f32 cs = dot(norm(raw[v] - O), d); if (cs > bs) { bs = cs; c0 = raw[v]; } } brush(c0, O + d * len(q0) - c0, 0.03f); } }
     // 眼睛的關節跟著眼球走
     for (int s = 0; s < 2; s++) { Vec3 c0; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (raw[v].x > 0) == (s == 1)) { c0 += raw[v]; n++; } if (n) { Vec3 m0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == (s == 1)) m0 += B.mean[v]; rawJ[(size_t)(s ? HB_EYER : HB_EYEL)] = c0 / (f32)n + (B.joint[(size_t)(s ? HB_EYER : HB_EYEL)] - m0 / (f32)n); } }
-    const f32 as = def.f("asymmetry", seed ? 0.6f : 0.0f); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * a[i]; }
+    const f32 as = ctx.num(def, "asymmetry", seed ? 0.6f : 0.0f, 0, 4, where); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * a[i]; }
     keepMouthIn(B, raw); finish(); return ctx.errors.size() == e0;
 }
 }  // namespace i2m

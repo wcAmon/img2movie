@@ -31,6 +31,7 @@ struct BodyBase {                                                             //
     std::vector<Point> points; std::vector<Measure> sizes, faceSizes; std::vector<u32> loopV; std::vector<f32> loopT; std::vector<Expr> expr; std::vector<Handle> handles;
     std::map<std::string, int> pointId, maskId; std::map<std::string, std::vector<u32>> lines;
     std::vector<std::vector<u32>> ring;                                        // 每個頂點的鄰居
+    static bool load(const std::string& path, BodyBase& out, std::string* err);
     static const BodyBase* get(std::string* err = nullptr);                    // 第一次用到才讀檔；讀不到回 null
     int find(const std::vector<Measure>& m, const std::string& n) const { for (size_t i = 0; i < m.size(); i++) if (m[i].name == n) return (int)i; return -1; }
     const std::vector<f32>& maskOf(const char* n) const { return mask[(size_t)maskId.at(n)]; }

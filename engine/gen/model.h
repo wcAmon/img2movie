@@ -43,6 +43,7 @@ struct GenCtx {
     void error(const std::string& where, const std::string& what) { errors.push_back(where + "：" + what); }
     std::vector<std::string> notes;                                           // 提醒：做得出來，但很可能不是想要的
     void note(const std::string& where, const std::string& what) { notes.push_back(where + "：" + what); }
+    f32 num(const Json& j, const char* key, f32 d, f32 lo, f32 hi, const std::string& where) { const f32 v = j.f(key, d); if (v >= lo && v <= hi) return v; error(where + "." + key, strf("%g 超出範圍；要在 %g–%g 之間", v, lo, hi)); return d; }      // 讀一個數字，太離譜就說出來
     u32 slot(Model& m, const std::string& name, const std::string& where = "");           // 材質名 → 這個模型的材質槽
     u32 slot(Model& m, const std::string& name, Vec3 color, const std::string& where);      // 同一種材質換底色（第二色照原本的深淺比例）
 };

@@ -47,7 +47,7 @@ struct Json {
 
     f64 num(f64 d = 0) const { asked |= 1 << Num | 64; return type == Num ? n : type == Bool ? (b ? 1 : 0) : d; }
     f32 f(f32 d = 0) const { return (f32)num(d); }
-    int i(int d = 0) const { return is(Num) ? (int)n : d; }
+    int i(int d = 0) const { return !is(Num) ? d : n >= -2147483648.0 && n < 4294967296.0 ? (int)(u32)(i64)n : n < 0 ? -2147483647 - 1 : 2147483647; }      // 2³¹ 到 2³² 之間轉成負的 int，(u32) 再轉回來還是原來的數（seed 常常這麼大）
     bool boolean(bool d = false) const { asked |= 1 << Bool | 128; return type == Bool ? b : type == Num ? n != 0 : d; }
     const std::string& str(const std::string& d = empty()) const { return is(Str) ? s : d; }
     Vec2 vec2(Vec2 d = Vec2()) const { if (!list(2)) return d; return Vec2(a[0].f(), a[1].f()); }

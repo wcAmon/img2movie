@@ -8,8 +8,9 @@ namespace i2m {
 namespace {
 
 struct HumanActor : Actor {
-    HumanBuild B; WalkClip clip; const World* W = nullptr; Follow path; Rig rig; Pose cur; Cloth cl; PointCache hc; Mesh hm, bandM; HairDesc hd; std::vector<Vec3> hg, cp; std::string key; f32 evT = -1e9f; f32 gx = 0, gy = 0; SurfaceWrap fit; std::vector<Mat34> bm; FaceRig face; FaceTrack mood;
-    struct Look { f32 t; Vec3 at; bool world; std::string who; const Actor* a = nullptr; f32 over = 1.1f; }; std::vector<Look> gaze; struct Hand { Vec3 at; std::string near; Vec3 off, dir; f32 follow = 0.5f; bool use = false; std::vector<Vec2> weight; std::vector<Vec3> tab; } hand[2]; f32 tabFps = 12; int rope0 = -1, ropeN = 0, pOver = -1; std::vector<int> pieceIdx; bool haveCloth = false; std::vector<int> shId; int shU = 0, shV = 0; static constexpr int SKX = 60, SKY = 66; static constexpr f32 SKH = 0.020f, SKX0 = -0.60f, SKY0 = -1.05f; std::vector<u32> tkS, tkI; mutable std::vector<f32> skZ; mutable f32 skT = -1e9f;      // shId：披肩的格子（頭髮要披在它外面）
+    HumanBuild B; WalkClip clip; const World* W = nullptr; GenCtx* C = nullptr; Follow path; Rig rig; Pose cur; Cloth cl; PointCache hc; Mesh hm, bandM; HairDesc hd; std::vector<Vec3> hg, cp; std::string key; f32 evT = -1e9f; f32 gx = 0, gy = 0; SurfaceWrap fit; std::vector<Mat34> bm; FaceRig face; FaceTrack mood;
+    struct Look { f32 t = 0; Vec3 at{0, 1.6f, -4}; bool world = false; std::string who, mark; const Actor* a = nullptr; f32 over = 1.1f; }; std::vector<Look> gaze; std::vector<Vec2> eyes, eyes2; static constexpr f32 EFPS = 30, ET0 = -4;      // eyes：看的方向（相對身體的偏航、俯仰），從 ET0 秒開始每 1/EFPS 秒一格；eyes2 是算到一半的
+    struct Reach { Vec3 at, dir; std::vector<Vec3> tab; }; struct Hand : Reach { std::string near, mark; const Actor* a = nullptr; Vec3 at0, off; f32 follow = 0.5f; bool use = false, fixed = false; std::vector<Vec2> weight; Reach next; } hand[2]; f32 tabFps = 12; int rope0 = -1, ropeN = 0, pOver = -1; std::vector<int> pieceIdx; bool haveCloth = false; std::vector<int> shId; int shU = 0, shV = 0; static constexpr int SKX = 60, SKY = 66; static constexpr f32 SKH = 0.020f, SKX0 = -0.60f, SKY0 = -1.05f; std::vector<u32> tkS, tkI; mutable std::vector<f32> skZ; mutable f32 skT = -1e9f;      // shId：披肩的格子（頭髮要披在它外面）
     // 不走路線的時候（free）：照時間播放 Take，站在 at0、面向 turn0，或跟著 carrier（坐在車上）。SC：身高 / 預設身高；內部一律用預設身高的座標，輸出時才乘上去
     bool free = false, onFloor = false; Take take; Vec3 at0; f32 turn0 = 0, SC = 1; std::string on; const Actor* carrier = nullptr; Polyline pathS;
     int order() const override { return 1; }
@@ -20,19 +21,24 @@ struct HumanActor : Actor {
     Vec3 at(int b) const { return B.m.skel.b[(size_t)b].at; }
 
     bool init(GenCtx& c, const Json& j, World& w, const std::string& where) override {
-        W = &w; if (!buildHuman(c, j, B, where)) return false; if (B.wear.empty()) buildDress(c, j, B, where); buildHairdo(c, j, B, where); rig.init(B.m.skel); key = j.dump();
-        SC = B.shape.me.height / HUMAN_HEIGHT; path.sc = cl.sc = SC; free = !j.has("path"); if (free) lapMap();
+        W = &w; C = &c; if (!buildHuman(c, j, B, where)) return false; if (B.wear.empty()) buildDress(c, j, B, where); buildHairdo(c, j, B, where); rig.init(B.m.skel); key = shapeKey(j);
+        SC = B.shape.me.height / HUMAN_HEIGHT; path.sc = cl.sc = SC; free = !j.has("path"); if (free) lapMap(); envelope();
         if (free) {
             if (!take.load(c, j, w, B.m.skel, where)) return false; on = j.str("on", ""); const Json& a = j["at"]; if (!on.empty()) { Vec3 v = a.vec3(Vec3()); at0 = Vec3(v.x, v.y, -v.z); } else if (a.isArr() && a.size() == 2) { at0 = Vec3(a[0].f(), 0, a[1].f()); at0.y = w.ground ? w.floor(at0.x, at0.z, w.ground->height(at0.x, at0.z) + 0.3f) : 0; onFloor = true; } else { at0 = a.vec3(Vec3()); onFloor = j.boolean("ground", false); } at0 = at0 * (1 / SC); turn0 = j.f("turn", 0) * DEG;
         } else {
         auto it = w.paths.find(j.str("path", "")); if (it == w.paths.end()) { c.error(where + ".path", "要寫走哪條路線（paths 裡的名字）"); return false; } path.line = &it->second; if (SC != 1) { std::vector<Vec3> q = it->second.p; for (auto& v : q) v = v * (1 / SC); pathS.build(q); path.line = &pathS; } path.start = j.f("start", 0) / SC; path.side = j.f("side", 0) / SC; if (j.has("speed")) path.speed = j["speed"].isNum() ? std::vector<Vec2>{{0, j.f("speed", 1.1f)}} : j["speed"].curve(); if (SC != 1) for (auto& v : path.speed) v.y /= SC;
         std::string err, md = j.str("motion", ""); if (md.empty()) { c.error(where + ".motion", "要寫動作片段的資料夾（kimodo 的輸出）"); return false; } if (!clip.load(motionDir(w.dir, md), B.m.skel, j.f("strideScale", 0.92f), &err)) { c.error(where + ".motion", err); return false; }
         }
-        if (j.has("gaze")) { const Json& Z = j["gaze"]; auto one = [&](const Json& k) { Look l{k.isObj() ? k.f("t", 0) : 0, Vec3(0, 1.6f, -4), false, "", nullptr}; const Json& a = k.isObj() ? k["at"] : k; if (k.isObj() && k.has("world")) { l.at = k["world"].vec3() * (1 / SC); l.world = true; } else if (a.isStr()) l.who = a.str(); else if (a.isArr()) { Vec3 v = a.vec3(); l.at = Vec3(v.x, v.y, -v.z) * (1 / SC); } if (k.isObj()) l.over = mmax(0.05f, k.f("over", l.over)); gaze.push_back(l); }; if (Z.isArr() && Z.size() && !Z[0].isNum()) for (auto& k : Z.a) one(k); else one(Z); }
-        const Json& H = j["hands"]; for (int s = 0; s < 2; s++) { const Json& h = H[s ? "right" : "left"]; Vec3 d = s ? Vec3(0.40f, 1.02f, 0.02f) : Vec3(-0.27f, 0.84f, 0.16f); if (h.has("at")) d = h["at"].vec3(); hand[s].at = Vec3(d.x, d.y, -d.z); hand[s].near = h.str("near", ""); if (h.has("offset")) { Vec3 v = h["offset"].vec3(); hand[s].off = Vec3(v.x, v.y, -v.z); } hand[s].follow = h.f("follow", 0.5f); hand[s].use = h.has("at") || h.has("near"); if (h.has("weight")) hand[s].weight = h["weight"].curve(); if (SC != 1) { hand[s].at = hand[s].at * (1 / SC); hand[s].off = hand[s].off * (1 / SC); } }
+        if (j.has("gaze")) { const Json& Z = j["gaze"]; auto one = [&](const Json& k) { Look l; l.t = k.isObj() ? k.f("t", 0) : 0; const Json& a = k.isObj() ? k["at"] : k; if (k.isObj() && k.has("world")) { l.at = k["world"].vec3() * (1 / SC); l.world = true; } else if (a.isStr()) l.who = a.str(); else if (a.isArr()) { Vec3 v = a.vec3(); l.at = Vec3(v.x, v.y, -v.z) * (1 / SC); } if (k.isObj()) l.over = mmax(0.05f, k.f("over", l.over)); gaze.push_back(l); }; if (Z.isArr() && Z.size() && !Z[0].isNum()) for (auto& k : Z.a) one(k); else if (!Z.isArr() || Z.size()) one(Z); for (size_t i = 1; i < gaze.size(); i++) if (gaze[i].t < gaze[i - 1].t) { c.error(where + strf(".gaze[%zu].t", i), "時間要由小到大"); return false; } }
+        const Json& H = j["hands"]; for (int s = 0; s < 2; s++) { const Json& h = H[s ? "right" : "left"]; Vec3 d = s ? Vec3(0.40f, 1.02f, 0.02f) : Vec3(-0.27f, 0.84f, 0.16f); hand[s].fixed = h.has("at"); if (h.has("at")) d = h["at"].vec3(); hand[s].at = Vec3(d.x, d.y, -d.z); hand[s].near = h.str("near", ""); if (h.has("offset")) { Vec3 v = h["offset"].vec3(); hand[s].off = Vec3(v.x, v.y, -v.z); } hand[s].follow = h.f("follow", 0.5f); hand[s].use = h.has("at") || h.has("near"); if (h.has("weight")) hand[s].weight = h["weight"].curve(); if (SC != 1) { hand[s].at = hand[s].at * (1 / SC); hand[s].off = hand[s].off * (1 / SC); } hand[s].at0 = hand[s].at; }
         if (B.wear.empty() && j.boolean("skirt", true)) { garments(c, j, where); haveCloth = true; }
         if (!extras(c, j, where) || !mood.load(c, j, where)) return false; face.init(B); for (size_t i = 1; i < gaze.size(); i++) if (hashf(hashStr(id) + (u32)i * 31u) < 0.7f) mood.blinkAt(gaze[i].t - 0.68f * gaze[i].over);
         mats = B.m.mats; hm = hairMesh(B.hair); hd = hairDesc(B.hair); return true;
+    }
+    // 模擬的快取認得的是形狀。動作另外記（motionKey）；顏色和表情不影響布和頭髮，不列進去，改了不必重算
+    static std::string shapeKey(const Json& j) {
+        static const char* SKIP[] = {"expression", "blink", "gaze", "hands", "motion", "pose", "path", "start", "side", "speed", "strideScale", "at", "turn", "on", "ground", "seat", "parts", "note", "skinTone", "lips", "blush"}; auto drop = [](const std::string& n) { if (n.size() >= 5 && (n.compare(n.size() - 5, 5, "Color") == 0 || n.compare(0, 5, "color") == 0)) return true; for (auto s : SKIP) if (n == s) return true; return false; };
+        Json o = Json::obj(); for (size_t i = 0; i < j.k.size(); i++) if (!drop(j.k[i])) o.set(j.k[i], j.a[i]); if (o["wear"].isArr()) { Json w = Json::arr(); for (auto& g : j["wear"].a) { if (!g.isObj()) { w.push(g); continue; } Json q = Json::obj(); for (size_t i = 0; i < g.k.size(); i++) if (!drop(g.k[i])) q.set(g.k[i], g.a[i]); w.push(q); } o.set("wear", w); } return o.dump();
     }
     // 換零件：parts [{ model, on, at, turn, scale, mirror, sway }]，用 models 裡做好的一塊裝到身上，跟著那根骨頭動（角、尾巴、機械手、動物的頭）。
     // at 是從 on 那個點算起的 [右, 上, 前]（公尺），方向以 T 字站姿為準；mirror 在另一邊再裝一個左右相反的；sway 左右搖幾度（尾巴）
@@ -66,7 +72,7 @@ struct HumanActor : Actor {
     // ── 衣服的裁片 ──
     Vec3 ring(f32 th, f32 y, f32 off) const { const f32 yy = mmax(y, 0.905f + HUMAN_SOLE), zc = -0.010f - 0.024f * msmooth(0.95f, 1.08f, yy); f32 lo = 0.03f, hi = 0.45f; for (int k = 0; k < 20; k++) { f32 m = (lo + hi) * 0.5f; (bust0(Vec3(m * sinf(th), yy, zc - m * cosf(th))) < off ? lo : hi) = m; } return Vec3(lo * sinf(th), y, zc - lo * cosf(th)); }      // 離標準身體 off 的一圈；th：0 正前、+90° 她的右邊
     void garments(GenCtx& c, const Json& j, const std::string& where) {
-        Model& M = B.m; const f32 G = HUMAN_SOLE, K = j.f("clothDetail", 1.0f); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; fit.build(D.t, me.tpose(), D.tri, D.part);
+        Model& M = B.m; const f32 G = HUMAN_SOLE, K = c.num(j, "clothDetail", 1, 0.3f, 3, where); const Dummy& D = Dummy::get(); const BodyShape& me = B.shape.me; fit.build(D.t, me.tpose(), D.tri, D.part);
         auto rt = [&](const char* n) { const auto& z = me.b->sizes[(size_t)me.b->find(me.b->sizes, n)]; return me.size(z) * me.k / D.b.size(z); }; const f32 FW = rt("hips"), FL = (at(HB_HIPS).y - G) / (D.b.jt[HB_HIPS].y - G);      // 臀圍、腿長是標準身體的幾倍：裙子的布跟著放大
         // 上身的洋裝有褶子、腰帶，有的地方鼓得比披肩的間隙還高：每個方向、每個高度多出來多少，從碰撞的表面加上去（腰線以下是裙子，不加）
         { std::vector<f32> h(72 * 40, 0); const f32 LIM = 0.0215f; for (size_t v = 0; v < M.mesh.p.size(); v++) { const Vec3 q = M.mesh.p[v]; const int k = M.mats[M.mesh.aux[v] & 255].kind; if (k == K_SKIN || k == K_EYE || k == K_HAIR || fabsf(q.x) > 0.17f || q.y < 1.10f + G || q.y > 1.495f + G) continue; const f32 d = bustCloth(q) - LIM; if (d <= 0 || d > 0.03f) continue; const int a = (int)((atan2f(q.x, -q.z) / TAU + 1) * 72) % 72, y = (int)((q.y - 1.10f - G) * 100); if (y >= 0 && y < 40) h[(size_t)(y * 72 + a)] = mmax(h[(size_t)(y * 72 + a)], d); }
@@ -174,29 +180,57 @@ struct HumanActor : Actor {
     }
     Xf base(f32 d) const { return path.at(*W, d, 0.85f); }
     Vec3 handTarget(int s, f32 t, f32 d) const { const Hand& h = hand[s]; if (free) { Vec3 p = h.at + Vec3(0.004f * noise1(t * 0.5f, 90 + (u32)s), 0.004f * noise1(t * 0.43f, 92 + (u32)s), 0); if (!h.tab.empty()) { f32 x = mclamp((t + 2) * tabFps, 0.0f, (f32)h.tab.size() - 1.001f); int i = (int)x; p += lerp(h.tab[(size_t)i], h.tab[(size_t)i + 1], x - i); } return p; } f32 ph = d / clip.loop * TAU * roundf(clip.loop / 1.55f); Vec3 p = h.at + Vec3(0.006f * sinf(ph), 0.008f * sinf(2 * ph + s), (s ? 1.0f : -1.0f) * 0.018f * sinf(ph + 0.6f)); if (!h.tab.empty()) { f32 x = mclamp((t + 2) * tabFps, 0.0f, (f32)h.tab.size() - 1.001f); int i = (int)x; p += lerp(h.tab[(size_t)i], h.tab[(size_t)i + 1], x - i); } return p; }
-    void lookDir(f32 t, const Xf& g, f32& yaw, f32& pit) const {              // 想看哪裡：相對身體的偏航、俯仰
-        Vec3 dir(0, 0.0f, -1); if (!gaze.empty()) { f32 y = 1.60f; if (free) { Take::Frame f; take.at(t, f); y += f.hip.y - at(HB_HIPS).y; } auto one = [&](const Look& l) { const Vec3 p = l.a ? g.inv(l.a->roughly(l.who.substr(mmin(l.who.size(), l.who.find('.') + 1)), t) * (1 / SC)) : l.world ? g.inv(l.at) : l.at; return norm(p - Vec3(0, y, 0)); }; size_t i = 0; while (i + 1 < gaze.size() && gaze[i + 1].t <= t) i++; dir = one(gaze[i]); if (i + 1 < gaze.size()) { const f32 ov = gaze[i + 1].over, k = ease((t - gaze[i + 1].t + ov) / ov); dir = norm(lerp(dir, one(gaze[i + 1]), k)); } }
-        yaw = atan2f(-dir.x, -dir.z) + 0.05f * noise1(t * 0.35f, 71); pit = asinf(mclamp(dir.y, -1.0f, 1.0f)) + 0.03f * noise1(t * 0.31f, 72);
+    void lookDir(f32 t, f32& yaw, f32& pit) const {                           // 想看哪裡：相對身體的偏航、俯仰
+        Vec2 e; if (!eyes.empty()) { const f32 x = mclamp((t - ET0) * EFPS, 0.0f, (f32)eyes.size() - 1.001f); const size_t i = (size_t)x; e = lerp(eyes[i], eyes[i + 1], x - i); } yaw = e.x + 0.05f * noise1(t * 0.35f, 71); pit = e.y + 0.03f * noise1(t * 0.31f, 72);
     }
-    // 把腳踝搬到 an，膝蓋照原來的方向彎
-    static void moveAnkle(Pose& P, const Skeleton& sk, size_t lg, Vec3 an, Vec3 front) {
+    // 從眼睛看過去，目標在身體的哪個方向。脖子只能轉六十度左右，眼睛再補一點；目標快到正後方就漸漸放掉，不會一下子從左肩甩到右肩
+    Vec2 seek(const Look& l, f32 t, const Xf& bs, Vec3 eye, f32* back) const {
+        Vec3 p = l.world ? l.at : bs.pt(l.at); if (l.a) { Xf x; l.a->where(l.mark, t, &x); p = x.p * (1 / SC); } const Vec3 v = rot(conj(bs.q), p - eye); const f32 y = atan2f(-v.x, -v.z), k = msmooth(PI, 2.1f, fabsf(y)); if (back) *back = fabsf(y) / DEG; return Vec2(y, asinf(mclamp(v.y / mmax(1e-4f, len(v)), -1.0f, 1.0f))) * k;
+    }
+    void link(const std::vector<std::unique_ptr<Actor>>& all) override {
+        auto find = [&](const std::string& s, std::string& mark) -> const Actor* { const size_t d = s.find('.'); mark = d == std::string::npos ? "" : s.substr(d + 1); for (auto& o : all) if (o->id == s.substr(0, d)) return o.get(); return nullptr; };
+        auto miss = [&](const char* key, const std::string& s) { if (!W->partial) C->note(id, strf("%s 找不到角色「%s」", key, s.substr(0, s.find('.')).c_str())); };
+        if (!on.empty()) { std::string m; if (!(carrier = find(on, m))) miss("on", on); }
+        for (auto& l : gaze) if (!l.who.empty() && !(l.a = find(l.who, l.mark))) miss("gaze", l.who);
+        for (int s = 0; s < 2; s++) if (Hand& h = hand[s]; !h.near.empty() && !(h.a = find(h.near, h.mark))) miss(s ? "hands.right.near" : "hands.left.near", h.near);
+    }
+    void leans(std::vector<const Actor*>& o) const override { if (carrier) o.push_back(carrier); }
+    void aim(bool done) override {
+        if (done) { if (!gaze.empty()) eyes.swap(eyes2); for (auto& h : hand) if (h.a) { h.at = h.next.at; h.dir = h.next.dir; h.tab.swap(h.next.tab); } return; }
+        if (!told) { auto check = [&](const char* key, const std::string& s, const Actor*& a, const std::string& mark) { Xf x; if (a && !a->where(mark, 0, &x)) { C->note(id, strf("%s 找不到「%s」：%s 沒有「%s」這個點", key, s.c_str(), a->id.c_str(), mark.c_str())); a = nullptr; } }; for (auto& l : gaze) check("gaze", l.who, l.a, l.mark); for (int s = 0; s < 2; s++) check(s ? "hands.right.near" : "hands.left.near", hand[s].near, hand[s].a, hand[s].mark); }
+        if (!gaze.empty()) {
+            const size_t N = (size_t)((W->duration + 1 - ET0) * EFPS) + 2; eyes2.assign(N, Vec2()); const Vec3 e0 = (B.m.marks.at("eye.R").p + B.m.marks.at("eye.L").p) * 0.5f - at(HB_HEAD);
+            auto eyeAt = [&](f32 t) { Pose P; pose(t, P); return P.w[HB_HEAD].pt(e0); };
+            parallelFor(N, [&](size_t n) { const f32 t = ET0 + n / EFPS; const Xf bs = baseT(t); const Vec3 E = eyeAt(t); size_t i = 0; while (i + 1 < gaze.size() && gaze[i + 1].t <= t) i++; Vec2 d = seek(gaze[i], t, bs, E, nullptr); if (i + 1 < gaze.size()) if (const f32 ov = gaze[i + 1].over, k = ease((t - gaze[i + 1].t + ov) / ov); k > 0) d = lerp(d, seek(gaze[i + 1], t, bs, E, nullptr), k); eyes2[n] = d; }, 8);
+            for (int it = 0; it < 2; it++) { const auto o = eyes2; const int R = 3; for (int n = 0; n < (int)N; n++) { Vec2 s; for (int k = -R; k <= R; k++) s = s + o[(size_t)mclamp(n + k, 0, (int)N - 1)]; eyes2[(size_t)n] = s * (1.0f / (2 * R + 1)); } }      // 頭有重量，不會一格之內停下來
+            if (!told) for (auto& l : gaze) { f32 b = 0; const f32 t = mclamp(l.t, 0.0f, W->duration); seek(l, t, baseT(t), eyeAt(t), &b); if (b > 125 && l.t <= W->duration) { C->note(id, strf("第 %.1f 秒要看的%s在身體後面（偏 %.0f 度），脖子轉不過去；先讓身體轉過來", t, l.who.empty() ? "地方" : ("「" + l.who + "」").c_str(), b)); break; } }
+        }
+        told = true;
+        // 手跟著別的角色身上的點（例如馬銜環）：抽成一張表，相對於自己的身體
+        for (auto& h : hand) if (h.a) {
+            const int N = (int)((W->duration + 4) * tabFps) + 2; std::vector<Vec3> raw((size_t)N); parallelFor((size_t)N, [&](size_t i) { const f32 t = i / tabFps - 2; Xf q; h.a->where(h.mark, t, &q); raw[i] = baseT(t).inv(q.p * (1 / SC)); }, 8); Vec3 mean; for (auto& p : raw) mean += p / (f32)N;
+            Reach& o = h.next; o.tab.assign((size_t)N, Vec3()); for (int i = 0; i < N; i++) { Vec3 m; f32 k = 0; for (int e = -2; e <= 2; e++) { int q = mclamp(i + e, 0, N - 1); f32 g = 1.0f / (1 + e * e); m += raw[(size_t)q] * g; k += g; } o.tab[(size_t)i] = (m / k - mean) * h.follow; } o.at = len2(h.off) > 0 || !h.fixed ? mean + h.off : h.at0; o.dir = mean - o.at; }
+    }
+    bool told = false;
+    // 兩節的手腳：把末端（腳踝、手腕）搬到 an，中間的關節照原來的方向彎，末端的朝向不變
+    static void moveEnd(Pose& P, const Skeleton& sk, size_t lg, Vec3 an, Vec3 front) {
         const Vec3 H = P.w[lg].p, Kc = P.w[lg + 1].p, A0 = P.w[lg + 2].p; const f32 a = dist(H, Kc), b = dist(Kc, A0); Vec3 v = an - H; const f32 L = mclamp(len(v), fabsf(a - b) + 0.03f, (a + b) * 0.9985f); v = norm(v); Vec3 pole = Kc - H; pole = pole - v * dot(pole, v) + front * 0.02f; pole = norm(pole - v * dot(pole, v)); const f32 ca = mclamp((a * a + L * L - b * b) / (2 * a * L), -1.0f, 1.0f); const Vec3 K = H + v * (a * ca) + pole * (a * sqrtf(1 - ca * ca)); an = H + v * L;
         P.w[lg].q = norm(qbetween(norm(Kc - H), norm(K - H)) * P.w[lg].q); P.w[lg + 1].q = norm(qbetween(norm(A0 - Kc), norm(an - K)) * P.w[lg + 1].q); P.w[lg + 1].p = K; P.w[lg + 2].p = an; P.w[lg + 3].p = P.w[lg + 2].pt(sk.b[lg + 3].at - sk.b[lg + 2].at);
     }
     // 鞋底不陷進地裡：腳跟或前腳掌低於地面，整隻腳抬起來；腳尖往下戳，腳趾就彎平
     void sole(Pose& P, int m, Vec3 front) const {
         const Skeleton& sk = B.m.skel; const size_t lg = m ? HB_LEGR : HB_LEGL; const Vec3 F0 = at((int)lg + 2), T0 = at((int)lg + 3); const f32 r = (F0.z - T0.z) / 0.1289f, ty = T0.y, l = 0.062f * r; f32 up = 0; const Xf& ft = P.w[lg + 2];
-        for (Vec3 q : {Vec3(0, -F0.y, 0.058f * r), Vec3(T0.x - F0.x, -F0.y, T0.z - F0.z)}) { const Vec3 x = ft.pt(q); up = mmax(up, flr(x.x, x.z, x.y - 0.3f / SC) - x.y); } if (up > 1e-4f) moveAnkle(P, sk, lg, ft.p + Vec3(0, mmin(up, 0.15f), 0), front);
+        for (Vec3 q : {Vec3(0, -F0.y, 0.058f * r), Vec3(T0.x - F0.x, -F0.y, T0.z - F0.z)}) { const Vec3 x = ft.pt(q); up = mmax(up, flr(x.x, x.z, x.y - 0.3f / SC) - x.y); } if (up > 1e-4f) moveEnd(P, sk, lg, ft.p + Vec3(0, mmin(up, 0.15f), 0), front);
         Xf& to = P.w[lg + 3]; const f32 dn = asinf(mclamp(-rot(to.q, Vec3(0, 0, -1)).y, -1.0f, 1.0f)), h = to.p.y - flr(to.p.x, to.p.z, to.p.y - 0.3f / SC), th = atan2f(l, ty) - acosf(mclamp(h / sqrtf(ty * ty + l * l), -1.0f, 1.0f)); if (dn > th) to.q = norm(to.q * qx(dn - th));
     }
     // 不走路線：骨架直接來自 Take；踩住的腳釘好、要看的方向和手要碰的地方再疊上去
     void poseFree(f32 t, Pose& P, f32 tpose) const {
         const Skeleton& sk = B.m.skel; Rig g = rig; g.reset(); Take::Frame s; take.at(t, s); const Xf sp = spot(t); Vec3 hp = sp.pt(s.hip); hp.y += rise(hp, sp.p.y); Quat rq = norm(sp.q * s.q[0]); for (int i = 1; i < 30; i++) g.r[(size_t)i] = s.q[i]; g.root = Xf(hp - rot(rq, sk.b[0].at), rq); const Xf bs = baseT(t);
         g.solve(P);
-        if (!gaze.empty()) { f32 yaw, pit; lookDir(t, bs, yaw, pit); f32 hy = mclamp(yaw * 0.80f, -1.1f, 1.1f), hpit = mclamp(pit * 0.75f, -0.5f, 0.5f); const Quat want = bs.q * qy(hy) * qx(hpit + 0.02f); for (auto& e : {std::pair<int, f32>{HB_NECK1, 0.28f}, {HB_NECK2, 0.40f}, {HB_HEAD, 0.92f}}) { Quat dq = want * conj(P.w[HB_HEAD].q), q = P.w[(size_t)sk.b[(size_t)e.first].parent].q; g.r[(size_t)e.first] = norm(conj(q) * qpow(dq, e.second) * q * g.r[(size_t)e.first]); g.solve(P); } }
+        if (!gaze.empty()) { f32 yaw, pit; lookDir(t, yaw, pit); f32 hy = mclamp(yaw * 0.80f, -1.1f, 1.1f), hpit = mclamp(pit * 0.75f, -0.5f, 0.5f); const Quat want = bs.q * qy(hy) * qx(hpit + 0.02f); for (auto& e : {std::pair<int, f32>{HB_NECK1, 0.28f}, {HB_NECK2, 0.40f}, {HB_HEAD, 0.92f}}) { Quat dq = want * conj(P.w[HB_HEAD].q), q = P.w[(size_t)sk.b[(size_t)e.first].parent].q; g.r[(size_t)e.first] = norm(conj(q) * qpow(dq, e.second) * q * g.r[(size_t)e.first]); g.solve(P); } }
         for (int m = 0; m < 2; m++) {
             size_t lg = m ? HB_LEGR : HB_LEGL; Vec3 to = P.w[lg + 3].p, fx = sp.dir(s.fix[m]); if (onFloor) fx.y += flr(to.x, to.z, sp.p.y + 0.6f) - sp.p.y - rise(sp.pt(s.hip), sp.p.y); if (len2(fx) < 1e-8f) continue;
-            moveAnkle(P, sk, lg, P.w[lg + 2].p + fx, rot(rq, Vec3(0, 0, -1)));
+            moveEnd(P, sk, lg, P.w[lg + 2].p + fx, rot(rq, Vec3(0, 0, -1)));
         }
         if (!carrier) for (int m = 0; m < 2; m++) sole(P, m, rot(rq, Vec3(0, 0, -1)));
         arms(t, 0, bs, P, tpose);
@@ -225,6 +259,23 @@ struct HumanActor : Actor {
         for (size_t i = 0; i < m.p.size(); i++) { const Vec3 p = m.p[i]; const int x = (int)(fabsf(p.x) * 100), y = (int)((p.y - 0.26f) * 100); if (p.z > 0 || x >= LX || y < 0 || y >= LY) continue; f32 leg = 0; for (int e = 0; e < 4; e++) { int b = m.skin[i].j[e]; if (b >= HB_TWIST) b = B.m.skel.b[(size_t)b].parent; if (b == HB_HIPS || (b >= HB_LEGL && b <= HB_TOER)) leg += m.skin[i].w[e]; } if (leg > 0.5f) { f32& z = lapZ[(size_t)(y * LX + x)]; z = mmin(z, p.z + dz[i]); } }
     }
     f32 lapAt(Vec3 p, int r) const { const int x = (int)(fabsf(p.x) * 100), y = (int)((p.y - 0.26f) * 100); f32 z = 0; for (int j = mmax(0, y - r); j <= mmin(LY - 1, y + r); j++) for (int i = mmax(0, x - r); i <= mmin(LX - 1, x + r); i++) z = mmin(z, lapZ[(size_t)(j * LX + i)]); return z; }
+    // 身體加上衣服的外輪廓：離地 0.30–1.44 公尺每 2 公分一層，每 10 度一格，離中心多遠（手臂和手不算）
+    static constexpr int EA = 36, EY = 57; static constexpr f32 EY0 = 0.30f, EZ = -0.010f; std::vector<f32> env;
+    void envelope() {
+        const Mesh& m = B.m.mesh; std::vector<f32> e((size_t)(EA * EY), 0.0f); auto cell = [](std::vector<f32>& v, int a, int y) -> f32& { return v[(size_t)(y * EA + (a + EA) % EA)]; };
+        for (size_t i = 0; i < m.p.size(); i++) { const Vec3 p = m.p[i]; const int y = (int)floorf((p.y - EY0) * 50), a = (int)((atan2f(p.x, EZ - p.z) / TAU + 1) * EA) % EA; if (y < 0 || y >= EY) continue; f32 arm = 0; for (int k = 0; k < 4; k++) { int b = m.skin[i].j[k]; if (b >= HB_TWIST) b = B.m.skel.b[(size_t)b].parent; if ((b > HB_SHOULDERL && b <= HB_SHOULDERL + 5) || (b > HB_SHOULDERR && b <= HB_SHOULDERR + 5) || (b >= HB_FINGERL && b < HB_TWIST)) arm += m.skin[i].w[k]; } if (arm > 0.3f) continue; f32& r = cell(e, a, y); r = mmax(r, sqrtf(sq(p.x) + sq(p.z - EZ))); }
+        env = e; for (int y = 0; y < EY; y++) for (int a = 0; a < EA; a++) for (int d = 1; d < EA / 2 && cell(env, a, y) <= 0; d++) cell(env, a, y) = mmax(cell(e, a - d, y), cell(e, a + d, y));      // 沒有頂點的格子用旁邊的
+        e = env; for (int y = 0; y < EY; y++) for (int a = 0; a < EA; a++) cell(env, a, y) = mmax(cell(e, a, y), mmax(cell(e, a - 1, y), cell(e, a + 1, y)));      // 百褶的褶子要算最凸的地方
+        for (int it = 0; it < 2; it++) { e = env; for (int y = 0; y < EY; y++) for (int a = 0; a < EA; a++) { f32 s = 0, k = 0; for (int q = -1; q <= 1; q++) for (int d = -1; d <= 1; d++) { const f32 w = (q ? 1.0f : 2.0f) * (d ? 1.0f : 2.0f); s += w * cell(e, a + d, mclamp(y + q, 0, EY - 1)); k += w; } cell(env, a, y) = s / k; } }
+    }
+    f32 envAt(f32 y, f32 th) const { const f32 v = mclamp((y - EY0) * 50 - 0.5f, 0.0f, EY - 1.001f), u = (th / TAU + 1) * EA - 0.5f; const int y0 = (int)v, a0 = (int)u; auto E = [&](int a, int k) { return env[(size_t)(k * EA + a % EA)]; }; return mlerp(mlerp(E(a0, y0), E(a0 + 1, y0), u - a0), mlerp(E(a0, y0 + 1), E(a0 + 1, y0 + 1), u - a0), v - y0); }
+    // 動作片段裡的人衣服很薄；這裡穿了外套、裙子，垂著的手會插進布裡：看手指、手掌陷進去多深，整隻手往外移那麼多
+    bool clearHand(Pose& P, int m, f32 k) const {
+        const Skeleton& sk = B.m.skel; const size_t sh = m ? HB_SHOULDERR : HB_SHOULDERL, H = sh + 3; const int f0 = m ? HB_FINGERR : HB_FINGERL; const Xf &hp = P.w[HB_HIPS], &ch = P.w[HB_CHEST]; k *= 1 - raised(P.w[m ? HB_LEGR : HB_LEGL]); if (k <= 0) return false;
+        auto local = [&](Vec3 p) { Vec3 l = hp.inv(p) + at(HB_HIPS); const f32 u = msmooth(1.02f, 1.25f, l.y); return u > 0 ? lerp(l, ch.inv(p) + at(HB_CHEST), u) : l; }; f32 need = 0; auto test = [&](Vec3 p, f32 rad) { const Vec3 l = local(p); const f32 r = sqrtf(sq(l.x) + sq(l.z - EZ)), d = envAt(l.y, atan2f(l.x, EZ - l.z)) + rad - r; need = mmax(need, d * msmooth(0.60f, 0.42f, d) * msmooth(EY0, EY0 + 0.06f, l.y) * msmooth(1.42f, 1.30f, l.y)); };
+        for (int i = 0; i < 15; i++) { const Vec3 p = P.w[(size_t)(f0 + i)].p; test(p, 0.011f); if (i % 3 == 2) test(p + (p - P.w[(size_t)(f0 + i - 1)].p) * 0.8f, 0.009f); } test(P.w[H].p, 0.024f); if (need < 1e-4f) return false;
+        const Vec3 l = local(P.w[(size_t)f0 + 6].p), out = hp.dir(norm(Vec3(l.x, 0, l.z - EZ))), S = P.w[sh + 1].p, E = P.w[sh + 2].p, to = P.w[H].p + out * (need * k), d = norm(to - S); moveEnd(P, sk, sh + 1, to, norm(E - S - d * dot(E - S, d))); P.w[sh + 5].p = P.w[H].pt(at((int)sh + 5) - at((int)H)); return true;
+    }
     // 坐著的時候手放在腿上（裙子上）：掌心朝下貼著腿，不陷進去也不浮著。flat：手指要攤平幾成
     void onLap(Pose& P, f32* flat) const {
         const Skeleton& sk = B.m.skel; for (int m = 0; m < 2; m++) {
@@ -242,15 +293,16 @@ struct HumanActor : Actor {
     // 手指照握法彎（握拳、張開、放鬆、指）；副骨把手腕、肩膀轉的角度分給中間的皮膚
     void pose(f32 t, Pose& P, f32 tpose = 0) const {
         f32 flat[2] = {0, 0}; if (free) { poseFree(t, P, tpose); if (tpose <= 0) onLap(P, flat); } else poseWalk(t, P, tpose); const BodyShape& me = B.shape.me; const Skeleton& sk = B.m.skel;
-        for (int s = 0; s < 2; s++) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; const f32 on = 1 - tpose, bend = on * (1 - flat[s]); const Vec3 lon = norm(at(f0 + 6) - at(H)), pal = norm(cross(rot(me.c[H], me.b->flex[f0 + 6]), lon)); const f32 sd = dot(cross(lon, at(f0) - at(H)), pal) > 0 ? 1.0f : -1.0f;      // lon：手的長軸；pal：掌心朝哪裡
-            for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * bend); if (!i) q = qaxis(lon, g.oppose * DEG * sd * bend) * qaxis(pal, mlerp(16.0f, g.tuck, 1 - flat[s]) * DEG * -sd * on) * q; P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } }
+        auto fingers = [&](int s) { const Grip& g = B.shape.grip[s]; const int H = s ? HB_HANDL : HB_HANDR, f0 = s ? HB_FINGERL : HB_FINGERR; const f32 on = 1 - tpose, bend = on * (1 - flat[s]); const Vec3 lon = norm(at(f0 + 6) - at(H)), pal = norm(cross(rot(me.c[H], me.b->flex[f0 + 6]), lon)); const f32 sd = dot(cross(lon, at(f0) - at(H)), pal) > 0 ? 1.0f : -1.0f;      // lon：手的長軸；pal：掌心朝哪裡
+            for (int i = 0; i < 15; i++) { const int b = f0 + i, p = sk.b[(size_t)b].parent; Quat q = qaxis(rot(me.c[H], me.b->flex[b]), g.a[i / 3][i % 3] * DEG * bend); if (!i) q = qaxis(lon, g.oppose * DEG * sd * bend) * qaxis(pal, mlerp(16.0f, g.tuck, 1 - flat[s]) * DEG * -sd * on) * q; P.w[(size_t)b] = Xf(P.w[(size_t)p].pt(at(b) - at(p)), norm(P.w[(size_t)p].q * q)); } };
+        for (int s = 0; s < 2; s++) { fingers(s); const Hand& h = hand[s ? 0 : 1]; const f32 k = (1 - tpose) * (!h.use ? 1 : h.weight.empty() ? 0 : 1 - msat(lut(h.weight, t))); for (int it = 0; it < 3 && k > 0 && clearHand(P, s ? 0 : 1, k); it++) fingers(s); }      // 手臂伸直了會移不到位，再量一次
         me.twist(P);
     }
     void poseWalk(f32 t, Pose& P, f32 tpose) const {
         const Skeleton& sk = B.m.skel; Rig g = rig; g.reset(); f32 d = path.dist(t); WalkClip::Sample s; clip.at(d, s); Xf bs = base(d); const f32 G = HUMAN_SOLE;
         for (int i = 1; i < 30; i++) g.r[(size_t)i] = s.q[i]; Quat rq = bs.q * s.hipQ; Vec3 hp = bs.pt(Vec3(s.hip.x, s.hip.y + G, s.hip.z)); g.root = Xf(hp - rot(rq, sk.b[0].at), rq);
         // 頭：保留片段裡的晃動，再加上想看的方向（脖子分攤）
-        f32 yaw, pit; lookDir(t, bs, yaw, pit); f32 hy = mclamp(yaw * 0.80f, -1.1f, 1.1f), hpit = mclamp(pit * 0.75f, -0.5f, 0.5f); for (int b : {HB_NECK1, HB_NECK2, HB_HEAD}) g.r[(size_t)b] = nlerp(g.r[(size_t)b], Quat(), 0.55f);
+        f32 yaw, pit; lookDir(t, yaw, pit); f32 hy = mclamp(yaw * 0.80f, -1.1f, 1.1f), hpit = mclamp(pit * 0.75f, -0.5f, 0.5f); for (int b : {HB_NECK1, HB_NECK2, HB_HEAD}) g.r[(size_t)b] = nlerp(g.r[(size_t)b], Quat(), 0.55f);
         g.solve(P); Quat want = bs.q * qy(hy) * qx(hpit + 0.02f), have = P.w[HB_HEAD].q, dq = want * conj(have); auto post = [&](int b, f32 k) { Quat q = P.w[(size_t)sk.b[(size_t)b].parent].q, e = qpow(dq, k); g.r[(size_t)b] = norm(conj(q) * e * q * g.r[(size_t)b]); g.solve(P); }; post(HB_NECK1, 0.28f); { Quat r2 = want * conj(P.w[HB_HEAD].q); dq = r2; } post(HB_NECK2, 0.40f); { Quat r2 = want * conj(P.w[HB_HEAD].q); dq = r2; } post(HB_HEAD, 0.92f);
         g.solve(P);
         // 腿：腳趾的位置與腳的方向來自片段，反推膝蓋
@@ -268,16 +320,9 @@ struct HumanActor : Actor {
             if (tpose > 0) for (int k = 1; k <= 5; k++) { size_t b = (size_t)(sh + k); Quat q = k == 1 ? P.w[(size_t)sh].q : P.w[(size_t)sk.b[b].parent].q; P.w[b].q = slerp(P.w[b].q, q, tpose); P.w[b].p = P.w[(size_t)sk.b[b].parent].pt(sk.b[b].at - sk.b[(size_t)sk.b[b].parent].at); }
         }
     }
-    void prepare(World& w, const std::vector<std::unique_ptr<Actor>>& all) override {
-        for (auto& l : gaze) if (!l.who.empty()) { const std::string n = l.who.substr(0, l.who.find('.')); for (auto& o : all) if (o->id == n && o.get() != this) l.a = o.get(); if (!l.a) LOG("⚠ %s：gaze 找不到角色「%s」", id.c_str(), n.c_str()); }
-        std::string dep = key + strf("|%g|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.speed, w.wind.dir.x, w.wind.dir.z); if (!on.empty()) for (auto& a : all) if (a->id == on) carrier = a.get(); if (!on.empty() && !carrier) LOG("⚠ %s：on 找不到角色「%s」", id.c_str(), on.c_str());
-        if (free) { dep += hashOf(take.f.data(), take.f.size() * sizeof(Take::Frame)); for (int i = 0; i < 9; i++) { Vec3 p = baseT(w.duration * i / 8).p; dep += strf("%.3f,%.3f,%.3f;", p.x, p.y, p.z); } } else { dep += hashOf(clip.f.data(), clip.f.size() * sizeof(WalkClip::Frame)); for (auto& p : path.line->p) dep += strf("%.2f,%.2f;", p.x, p.z); }
-        for (int s = 0; s < 2; s++) if (!hand[s].near.empty()) {              // 手跟著別的角色身上的點（例如馬銜環）：先抽成一張表，後面才能平行查
-            std::string n = hand[s].near; size_t dot_ = n.find('.'); Actor* o = nullptr; for (auto& a : all) if (a->id == n.substr(0, dot_)) o = a.get(); if (!o || dot_ == std::string::npos) continue; int N = (int)((w.duration + 4) * tabFps) + 2; std::vector<Vec3> raw((size_t)N); Vec3 mean; for (int i = 0; i < N; i++) { f32 t = i / tabFps - 2; o->eval(t); Vec3 q; if (!o->mark(n.substr(dot_ + 1), &q)) break; raw[(size_t)i] = baseT(t).inv(q * (1 / SC)); mean += raw[(size_t)i] / (f32)N; }
-            hand[s].tab.assign((size_t)N, Vec3()); for (int i = 0; i < N; i++) { Vec3 m; f32 k = 0; for (int e = -2; e <= 2; e++) { int q = mclamp(i + e, 0, N - 1); f32 g = 1.0f / (1 + e * e); m += raw[(size_t)q] * g; k += g; } hand[s].tab[(size_t)i] = (m / k - mean) * hand[s].follow; } Vec3 a = mean + hand[s].off; if (len2(hand[s].off) > 0) hand[s].at = a; hand[s].dir = mean - hand[s].at; dep += strf("|%.3f %.3f %.3f", hand[s].at.x, hand[s].at.y, hand[s].at.z);
-        }
-        // 模擬只看得到骨架怎麼動，所以快取直接認動作本身：看著誰、手跟著什麼、踩在哪裡，都已經算在裡面，不必一項一項列
-        { Pose q; std::vector<i32> h; for (f32 t = w.simT0() - 3.6f; t < w.simT0() + w.simSpan() + 0.1f; t += 0.1f) { pose(t, q); for (auto& x : q.w) for (f32 v : {x.p.x, x.p.y, x.p.z, x.q.x, x.q.y, x.q.z, x.q.w}) h.push_back((i32)lrintf(v * 1e4f)); } dep += hashOf(h.data(), h.size() * sizeof(i32)); }
+    void prepare(World& w, const std::vector<std::unique_ptr<Actor>>&) override {
+        std::string dep = key + strf("|%g|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.speed, w.wind.dir.x, w.wind.dir.z) + motionKey(w, 3.6f, [&](f32 t, Pose& p) { pose(t, p); });
+        if (haveCloth) { std::vector<f32> h; for (f32 t = w.simT0() - 3.6f; t < w.simT0() + w.simSpan() + 0.1f; t += 0.1f) { const Vec3 p = baseT(t).p; for (int k = 0; k < 9; k++) h.push_back(roundf(flr(p.x + (k % 3 - 1) * 0.45f, p.z + (k / 3 - 1) * 0.45f, p.y + 0.3f) * 1e3f)); } dep += hashOf(h.data(), h.size() * 4); }      // 裙襬會碰到的地面
         farHands(w);
         f64 t0 = nowSec();
         if (haveCloth) { std::string f = cacheKey(w, id + "-cloth", dep); if (!(w.useCache && cl.load(f, w))) { const f32 pre = 3.6f, T0 = w.simT0(); auto pf = [&](f32 t, Pose& p) { f32 k = 1 - ease((t - T0 + pre - 0.15f) / 1.0f); pose(t, p, k); }; Pose p0; pf(T0 - pre, p0); placeCloth(p0); cl.simulate(B.m.skel, w, pf, pre, [&](f32 t) { return baseT(t).p + Vec3(0, 0.8f, 0); }); if (w.useCache) cl.save(f); VLOG("  衣服：%zu 個質點、%zu 條約束，%.1f 秒", cl.x.size(), cl.dist.size(), nowSec() - t0); } }
@@ -293,7 +338,7 @@ struct HumanActor : Actor {
     }
     void farHands(const World& w) const {                                     // 手要碰的地方太遠，手臂伸直了還是搆不到：說出來，不要停在半路
         for (int s = 0; s < 2; s++) { if (!hand[s].use) continue; const auto& mk = B.m.marks.at(s ? "hand.R" : "hand.L"); f32 worst = 0; for (int i = 0; i <= 8; i++) { const f32 t = w.duration * i / 8; if (!hand[s].weight.empty() && lut(hand[s].weight, t) < 0.99f) continue; Pose P; pose(t, P); const f32 d = free ? 0 : path.dist(t); worst = mmax(worst, dist((free ? baseT(t) : base(d)).pt(handTarget(s, t, d)), P.w[(size_t)mk.bone].pt(mk.p - at(mk.bone)))); }
-            if (worst > 0.05f) LOG("⚠ %s：%s手搆不到 hands.%s 寫的地方，還差 %.0f 公分", id.c_str(), s ? "右" : "左", s ? "right" : "left", worst * SC * 100); }
+            if (worst > 0.05f) C->note(id, strf("%s手搆不到 hands.%s 寫的地方，還差 %.0f 公分", s ? "右" : "左", s ? "right" : "left", worst * SC * 100)); }
     }
     void placeCloth(const Pose& P) {                                          // 靜止姿勢的裁片 → 開始那一刻的世界位置（T 字姿勢，跟著最近的骨頭）
         const Skeleton& sk = B.m.skel; for (size_t i = 0; i < cl.x.size(); i++) { Vec3 x = cl.x[i]; const std::string& n = cl.pieces[(size_t)cl.piece[i]].name; int b = HB_HIPS; if (n == "披肩") b = HB_CHEST; cl.x[i] = P.w[(size_t)b].pt(x - sk.b[(size_t)b].at); }
@@ -315,7 +360,7 @@ struct HumanActor : Actor {
     }
     std::vector<DynPart> parts() const override { std::vector<DynPart> r = {{B.m.mesh.p.size(), &B.m.mesh}, {hm.p.size(), &hm, &hd}}; if (haveCloth) { for (auto& p : cl.pieces) if (!p.out.idx.empty()) r.push_back({p.out.p.size(), &p.out}); if (rope0 >= 0) r.push_back({bandM.p.size(), &bandM}); } return r; }
     void eval(f32 t) override {
-        if (t == evT) return; evT = t; pose(t, cur); hc.sample(t, hg); if (haveCloth) { cl.sample(t, cp); tuck(); } Xf bs = baseT(t); f32 yaw, pit; lookDir(t, bs, yaw, pit); f32 st = floorf(t * 1.7f), sx = (hashf(hash32((u32)(int)st + 9)) - 0.5f) * 0.07f, sy = (hashf(hash32((u32)(int)st + 77)) - 0.5f) * 0.04f; Vec3 w = free && gaze.empty() ? cur.w[HB_HEAD].dir(Vec3(0, 0, -1)) : bs.dir(rot(qy(yaw) * qx(pit), Vec3(0, 0, -1))), l = rot(conj(cur.w[HB_HEAD].q), w); gx = mclamp(atan2f(-l.x, -l.z) + sx, -0.55f, 0.55f); gy = mclamp(asinf(mclamp(l.y, -1.0f, 1.0f)) + sy, -0.35f, 0.30f);
+        if (t == evT) return; evT = t; pose(t, cur); hc.sample(t, hg); if (haveCloth) { cl.sample(t, cp); tuck(); } Xf bs = baseT(t); f32 yaw, pit; lookDir(t, yaw, pit); f32 st = floorf(t * 1.7f), sx = (hashf(hash32((u32)(int)st + 9)) - 0.5f) * 0.07f, sy = (hashf(hash32((u32)(int)st + 77)) - 0.5f) * 0.04f; Vec3 w = free && gaze.empty() ? cur.w[HB_HEAD].dir(Vec3(0, 0, -1)) : bs.dir(rot(qy(yaw) * qx(pit), Vec3(0, 0, -1))), l = rot(conj(cur.w[HB_HEAD].q), w); gx = mclamp(atan2f(-l.x, -l.z) + sx, -0.55f, 0.55f); gy = mclamp(asinf(mclamp(l.y, -1.0f, 1.0f)) + sy, -0.35f, 0.30f);
         FaceState fs; mood.at(t, fs); gx = mclamp(gx + fs.gx, -0.60f, 0.60f); gy = mclamp(gy + fs.gy, -0.45f, 0.35f); fs.gx = gx; fs.gy = gy; face.pose(B, fs); for (int e : {HB_EYEL, HB_EYER}) cur.w[(size_t)e].q = norm(cur.w[HB_HEAD].q * qy(gx) * qx(gy));
         if (hg.size() >= B.hair.guides.size() * (size_t)B.hair.pts) for (auto& g : B.beard) { const Vec3 d = rot(cur.w[HB_HEAD].q, face.moved(B, g.second)); for (int k = 0; k < B.hair.pts; k++) hg[g.first * (size_t)B.hair.pts + (size_t)k] += d; }
         if (SC != 1) { for (auto& b : cur.w) { b.p = b.p * SC; b.s = SC; } for (auto& p : cp) p = p * SC; for (auto& p : hg) p = p * SC; }      // 內部座標 → 世界
@@ -339,11 +384,10 @@ struct HumanActor : Actor {
         f32 b = reach * reach; int bi = -1; for (size_t i = 0; i < c.vn; i++) { f32 d = len2(cp[c.v0 + i] - p); if (d < b) { b = d; bi = (int)i; } } if (bi < 0) return false;
         int i = bi % c.nu, k = bi / c.nu; auto g = [&](int a, int e) { return cp[c.v0 + (size_t)(mclamp(e, 0, c.nv - 1) * c.nu + mclamp(a, 0, c.nu - 1))]; }; Vec3 m; for (int e = -2; e <= 2; e++) m += cross(g(i + 6, k + e * 2) - g(i - 6, k + e * 2), g(i, k + e * 2 + 3) - g(i, k + e * 2 - 3)); if (dot(m, xz(g(i, k) - cur.w[HB_HIPS].p)) < 0) m = -m; *on = g(i, k); *n = norm(m); return true;
     }
-    Vec3 roughly(const std::string& n, f32 t) const override { auto it = B.m.marks.find(n); int b = it == B.m.marks.end() ? B.m.skel.find(n) : 0; Vec3 p = it != B.m.marks.end() ? it->second.p : at(b < 0 ? HB_HEAD : b); if (free) { Take::Frame f; take.at(t, f); p.y += f.hip.y - at(HB_HIPS).y; } return root(t).pt(p * SC); }
+    bool where(const std::string& n0, f32 t, Xf* x) const override { const std::string n = n0.empty() ? "head" : n0; auto it = B.m.marks.find(n); const int b = it != B.m.marks.end() ? it->second.bone : B.m.skel.find(n); if (b < 0) return false; Pose P; pose(t, P); const Xf& w = P.w[(size_t)b]; *x = Xf((it != B.m.marks.end() ? w.pt(it->second.p - at(b)) : w.p) * SC, w.q); return true; }
     bool mark(const std::string& n, Vec3* p) const override { auto it = B.m.marks.find(n); if (it != B.m.marks.end()) { *p = cur.w[(size_t)it->second.bone].pt(it->second.p - at(it->second.bone)); return true; } int b = B.m.skel.find(n); if (b < 0) return false; *p = cur.w[(size_t)b].p; return true; }
     bool frame(const std::string& n, Xf* x) const override { auto it = B.m.marks.find(n); int b = it != B.m.marks.end() ? it->second.bone : B.m.skel.find(n); if (b < 0 || !mark(n, &x->p)) return false; x->q = cur.w[(size_t)b].q; return true; }
     Xf root(f32 t) const override { Xf r = free ? baseT(t) : path.at(*W, path.dist(t), 1.2f); if (SC != 1) r.p = r.p * SC; return r; }
-    static std::string hashOf(const void* p, size_t n) { u64 h = 1469598103934665603ull; const u8* b = (const u8*)p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211ull; return strf("|%016llx", (unsigned long long)h); }
 };
 ActorReg r1("human", []() -> std::unique_ptr<Actor> { return std::make_unique<HumanActor>(); }, "人。走路線：path、start、side、speed、motion（走路的片段）；不走路線：at、turn（或 on 放在別的角色上）＋ motion（一段或 [{ t, clip, from, to, speed, loop, blend }]）或 pose（stand、sit，或關鍵格 [{ t, base, 關節名: [x,y,z] }]）。身體 height、body { sex, weight }；衣著 wear [{ kind: top／pants／skirt／shoes／hat… }] 或 dress；表情 expression（{ smile, talk, mouth: \"a i u - \", step }，或帶 t、over 的關鍵格）；hands、hair*；gaze（一個點、\"別人的 id.head\"，或 [{ t, at, world }]）；換零件 parts [{ model, on, at [右, 上, 前], turn, scale, mirror, sway }]、hide（head、neck、hand.R、foreArm.L、leg.R…）");
 }  // namespace

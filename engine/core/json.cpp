@@ -138,9 +138,14 @@ struct P {
         if (e - p >= 4 && !strncmp(p, "true", 4)) { j = Json(true); p += 4; return true; }
         if (e - p >= 5 && !strncmp(p, "false", 5)) { j = Json(false); p += 5; return true; }
         if (e - p >= 4 && !strncmp(p, "null", 4)) { j = Json(); p += 4; return true; }
+        // 只收一般寫法的有限數。Python 的 json.dumps 預設會寫出 NaN、Infinity，放進來後面全部會算壞
+        const char* q = p + (*p == '-' || *p == '+');
+        if (e - q >= 3 && (!strncasecmp(q, "nan", 3) || !strncasecmp(q, "inf", 3))) return fail("NaN、Infinity 不能當數字；看看產生這個檔的程式是不是除以零了");
+        if (q >= e || !((*q >= '0' && *q <= '9') || *q == '.') || (e - q >= 2 && *q == '0' && (q[1] == 'x' || q[1] == 'X'))) return fail("看不懂的值");
         char* end = nullptr;
         f64 v = strtod(p, &end);
         if (end == p) return fail("看不懂的值");
+        if (!(fabs(v) <= 3e38)) return fail("數字太大");
         j = Json(v); p = end;
         return true;
     }

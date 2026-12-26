@@ -33,6 +33,13 @@ bool PointCache::save(const std::string& path) const { return writeFile(path, p.
 bool PointCache::load(const std::string& path, size_t n_, const World& w) { init(n_, w); FILE* f = fopen(path.c_str(), "rb"); if (!f) return false; size_t g = fread(p.data(), sizeof(Vec3), p.size(), f); bool ok = g == p.size() && fgetc(f) == EOF; fclose(f); return ok; }
 std::string cacheKey(const World& w, const std::string& what, const std::string& deps0) { std::string deps = deps0 + strf("|%.3f %.3f|%08x", w.simT0(), w.simSpan(), SIM_HASH); std::string f = strf("%s/%s-%08x%08x.pts", w.cacheDir.c_str(), what.c_str(), hashStr(deps), hashStr("k" + deps + "k")); touchFile(f); return f; }
 
+std::string hashOf(const void* p, size_t n) { u64 h = 1469598103934665603ull; const u8* b = (const u8*)p; for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 1099511628211ull; return strf("|%016llx", (unsigned long long)h); }
+std::string motionKey(const World& w, f32 preroll, const std::function<void(f32, Pose&)>& pose) {
+    const f32 t0 = w.simT0() - preroll; const size_t N = (size_t)((w.simSpan() + preroll) * 10) + 3; std::vector<std::vector<i32>> h(N);
+    parallelFor(N, [&](size_t i) { Pose q; pose(t0 + 0.1f * i, q); for (auto& x : q.w) for (f32 v : {x.p.x, x.p.y, x.p.z, x.q.x, x.q.y, x.q.z, x.q.w}) h[i].push_back((i32)lrintf(v * 1e4f)); }, 4);
+    std::string all; for (auto& x : h) all += hashOf(x.data(), x.size() * sizeof(i32)); return hashOf(all.data(), all.size());
+}
+
 void simHair(const HairSet& h, const Skeleton& sk, const World& W, const std::function<void(f32, Pose&)>& poseAt, const std::function<void(const Pose&, Vec3&)>& collide, const HairSimOpt& o, PointCache& C, const std::function<void(const Pose&, f32, Vec3&)>& cover) {
     size_t G = h.guides.size(); int P = h.pts; C.init(G * (size_t)P, W); const f32 T0 = C.t0;
     int sub = o.sub, pre = (int)(o.preroll * W.fps); f32 dt = 1.0f / (W.fps * sub);
