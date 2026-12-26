@@ -9,7 +9,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
-set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=x86-64-v3 -fno-math-errno")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(I2M_ARCH "-march=armv8.2-a")
+else()
+  set(I2M_ARCH "-march=x86-64-v3")
+endif()
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 ${I2M_ARCH} -fno-math-errno")
 add_compile_options(-Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -Wno-misleading-indentation)
 
 # 著色器與網頁都編進執行檔裡
