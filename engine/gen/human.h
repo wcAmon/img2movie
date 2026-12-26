@@ -1,6 +1,7 @@
 // 人：骨架用 SOMA30（和 kimodo 的動作同一副）再加手指；身體是一副共用的底模（body.h）反解出來的，衣服與頭髮另外長上去。
 // 三種姿勢：檔案姿勢（量尺寸、捏臉都在這裡）、綁定姿勢（網格存在這裡）、T 字（骨架的靜止姿勢；衣服在這裡裁）。面向 -Z，所以她的右手在 +X。
 #pragma once
+#include <array>
 #include "../geo/subdiv.h"
 #include "body.h"
 #include "horse.h"
@@ -29,6 +30,9 @@ struct Dummy {
     std::vector<Vec3> neckless(const BodyShape& s, const std::vector<Vec3>& T) const;      // 配 cut 用的頂點（可以是別人的身體）
     void weights(Vec3 p, f32* w) const;                                       // 最近的那一點皮膚跟著哪些骨頭
     Pin pin(Vec3 p) const;
+private:
+    std::vector<std::array<f32, HB_COUNT>> soft; std::vector<u32> softAt;      // 布在軀幹上的權重（見 soften）；softAt：每個頂點是第幾筆，~0 是沒有改
+    void soften();
 };
 struct Grip { f32 a[5][3]; f32 oppose, tuck; };                               // 五根手指各三節彎幾度；大拇指根部另外兩個轉法：oppose 往掌心前面轉、tuck 往食指靠（度）
 struct HumanShape {

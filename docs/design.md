@@ -1,6 +1,6 @@
 # img2movie 設計：一張照片 → 有人在活動、可以走進去的場景
 
-狀態：**屋主 2026-12-26 核可（照設計做）**，第一階段動工中，計畫在 [stage1-plan.md](stage1-plan.md)。圖一 [design-fig1.jpg](design-fig1.jpg)、圖二 [design-fig2.jpg](design-fig2.jpg)。
+狀態：**屋主 2026-12-26 核可（照設計做）**。第一階段（人物）做完了，結果在 [stage1-plan.md](stage1-plan.md) 最後一節；第二、三階段等屋主看過再開始。圖一 [design-fig1.jpg](design-fig1.jpg)、圖二 [design-fig2.jpg](design-fig2.jpg)。
 
 ## 先說結論
 

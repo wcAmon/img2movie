@@ -1,6 +1,6 @@
 ---
 name: person
-description: 用 img2movie 從照片或文字描述做出一個人：體型、臉、頭髮、衣服、表情、視線、姿勢，並用工作台看圖修正。要新增角色、覺得角色不像、要改臉或衣服、要加表情或說話、要做精靈／機器人／動物頭這類角色時使用。
+description: 用 img2movie 從照片或文字描述做出一個人：體型、臉、頭髮、衣服、表情、視線、姿勢，並用工作台看圖修正。要新增角色、覺得角色不像、要改臉或衣服、要加表情或說話、要讓角色拿東西、要做精靈／機器人／動物頭這類角色時使用。
 ---
 
 # 做一個人
@@ -29,7 +29,7 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 
 3. **體型**：和照片並排，或用 `--marks` 把像素換成公分。體型對了再往下，衣服和頭髮都跟著身體走。
 4. **衣服 → 頭髮 → 臉 → 表情和視線**。一次改一類，改完就看。
-5. **放進場景**：`look film.json --t 3 --compare` 和參考圖並排；臉另外拉近看一次。
+5. **放進場景**：`look film.json --t 3 --compare` 和參考圖並排；臉和手另外拉近看一次。
 6. 照最後一節的清單檢查。
 
 ## 工作台
@@ -37,11 +37,22 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 ```sh
 ./build/img2movie person film.json 阿明                      # 全身四面＋臉的近照＋常用表情，並印出每個尺寸現在幾公分
 ./build/img2movie person film.json 阿明 --show body,face     # 只看這兩張；還有 mood（常用表情）、basic（68 個基本表情）、none（只印數字）
+./build/img2movie person film.json 阿明 --bare               # 先拿掉帽子再看
 ./build/img2movie person '{"make":"human","seed":7,"height":1.75}' --show face      # 不用影片檔，直接試一段 JSON
-./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn 38    # 和照片裡的人並排（框＝左上 x,y,寬,高；他轉了幾度）
+./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn 38    # 和照片裡的人並排
 ```
 
-圖存在 `out/person-body.png`、`-face.png`、`-mood.png`、`-ref.png`（`--out` 可改）。工作台只看人，不套動作和手的位置；那些用 `look` 看。
+- `--box` 是照片裡的一塊：左上角 x、y，寬，高。**上緣對頭頂、下緣對腳底**；腳在畫面外就把框往外延伸，比例才對。只比臉加 `--part face`，框剛好包住臉。
+- `--turn` 是他轉了幾度：0 正對鏡頭，**正的＝臉朝畫面左邊**，負的＝朝右邊。
+- 圖存在 `out/person-body.png`、`-face.png`、`-mood.png`、`-ref.png`（`--out` 可改）。
+
+工作台只看人，不套動作、視線和手的位置。那些用 `look` 看：
+
+```sh
+./build/img2movie look film.json --t 3 --on 阿明.hand.R --dist 0.7 --turn 30 --fov 25      # 鏡頭對準他的右手；turn 從他的正面往他的左手邊繞，--pitch 往上抬
+./build/img2movie look film.json --t 3 --on 阿明.face --dist 1.6 --fov 13                  # 看臉要遠遠地拉近，太近會變形
+./build/img2movie look film.json --t 3 --set "actors.阿明.height=1.7"                      # 試一個數字，不改檔案（陣列用 id 或第幾個）
+```
 
 **像素換公分**。從照片讀出像素座標，工作台會換算，並直接給出該寫的那一段 JSON：
 
@@ -78,17 +89,17 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 |---|---|---|---|
 | `width`、`cheeks`、`jaw` | 太陽穴、顴骨、下顎角的寬度 | 13.8、12.4、9.8 | 15.0、14.1、12.2 |
 | `length` | 眉心到下巴 | 11.1（10.8–11.5） | 12.1（11.8–12.5） |
-| `eyeGap`、`eyeWidth`、`eyeOpen` | 兩眼內角的距離、眼長、睜多大 | 3.5、2.6、0.9 | 3.7、2.5、0.8 |
+| `eyeGap`、`eyeWidth`、`eyeOpen` | 兩眼內角的距離、眼長、睜多大 | 3.5、2.6、1.0 | 3.7、2.5、0.9 |
 | `noseWidth`、`noseLength`、`noseHeight` | 鼻翼寬、眉心到鼻底、鼻尖多挺 | 3.1、5.0、1.7 | 3.7、5.6、1.5 |
 | `mouth`、`lips` | 嘴寬、上下唇總厚度 | 4.7、1.8 | 5.2、1.3 |
-| `brow` | 眉毛離上眼皮多高 | 1.4 | 1.5 |
+| `brow` | 眉毛離上眼皮多高 | 1.2 | 1.4 |
 | `chin` | 下巴比鼻子下面往前多少（負的＝往後縮） | −0.7 | −0.8 |
 
 臉很敏感：差 0.2 公分就看得出來，一次改 0.2–0.4。**臉的公分要留在自然範圍裡**（大約是上面的數字 ±15%）；硬寫到極端，眼袋和嘴會跟著變形。要誇張就用下面的 `edit`。
 
 ## 每個人都不一樣：`seed`
 
-同一個 `seed` 永遠是同一個人；沒寫就用 `id`。想換一張臉，換 `seed` 最快：試 5–10 個再挑。它管臉型、五官、眉形、髮際線；胖瘦高矮幾乎不受影響，那些用 `weight` 和尺寸寫。`vary`（預設 1）是和平均臉差多遠：0 是平均臉，0.6 柔和，1.5 特徵很強；`asymmetry` 是左右不對稱的程度。
+同一個 `seed` 永遠是同一個人；沒寫就用 `id`。想換一張臉，換 `seed` 最快：試 5–10 個再挑。它管臉型、五官、眉形、髮際線；胖瘦高矮幾乎不受影響，那些用 `weight` 和尺寸寫。`vary`（0–3，預設 1）是和平均臉差多遠：0 是平均臉，0.6 柔和，1.5 特徵很強；`asymmetry`（0–4，預設 1）是左右不對稱的程度。
 
 ## 超出真人範圍：`edit`
 
@@ -102,69 +113,110 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
   { "at": "cheek", "push": -0.35, "radius": 2.2 } ]                    // push 一個數字：沿皮膚往外（負的往內）
 ```
 
-- `part`：eyes、nose、mouth、chin、jaw、skull、brows、cheeks、ears，以及 head、hands、feet（這三個連骨頭一起放大）。只改一邊加 `.L`、`.R`。
+- `part`：eyes、nose、mouth、chin、jaw、skull、brows、cheeks、ears；只改一邊加 `.L`、`.R`。另外有 head、hands、feet：連骨頭一起放大，只能寫一個數字的 `scale`。
 - `at` 常用的點：nose.tip、nose.bridge、chin、jaw、temple、cheek、brow、forehead、ear、lobe、throat、nape、chest、belly、back、shoulder、elbow、knee、heel。`offset` 可以從這個點再偏一點。
-- 骨頭也變了的地方表情照樣能用。改完看 `--show mood`。
+- 改過的臉，表情照樣能用。改完看 `--show mood`。
 
 `examples/styles` 有四個現成的：精靈、壯漢、動畫臉、老人。**先抄最接近的一個再改。**
 
-## 換零件：`hide` 和 `parts`
+## 換零件、戴東西：`hide` 和 `parts`
 
-動物頭、角、尾巴、機械手：用 `sculpt` 或 `shape` 做一個模型，裝到骨頭上；身體、動作、衣服都照舊。例子在 `examples/parts`。
+動物頭、角、尾巴、機械手、眼鏡、領結、項鍊：用 `sculpt` 或 `shape` 做一個模型，裝到骨頭上跟著動。身體、動作、衣服都照舊。
 
 ```jsonc
 "hide": "neck",                                                        // 拿掉：head、neck（脖子以上，換動物頭用這個）、hand.R、foreArm.R、arm.R、foot.L、shin.L、leg.L
 "parts": [ { "model": "狐狸頭", "on": "head" },
            { "model": "角", "on": "head", "at": [0.044, 0.078, 0.012], "turn": [-8, 0, -14], "mirror": true },   // mirror：左右各一個
-           { "model": "尾巴", "on": "hips", "at": [0, 0.045, -0.105], "sway": 9 } ]                                 // sway：左右擺幾度
+           { "model": "尾巴", "on": "hips", "at": [0, 0.045, -0.105], "sway": 9 },                                 // sway：左右擺幾度
+           { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ]
 ```
 
-`at` 是 [右, 上, 前]，單位**公尺**。模型的原點就是裝上去的地方，臉朝 −Z。手臂類的零件照 T 字站姿做：右手往 +X 伸直、掌心朝下。
+**兩個方向不要搞混**：`at` 是 [右, 上, 前]，往前是**正**的；模型裡面照模型自己的座標，臉的前面是 **−Z**。單位都是公尺。手臂類的零件照 T 字站姿做：右手往 +X 伸直、掌心朝下。
+
+`on` 可以寫的點（T 字站姿時在哪裡，公分，[右, 高, 前]；左邊寫 `.L`）：
+
+| 點 | 女 165 | 男 178 | |
+|---|---|---|---|
+| `head` | 0、154.6、7.6 | 0、167.5、7.7 | 眼睛的高度，頭中心前面約 4 公分 |
+| `face` | 0、152.6、12.7 | 0、165.5、12.9 | 臉的表面 |
+| `eye.R` | 3.0、154.9、12.1 | 3.1、167.9、12.8 | 眼珠 |
+| `neck` | 0、134.2、−1.2 | 0、147.0、−1.3 | 會跟著頭轉 |
+| `Chest` | 0、110.4、−0.8 | 0、121.4、−0.8 | 胸口的骨頭。領結、項鍊、背包裝這裡，**不會**跟著頭轉 |
+| `chest` | 0、117.8、13.9 | 0、132.5、12.5 | 胸前的表面（徽章） |
+| `waist` | 0、100.0、0 | 0、110.3、0 | |
+| `hips` | 0、86.2、0 | 0、95.5、0 | |
+| `hand.R` | 72.2、129.5、−0.5 | 81.9、141.8、−0.9 | 掌心；還有 `thumb.R`、`pinky.R` |
+| `foot.R` | 8.8、2.6、3.9 | 9.5、2.8、4.0 | |
+
+也可以寫骨頭的名字：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head，和加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot。大小寫有分別。
+
+- 例子：`examples/parts`（狐狸頭、尾巴、機械手、龍角）、`examples/outfits`（眼鏡、領結、項鍊）。
+- `shape`、`sculpt` 的 `color` 會**乘上**材質本來的顏色。要寫什麼就是什麼，用白底的材質：plastic、paint、ceramic、cotton、cloth、felt、knit、silk。wood、leather、iron、stone 本來就有顏色。
 
 ## 頭髮、皮膚、眼睛
 
-- `hairStyle`：long、short、bob、ponytail、bun、none。`hairLength`（公尺）、`hairVolume`（蓬度，1 是一般）、`hairWave`（捲的幅度，公尺；0.003 直、0.026 大波浪）、`hairWaveLength`、`hairFrizz`、`hairPart`（分線離中間幾公尺）、`hairline`（髮際線往上幾公分，正的＝額頭高）。
-- `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍）；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面）、goatee（嘴唇上面和下巴）。
+- `hairStyle`：long、short、bob、ponytail、bun、none。`hairLength`（公尺，0–1.5）、`hairVolume`（蓬度，1 是一般）、`hairWave`（捲的幅度，公尺；0.003 直、0.026 大波浪）、`hairWaveLength`、`hairFrizz`、`hairPart`（分線離中間幾公尺）、`hairline`（髮際線往上幾公分，正的＝額頭高）。
+- `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍），哪一種髮型都能配；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面）、goatee（嘴唇上面和下巴）；`beardColor`。
 - 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。眉毛和睫毛會自動比頭髮深（白髮、金髮也看得到），要別的顏色才寫 `browColor`。
 - 顏色用 `palette 圖.jpg --at "x,y"` 從照片取，挑中間調，不要取反光或陰影。
 
 ## 衣服：`wear`
 
-由裡到外一層層寫。只寫名字也可以（`"jeans"`）。
+由裡到外一層層寫，最多 12 件。只寫名字也可以（`"jeans"`）。
 
-| 名字 | |
+| | 名字 |
 |---|---|
 | 上身 | tshirt、shirt、sweater、vest、jacket、coat；基本款 `top` |
 | 連身 | dress、`robe`（長袍） |
 | 下身 | trousers、jeans、shorts、`pants`、`skirt` |
-| 腳 | shoes、sneakers、boots |
-| 頭 | hat、cap、beanie |
+| 腳、頭 | shoes、sneakers、boots；hat、cap、beanie |
 
-常用欄位：`color`、`material`（cotton、denim、wool、knit、linen、silk、leather、felt…）、`fit`（tight、slim、regular、loose、baggy）、`length`（waist、hip、thigh、knee、calf、ankle、floor）、`sleeve`（none、short、elbow、long）、`neck`（crew、round、v、deep、boat、high、collar）、`open`（敞開）、`tuck`（紮進去）、`belt`、`buttons`、`stripe`＋`color2`（條紋寬度，公尺）、`check`（格子）。褲子 `leg`：slim、straight、wide、bell。裙子 `flare`、`pleats`。帽子 `brim`、`crown`。
-
-`dress: true` 是參考片那套會飄的多層洋裝（布料模擬，寫法見 `films/ruins`）；`wear` 的衣服跟著身體動，不模擬。
+- 常用欄位：`color`、`material`（cotton、denim、wool、knit、linen、silk、leather、felt…）、`fit`（tight、slim、regular、loose、baggy）、`length`（waist、hip、thigh、knee、calf、ankle、floor）、`sleeve`（none、short、elbow、long）、`neck`（crew、round、v、deep、boat、high、collar）、`open`（敞開）、`tuck`（紮進去）、`stripe`／`check`（條紋、格子多寬，公尺）＋`color2`。
+- **每一項的範圍、怎麼疊三件式、扣子、皮帶、百褶裙、高帽和草帽：看 [`clothes.md`](clothes.md)**。四套現成的在 `examples/outfits`。
+- `dress: true` 是參考片那套會飄的多層洋裝（布料模擬，寫法見 `films/ruins`）；`wear` 的衣服跟著身體動，不模擬。
 
 ## 表情、說話、視線
 
 ```jsonc
 "expression": { "smile": 0.3 }                                                  // 整段都一樣
-"expression": [ { "t": 0, "smile": 0.2 }, { "t": 3, "surprise": 0.8, "over": 0.25 }, { "t": 5, "surprise": 0, "laugh": 0.6 } ]    // t 開始變，over 秒變完
+"expression": [ { "t": 0, "smile": 0.2 }, { "t": 3, "surprise": 0.8, "over": 0.25 }, { "t": 5, "surprise": 0, "laugh": 0.6 } ]    // t 是變完的時間，從 over 秒前開始變（沒寫是 0.35）
 "expression": { "talk": 0.7 }                                                   // 自動說話的口型；0–1 是嘴張多大
-"expression": { "mouth": "a i u - o m a", "step": 0.18 }                        // 指定口型：a i u e o m f，- 是停；每 step 秒一個
-"gaze": "小美.head"                                                             // 看著誰；或 [右, 高, 前]；或 [{ "t": 0, "at": "小美.head" }, { "t": 3, "at": [0, 1.6, 4] }]
+"expression": { "mouth": "a i u - o m a", "step": 0.18 }                        // 指定口型：a i u e o m f，- 是停；每 step 秒一個。寫嘴形，不是寫台詞
+"gaze": "小美.head"                                                             // 看著誰；或 [右, 高, 前]
+"gaze": [{ "t": 0, "at": "小美.head" }, { "t": 3, "at": [0, 1.6, 4], "over": 0.6 }]      // t 一樣是看到的時間；over 沒寫是 1.1
 ```
 
 - 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic`）。
 - 自然的強度是 0.2–0.6；1.0 是舞台劇。`expression` 整個沒寫，會帶一點點笑意（0.12）；真的要面無表情就寫 `"expression": {}`。
+- `gaze` 可以看人、馬、別人或自己的手（`"小美.hand.R"`）、手上拿的東西（`"杯子"`）、世界上的一點（`{ "world": [x, y, z] }`）。目標繞到**背後**時，頭會慢慢放掉、看回前面，`check` 會提醒；要他回頭，先轉身。
 - 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`。
 
-## 姿勢、動作、手
+## 姿勢、動作
 
 - 站著：`"pose": "stand"`；坐著：`"pose": "sit", "seat": 0.45`（椅面高度，公尺）。
 - 動起來：`"motion": "talk"`（bow、cheer、clap、dance、idle、look-around、pickup、point、run、stroll、talk、walk、wave），或用 `img2movie motion` 從文字做新的。沒事做的人用 `idle`，比 `stand` 自然。
 - 走路線：`path`、`start`、`speed`、`motion`（stroll 或 walk）。腳步照走過的距離擺，什麼速度都不會滑，但差太多會像快轉：stroll 約 1.1、walk 約 1.3 最自然。`run` 不能走路線，用 `at`＋`motion` 直接播。
-- 手：`"hands": { "right": { "at": [0.22, 1.12, 0.3], "grip": "fist" } }`，`at` 是相對於人的 [右, 高, 前]（公尺）；`grip`：fist（握住東西也用這個，拳頭中間留了一個直徑約 2 公分的洞）、open、relaxed、point。拿東西是在那個東西上寫 `"hold": "阿明.hand.R"`。
-- 手跟著別的角色身上的點：`"right": { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 }`。手腕會自己轉到拇指那一端朝著它，牽繩就從拳頭的一端進、另一端出。
+
+## 手、拿東西
+
+```jsonc
+"hands": { "right": { "at": [0.22, 1.12, 0.3], "grip": "fist" },                                       // 相對於人的 [右, 高, 前]，公尺；左手邊是負的
+           "left":  { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 } }          // 跟著別的角色身上的點；只寫 near 就是伸到那一點
+```
+
+- `grip`：fist（握住東西也用這個，拳頭中間留了一個直徑約 2 公分的洞）、open、relaxed、point。
+- `weight`：0 是照動作擺，1 是伸到指定的地方，可以隨時間變：`"weight": [[0, 0], [1.2, 1], [4, 1], [5, 0]]`＝第 1.2 秒伸到，第 5 秒放下。
+- 寫 `near` 時，手腕會自己轉到拇指那一端朝著它，牽繩就從拳頭的一端進、另一端出。
+- 手伸不到，`check` 會說差幾公分：人移近一點，或把 `at` 移近。肩膀到掌心大約是身高的 0.36。
+
+拿東西寫在**那個東西**上，模型的原點就是握住的地方：
+
+```jsonc
+{ "id": "雨傘", "make": "prop", "model": "傘", "hold": { "of": "阿明.hand.R", "upright": 0.9 } }               // upright：1 永遠直立，0 跟著手歪
+{ "id": "杯子", "make": "prop", "model": "杯子", "hold": { "of": "阿明.hand.R", "at": [0, 0, 0.03], "upright": 1, "from": 2, "to": 6 } }     // from–to：這段時間在手上，其他時間在它自己的 at
+```
+
+手杖、傘柄、提把做成直徑 1.5–2 公分，剛好穿過拳頭。手先用 `hands.right.at` 擺好（提包大約 `[0.36, 0.82, 0.05]`、提燈 `[0.30, 1.16, 0.34]`），再用 `look --on 阿明.hand.R` 看。
 
 ## 毛病和原因
 
@@ -175,15 +227,24 @@ description: 用 img2movie 從照片或文字描述做出一個人：體型、�
 | 頭髮在大太陽下反光太亮 | 影片的 `materials` 裡寫 `"hair": { "spec": 0.5 }` |
 | 眼袋腫、嘴變形 | 臉的公分寫到極端。改回自然範圍，用 `edit` 放大 |
 | 全身比例怪 | 身高和腿長不配（腿約是身高的 0.46–0.47），或頭太大（身高約 7.5–8 個頭） |
-| 皮膚穿出衣服 | 衣服太緊又疊兩層：外層 `fit` 放寬一級 |
+| 皮膚或裡面的衣服穿出來 | 外層 `fit` 放寬一級 |
 | 手臂穿進身體 | 很胖的人配很瘦的動作：`body` 減一點，或換動作 |
+| 提的東西插進裙子、大衣 | 手往外、往前移 5–10 公分 |
+| 零件裝反、飛在後面 | `at` 往前是正的，模型裡的前面是 −Z |
+| 零件的顏色比寫的暗 | 材質本身有顏色，換白底的材質 |
 | 「想要 x，最接近只能做到 y」 | 兩個尺寸互相矛盾，拿掉比較沒把握的那個 |
 | 改了沒反應 | 欄位拼錯：`check film.json` 會列出「沒有用到的欄位」 |
 
+`check`、`look`、`person` 印出來的 `✗` 一定要改；`·` 是提醒（尺寸差太多、手伸不到、名字找不到、兩個角色同名…），看過確定沒關係才留著。
+
+## 目前做不到
+
+先告訴使用者，不要硬做：小孩、高跟鞋、瀏海（可以用 `sculpt` 做一片裝在 `head`）、指定手心朝哪裡、兩個人互相碰到（牽手、擁抱：手會伸到，身體不會讓開）、對嘴型唸指定的台詞。會飄的布只有 `dress: true`；`run` 不能走路線。
+
 ## 交出去以前
 
-- [ ] `./build/img2movie check film.json` 沒有 ✗，也沒有「沒有用到的欄位」
+- [ ] `./build/img2movie check film.json` 沒有 ✗，也沒有「沒有用到的欄位」；每一條 `·` 都看過
 - [ ] `person … --show body,face` 四面都看過；背面和側面最容易漏
-- [ ] 影片裡至少看三個時刻，臉拉近看一次（20–30 度視角、離 2 公尺以上）
-- [ ] 每件衣服的層次、長度和照片一樣；手拿的東西真的在手裡
+- [ ] 影片裡至少看三個時刻，臉拉近看一次（`look --on 阿明.face --dist 1.6 --fov 13`）
+- [ ] 每件衣服的層次、長度和照片一樣；手拿的東西真的在手裡（`look --on 阿明.hand.R`）
 - [ ] 真實的人：臉是生成的，回報時說清楚

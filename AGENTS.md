@@ -19,7 +19,8 @@ img2movie look film.json --t 3 --compare                 # 和參考圖並排
 img2movie look film.json --t 3 --quick                   # 只模擬那一刻附近（快；布料樣子和正式的略有不同）
 img2movie look film.json --t 3 --pick "0.5,0.4"          # 畫面這一點在世界哪裡、是什麼東西
 img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角
-img2movie look film.json --set sky.elevation=20          # 試參數，不改檔案
+img2movie look film.json --t 3 --on 阿明.hand.R --dist 0.7 --fov 25      # 鏡頭對準角色身上的一點（--turn、--pitch 繞著它轉）
+img2movie look film.json --set sky.elevation=20          # 試參數，不改檔案；陣列用 id 或第幾個："actors.阿明.height=1.7"
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
 img2movie model film.json 名稱 --views 4                 # 單獨看一個模型
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
@@ -29,7 +30,7 @@ img2movie list                                           # 所有生成器、角
 ## 座標
 
 公尺，Y 向上。角色和鏡頭的**前方是 −Z**，右邊是 +X。
-「相對於角色」的位置（`offset`、`hands.at`、`move`）一律是 **[右, 高, 前]**。
+「相對於角色」的位置（`offset`、`hands.at`、`hold.at`、`parts.at`、`gaze`、`move`）一律是 **[右, 高, 前]**，往前是正的；模型裡面的座標照上面那一行，前面是 −Z。
 `turn` 是度：一個數字是繞 Y 軸，`[x, y, z]` 是三軸。角色 `turn: 180` 會面向 +Z。
 檔案是 JSON，可以寫 `//` 註解和結尾逗號。
 
@@ -56,7 +57,10 @@ img2movie list                                           # 所有生成器、角
 
 ### 材質與模型
 
+- `ground`：預設是有起伏的泥地，遠處有山。**室內和平地寫 `"ground": { "noise": 0, "material": "concrete" }`**。其他：`noise`（起伏幾公尺，預設 0.06）、`size`、`hillStart`、`hillHeight`（0 沒有山）、`bumps [{ at, radius, height }]`（土丘）、`flats [{ at, radius, blend }]`（壓平一塊）、`roads [{ path, width, blend, sink }]`（路面）。
+
 `"materials": { "紅漆": { "from": "paint", "color": "#a02018", "rough": 0.2 } }`。從內建的改最省事。
+零件上的 `color` 會**乘上**材質本來的顏色。白底的材質（paint、plastic、ceramic、cotton、cloth、felt、knit、silk）寫什麼就是什麼；wood、leather、iron、stone 本來就有顏色，要換色就在 `materials` 裡 `from` 它再改 `color`。
 
 `models` 是名稱 → `{ "make": 生成器, … }`。找不到現成的生成器，就用三個萬用的：
 
@@ -92,19 +96,19 @@ img2movie list                                           # 所有生成器、角
   "pose": "stand", "gaze": "小美.head", "hands": { "right": { "grip": "point" } } }
 ```
 
-- `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`。
-- `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`。沒寫就穿素色衣褲。
+- `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`、`examples/outfits`。
+- `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`；全部的欄位在 [`clothes.md`](docs/skills/person/clothes.md)。沒寫就穿素色衣褲。
 - `dress: true` 是參考片那套會飄的多層洋裝（布料模擬）；`wear` 的衣服跟著身體動，不做模擬。
 - `hairStyle`：long、short、bob、ponytail、bun、none。
 - `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。沒寫會帶一點點笑意，`{}` 是面無表情。眨眼和細微的眼動是自動的。
-- `gaze`：看著誰（`"小美.head"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }]`。
+- `gaze`：看著誰（`"小美.head"`、`"馬"`、`"杯子"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }, { "t": 3, "at": …, "over": 0.6 }]`（t 是看到的時間，over 是花幾秒轉過去）。繞到背後的看不到。
 - `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
 - `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。
 - `on: "車"`：坐在、站在別的角色上，跟著走。
 
 **馬**（`make: horse`）走 `path`。**韁繩**（`make: reins`）連馬嘴和手。
 
-**物件**（`make: prop`）：會動的東西。`keys` 關鍵格、`path`＋`speed` 沿路線、`parts` 分零件（`roll` 輪子、`spin` 風扇、`keys` 開門）、`hold: "阿明.hand.R"` 拿在手上、`bob` 隨波晃動、`glb` 播 Blender 的動畫。見 `examples/vehicles`、`examples/motion-props`。
+**物件**（`make: prop`）：會動的東西。`keys` 關鍵格、`path`＋`speed` 沿路線、`parts` 分零件（`roll` 輪子、`spin` 風扇、`keys` 開門）、`hold: "阿明.hand.R"` 拿在手上（或 `{ "of": "阿明.hand.R", "at": [右, 上, 前], "upright": 1, "from": 2, "to": 6 }`：upright 1 永遠直立）、`bob` 隨波晃動、`glb` 播 Blender 的動畫。見 `examples/vehicles`、`examples/motion-props`。
 
 ### 燈
 
@@ -118,7 +122,7 @@ img2movie list                                           # 所有生成器、角
   { "t": 5, "at": { "of": "阿明", "offset": [1, 1.5, 3] }, "look": "阿明.head", "fov": 30 } ] } ]
 ```
 
-`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ of, offset }` 就是跟拍。人臉用 15–30 度、離 2 公尺以上比較好看。
+`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ "of": "阿明", "offset": [右, 高, 前] }` 就是跟拍；加 `"mark": "hand.R"` 是跟著身上的那一點。人臉用 15–30 度、離 2 公尺以上比較好看。
 
 播放器裡也能擺鏡頭：自由移動、加鏡頭點、存檔（在 `cameras/`），再用 `render --shots 檔案` 輸出，或把內容貼進 `shots`。
 
@@ -146,6 +150,7 @@ img2movie list                                           # 所有生成器、角
 | 全黑、全白 | `exposure`；或鏡頭在牆裡、地底 |
 | 走路像快轉或慢動作 | `speed` 和動作不配：stroll 約 1.1、walk 約 1.3 |
 | 人剛好閉著眼睛 | 自動眨眼。換一個 `t`，或 `"blink": false` |
-| 手沒碰到東西 | 太遠，手臂搆不到；移近或改 `offset` |
+| 手沒碰到東西 | 太遠，手臂搆不到（`check` 會說差幾公分）；移近或改 `offset` |
+| 角色看著別的地方 | `gaze` 的名字拼錯，或目標在背後：`check` 會列在 `·` 提醒裡 |
 | 第一次很慢 | 在生模型和烘布料；第二次讀快取 |
 | 整台電腦變慢、程式被殺 | 記憶體不足。大場景匯出要 `--keep`；用 `systemd-run --user --scope -p MemoryMax=8G 指令` 設上限 |

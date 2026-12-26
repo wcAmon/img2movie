@@ -43,7 +43,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 ## 目錄
 
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
-- `examples/`：小例子，各示範一類功能
+- `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`blender` 接 Blender；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
 - `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器
 - `assets/`：人物底模、內建動作
 - [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**；做人另外看 [`docs/skills/person`](docs/skills/person/SKILL.md)

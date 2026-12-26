@@ -37,7 +37,7 @@ const Dummy& Dummy::get() {
         // 沿著脖子最細的地方斜斜切開（前低後高，避開下巴），剩下的有向邊就是切口；往上接一圈
         std::map<u32, u32> next; for (auto& e : edge) next[e.first] = e.second; u32 s = next.empty() ? 0 : next.begin()->first, v = s; do { d.ring.push_back(v); auto r = next.find(v); if (r == next.end()) break; v = r->second; } while (v != s && d.ring.size() < next.size() + 1);
         const u32 nv = (u32)d.t.size(), n = (u32)d.ring.size(); for (u32 i = 0; i < n; i++) { u32 a = d.ring[i], b = d.ring[(i + 1) % n], c = nv + i, e = nv + (i + 1) % n; for (u32 x : {b, a, c, b, c, e, e, c, nv + n}) d.cut.push_back(x); }
-        d.trunk.build(d.neckless(d.b, d.t), d.cut); d.trunk.bake(); d.skin.build(d.t, d.tri); d.face.build(d.b); return d; }();
+        d.trunk.build(d.neckless(d.b, d.t), d.cut); d.trunk.bake(); d.skin.build(d.t, d.tri); d.face.build(d.b); d.soften(); return d; }();
     return D;
 }
 std::vector<Vec3> Dummy::neckless(const BodyShape& s, const std::vector<Vec3>& T) const {
@@ -45,8 +45,17 @@ std::vector<Vec3> Dummy::neckless(const BodyShape& s, const std::vector<Vec3>& T
     std::vector<Vec3> r = T, o; const Vec3 ax = norm(s.jt[HB_HEAD] - s.jt[HB_NECK1]); const f32 top = s.jt[HB_HEAD].y + 0.10f; const size_t n = ring.size(); Vec3 c; for (u32 v : ring) o.push_back(T[v] + ax * ((top - T[v].y) / ax.y));
     for (int it = 0; it < 24; it++) { auto q = o; for (size_t i = 0; i < n; i++) o[i] = q[i] * 0.5f + (q[(i + 1) % n] + q[(i + n - 1) % n]) * 0.25f; } for (auto& p : o) { r.push_back(p); c += p / (f32)n; } r.push_back(c); return r;
 }
+// 皮膚在胸口下面那一節，跟著哪根骨頭變得很急；布照著跟，彎腰駝背的時候會折成一階。所以布在軀幹上的權重沿著身體磨寬（大約 5 公分），腋下、領口、腰帶以下維持原樣
+void Dummy::soften() {
+    const BodyBase& B = *b.b; std::vector<u32> list; std::vector<f32> m; softAt.assign(t.size(), ~0u);
+    for (size_t i = 0; i < t.size(); i++) { const f32 y = t[i].y - HUMAN_SOLE, k = part[i] == BP_TRUNK ? msmooth(0.96f, 1.06f, y) * msmooth(1.37f, 1.29f, y) * msmooth(0.19f, 0.14f, fabsf(t[i].x)) : 0; if (k > 0) { softAt[i] = (u32)list.size(); list.push_back((u32)i); m.push_back(k); } }
+    std::vector<std::vector<u32>> near(list.size()); for (size_t f = 0; f + 3 < B.quads.size(); f += 4) for (int i = 0; i < 4; i++) { const u32 a = B.quads[f + (size_t)i]; if (softAt[a] != ~0u) near[softAt[a]].push_back(B.quads[f + (size_t)((i + 1) & 3)]); }
+    auto of = [&](u32 v, const std::vector<std::array<f32, HB_COUNT>>& S) { if (softAt[v] != ~0u) return S[softAt[v]]; std::array<f32, HB_COUNT> o{}; for (int n = 0; n < 4; n++) o[B.skin[v].j[n]] += B.skin[v].w[n]; return o; };
+    const auto keep = softAt; softAt.assign(t.size(), ~0u); soft.resize(list.size()); for (size_t i = 0; i < list.size(); i++) soft[i] = of(list[i], soft); softAt = keep;
+    for (int it = 0; it < 40; it++) { const auto S = soft; parallelFor(list.size(), [&](size_t i) { std::array<f32, HB_COUNT> a = S[i]; for (u32 v : near[i]) { const auto o = of(v, S); for (int z = 0; z < HB_COUNT; z++) a[(size_t)z] += o[(size_t)z]; } const f32 k = 1.0f / (near[i].size() + 1); for (int z = 0; z < HB_COUNT; z++) soft[i][(size_t)z] = mlerp(S[i][(size_t)z], a[(size_t)z] * k, m[i]); }, 64); }
+}
 void Dummy::weights(Vec3 p, f32* w) const {
-    u32 t; Vec3 b; trunk.exact(p, 1e9f, &t, &b); for (int k = 0; k < 3; k++) { u32 v = cut[t * 3 + (size_t)k]; if (v >= part.size()) v = ring[mmin((size_t)(v - part.size()), ring.size() - 1)]; const Skin4& s = this->b.b->skin[v]; for (int n = 0; n < 4; n++) w[s.j[n]] += s.w[n] * b[k]; }
+    u32 t; Vec3 b; trunk.exact(p, 1e9f, &t, &b); for (int k = 0; k < 3; k++) { u32 v = cut[t * 3 + (size_t)k]; if (v >= part.size()) v = ring[mmin((size_t)(v - part.size()), ring.size() - 1)]; if (softAt[v] != ~0u) { for (int z = 0; z < HB_COUNT; z++) w[z] += soft[softAt[v]][(size_t)z] * b[k]; continue; } const Skin4& s = this->b.b->skin[v]; for (int n = 0; n < 4; n++) w[s.j[n]] += s.w[n] * b[k]; }
 }
 Pin Dummy::pin(Vec3 p) const { u32 t; Vec3 b; skin.exact(p, 1e9f, &t, &b); return {{tri[t * 3], tri[t * 3 + 1], tri[t * 3 + 2]}, {b.x, b.y, b.z}}; }
 
