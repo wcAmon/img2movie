@@ -27,14 +27,15 @@ bool presetPose(const std::string& n, Quat* q, f32* hipY) {
 }
 
 bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, const std::string& where) {
-    const f32 G = HUMAN_SOLE, TOE = sk.b[HB_TOEL].at.y; const int N = (int)ceilf((w.duration + 1 - t0) * fps) + 2; f.assign((size_t)N, Frame()); size_t bad = c.errors.size();
+    const f32 G = HUMAN_SOLE, TOE = sk.b[HB_TOEL].at.y, LR = (sk.b[0].at.y - G) / 1.010f;      // LR：這個人的腿是標準骨架的幾倍長；骨盆的高度和步幅一起縮放
+    const int N = (int)ceilf((w.duration + 1 - t0) * fps) + 2; f.assign((size_t)N, Frame()); size_t bad = c.errors.size();
     if (j.has("motion")) {
         std::vector<Seg> S; auto one = [&](const Json& m, const std::string& at) {
             Seg s; std::string name = m.isStr() ? m.str() : m.str("clip", ""), err; if (!readRaw(motionDir(w.dir, name), s.raw, &err)) { c.error(at, err); return; } f32 L = (s.raw.n - 1) / 30.0f; s.to = L;
             if (m.isObj()) { s.t = m.f("t", 0); s.from = mclamp(m.f("from", 0), 0.0f, L); s.to = mclamp(m.f("to", L), s.from + 0.02f, L); s.speed = mmax(0.01f, m.f("speed", 1)); s.blend = mmax(0.0f, m.f("blend", 0.35f)); s.loop = m.boolean("loop", false); s.lift = m.f("lift", 0); if (m.has("at") || m.has("turn")) { s.placed = true; Vec3 v = m["at"].size() == 2 ? Vec3(m["at"][0].f(), 0, m["at"][1].f()) : m["at"].vec3(Vec3()); s.at = Vec3(v.x, v.y, -v.z); s.turn = m.f("turn", 0) * DEG; } m.str("note", ""); }
-            int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); s.o = xz(s.raw.root[(size_t)i0]); s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
+            int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); s.o = xz(s.raw.root[(size_t)i0]) * LR; s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
             // 地面：腳趾慢下來的時候應該剛好踩在地上
-            std::vector<f32> hs; Xf a[30], b[30]; for (int t = 1; t < s.raw.n; t++) { fk(sk, s.raw.root[(size_t)t - 1], &s.raw.q[(size_t)(t - 1) * 30], a); fk(sk, s.raw.root[(size_t)t], &s.raw.q[(size_t)t * 30], b); for (int z : {HB_TOEL, HB_TOER}) if (dist(a[z].p, b[z].p) * 30 < 0.25f) hs.push_back(b[z].p.y); }
+            for (auto& r : s.raw.root) r = r * LR; std::vector<f32> hs; Xf a[30], b[30]; for (int t = 1; t < s.raw.n; t++) { fk(sk, s.raw.root[(size_t)t - 1], &s.raw.q[(size_t)(t - 1) * 30], a); fk(sk, s.raw.root[(size_t)t], &s.raw.q[(size_t)t * 30], b); for (int z : {HB_TOEL, HB_TOER}) if (dist(a[z].p, b[z].p) * 30 < 0.25f) hs.push_back(b[z].p.y); }
             f32 up = G; if (hs.size() > 8) { std::nth_element(hs.begin(), hs.begin() + (long)(hs.size() / 8), hs.end()); up = mclamp(TOE - hs[hs.size() / 8], -0.15f, 0.15f); } for (auto& r : s.raw.root) r.y += up + s.lift; S.push_back(std::move(s));
         };
         if (j["motion"].isArr()) for (size_t i = 0; i < j["motion"].size(); i++) one(j["motion"][i], where + strf(".motion[%zu]", i)); else one(j["motion"], where + ".motion"); if (c.errors.size() != bad) return false; if (S.empty()) { c.error(where + ".motion", "沒有任何片段"); return false; }
@@ -48,7 +49,7 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
         for (int n = 0; n < N; n++) { f32 t = t0 + n / fps; Frame& o = f[(size_t)n]; size_t i = 0; while (i + 1 < S.size() && S[i + 1].t <= t) i++; sample(S[i], t, o.hip, o.q); if (i && t < S[i].t + S[i].blend) { Vec3 h; Quat q[30]; sample(S[i - 1], t, h, q); f32 k = ease((t - S[i].t) / S[i].blend); o.hip = lerp(h, o.hip, k); for (int z = 0; z < 30; z++) o.q[z] = nlerp(q[z], o.q[z], k); } }
     } else {                                                                  // 姿勢關鍵格
         struct K { f32 t; Vec3 hip; Quat q[30]; }; std::vector<K> ks; auto one = [&](const Json& p, const std::string& at) {
-            K k; std::string b = p.isStr() ? p.str() : p.str("base", "stand"); f32 hy; k.t = p.isObj() ? p.f("t", 0) : 0; if (!presetPose(b, k.q, &hy)) { c.error(at, "沒有「" + b + "」這個姿勢（stand、sit、tpose）"); return; } k.hip = Vec3(0, hy, 0);
+            K k; std::string b = p.isStr() ? p.str() : p.str("base", "stand"); f32 hy; k.t = p.isObj() ? p.f("t", 0) : 0; if (!presetPose(b, k.q, &hy)) { c.error(at, "沒有「" + b + "」這個姿勢（stand、sit、tpose）"); return; } k.hip = Vec3(0, hy * LR, 0);
             if (p.isObj()) { Vec3 m = p.vec3("move", Vec3()); k.hip += Vec3(m.x, m.y, -m.z); for (size_t e = 0; e < p.k.size(); e++) { int z = sk.find(p.k[e]); if (z >= 0 && z < 30) { Vec3 d = p.a[e].vec3(); p.a[e].markAll(); p[p.k[e].c_str()]; k.q[z] = euler(d); } } p.str("note", ""); }
             if (b == "sit" && j.has("seat")) {                                 // 椅面高度：臀部放到椅面上，腳還踩在原來的地方；太高（吧檯椅、車斗邊）就讓腳垂著
                 f32 dy = j.f("seat", 0.455f) - 0.455f; Xf x[30]; fk(sk, k.hip, k.q, x); k.hip.y += dy; if (fabsf(dy) < 0.16f) for (int m = 0; m < 2; m++) { int lg = m ? HB_LEGR : HB_LEGL; Vec3 H = x[lg].p + Vec3(0, dy, 0), A = x[lg + 2].p, v = A - H; f32 a = dist(x[lg].p, x[lg + 1].p), e = dist(x[lg + 1].p, x[lg + 2].p), L = mclamp(len(v), 0.05f, (a + e) * 0.998f); v = norm(v); A = H + v * L; Vec3 pk = x[lg + 1].p - x[lg].p; pk = norm(pk - v * dot(pk, v)); f32 cs = mclamp((a * a + L * L - e * e) / (2 * a * L), -1.0f, 1.0f); Vec3 K = H + v * (a * cs) + pk * (a * sqrtf(mmax(0.0f, 1 - cs * cs)));

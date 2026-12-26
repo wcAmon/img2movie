@@ -5,8 +5,8 @@ namespace i2m {
 bool WalkClip::load(const std::string& dir, const Skeleton& sk, f32 ss, std::string* err) {
     std::string a, b; if (!readFile(joinPath(dir, "local_rotations_xyzw.f32"), a) || !readFile(joinPath(dir, "root_positions.f32"), b)) { *err = "讀不到 " + dir + " 裡的 local_rotations_xyzw.f32 和 root_positions.f32"; return false; }
     int T = (int)(b.size() / 12); if (T < 60 || a.size() != (size_t)T * 30 * 16) { *err = dir + "：格數太少或大小不對"; return false; }
-    const f32 *R = (const f32*)a.data(), *P = (const f32*)b.data(); std::vector<Vec3> root((size_t)T); std::vector<Quat> q((size_t)T * 30);
-    for (int t = 0; t < T; t++) { root[(size_t)t] = {-P[t * 3], P[t * 3 + 1], -P[t * 3 + 2]}; for (int j = 0; j < 30; j++) { const f32* s = R + (t * 30 + j) * 4; q[(size_t)(t * 30 + j)] = {-s[0], s[1], -s[2], s[3]}; } }                  // 面向 +Z → 面向 -Z
+    const f32 *R = (const f32*)a.data(), *P = (const f32*)b.data(), LR = (sk.b[0].at.y - HUMAN_SOLE) / 1.010f; std::vector<Vec3> root((size_t)T); std::vector<Quat> q((size_t)T * 30);      // LR：這個人的腿是動作資料的幾倍長；骨盆的高度和步幅一起縮放
+    for (int t = 0; t < T; t++) { root[(size_t)t] = Vec3(-P[t * 3], P[t * 3 + 1], -P[t * 3 + 2]) * LR; for (int j = 0; j < 30; j++) { const f32* s = R + (t * 30 + j) * 4; q[(size_t)(t * 30 + j)] = {-s[0], s[1], -s[2], s[3]}; } }                  // 面向 +Z → 面向 -Z
     // 正向運動學：腳踝、腳趾
     std::vector<Vec3> toe[2]; std::vector<Quat> fq[2]; for (int s = 0; s < 2; s++) { toe[s].resize((size_t)T); fq[s].resize((size_t)T); }
     for (int t = 0; t < T; t++) { std::vector<Xf> w(30); for (int j = 0; j < 30; j++) { int p = sk.b[(size_t)j].parent; Quat l = q[(size_t)(t * 30 + j)]; if (p < 0) w[0] = Xf(root[(size_t)t], l); else w[(size_t)j] = Xf(w[(size_t)p].pt(sk.b[(size_t)j].at - sk.b[(size_t)p].at), norm(w[(size_t)p].q * l)); } for (int s = 0; s < 2; s++) { toe[s][(size_t)t] = w[(size_t)(s ? HB_TOER : HB_TOEL)].p; fq[s][(size_t)t] = w[(size_t)(s ? HB_FOOTR : HB_FOOTL)].q; } }

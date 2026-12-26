@@ -6,9 +6,11 @@
 
 #include <atomic>
 #include <filesystem>
+#include <map>
 
 #include "../engine/anim/rig.h"
 #include "../engine/core/image.h"
+#include "../engine/gen/human.h"
 #include "../engine/geo/sdf.h"
 #include "../engine/net/http.h"
 #include "../engine/scene/export.h"
@@ -73,6 +75,25 @@ TEST(glb2, "GLB 匯出再讀回來") {
 }
 TEST(cache1, "模型快取 存取一致（含換色的材質）") {
     const char* d = "{\"make\":\"humanStatic\",\"wear\":[{\"kind\":\"shirt\",\"color\":\"#3366aa\"},{\"kind\":\"jeans\"}]}"; Json j = J(d); GenCtx c; c.materials = stdMaterials(); Model m; generators()["humanStatic"].fn(c, j, m, "m"); CHECK(c.errors.empty() && !m.mesh.p.empty()); std::string f = joinPath(tmpDir(), "m.mdl"); CHECK(m.save(f)); Model q; CHECK(q.load(f)); CHECK(q.mesh.p.size() == m.mesh.p.size() && q.mesh.idx == m.mesh.idx && q.matNames == m.matNames && q.mats.size() == m.mats.size()); for (size_t i = 0; i < q.mats.size() && i < m.mats.size(); i++) CHECK(!memcmp(&q.mats[i], &m.mats[i], sizeof(Material)), "材質 %s", m.matNames[i].c_str());
+}
+TEST(body1, "人體 要的尺寸做得到，沒寫的不亂跑") {
+    BodyShape std0; std0.standard(); auto of = [](const BodyShape& s, const char* n) { return s.size(s.b->sizes[(size_t)s.b->find(s.b->sizes, n)]) * 100; };
+    const char* K[] = {R"({"height":1.60,"seed":3,"body":{"waist":62,"hips":88}})", R"({"height":1.90,"body":{"sex":"male","waist":108,"shoulders":46,"legs":92}})", R"({"height":1.70,"body":{"sex":"male","weight":1.2}})"};
+    for (auto t : K) { Json j = J(t); GenCtx c; BodyShape s; CHECK(s.build(c, j, "p") && c.errors.empty(), "%s", c.errors.empty() ? "" : c.errors[0].c_str()); for (auto& n : j["body"].k) if (n != "sex" && n != "weight") CHECK(fabsf(of(s, n.c_str()) - j["body"][n].f()) < 0.15f, "%s 要 %.1f 做出 %.2f", n.c_str(), j["body"][n].f(), of(s, n.c_str())); f32 lo = 9, hi = -9; for (u32 q : s.b->quads) { lo = mmin(lo, s.p[q].y); hi = mmax(hi, s.p[q].y); } CHECK(fabsf((hi - lo) / s.k - s.height) < 0.003f && fabsf(lo - HUMAN_SOLE) < 0.004f, "身高 %.3f 做出 %.3f，腳底在 %.4f", s.height, (hi - lo) / s.k, lo); }
+    { GenCtx c; BodyShape a, b; a.build(c, J(R"({"height":1.65})"), "a"); b.build(c, J(R"({"height":1.65,"body":{"legs":84}})"), "b"); CHECK(fabsf(of(a, "legs") - of(b, "legs")) > 1); for (auto n : {"waist", "hips", "chest", "upperArm", "neck", "head"}) CHECK(fabsf(of(a, n) - of(b, n)) < 1.5f, "只改腿長，%s 卻從 %.1f 變成 %.1f", n, of(a, n), of(b, n)); }
+    { GenCtx c; BodyShape s; CHECK(!s.build(c, J(R"({"body":{"wasit":60}})"), "p") && c.errors.size() == 1 && c.errors[0].find("waist") != std::string::npos, "打錯字要說有哪些可以用"); }
+}
+TEST(body2, "人體 骨架擺成 T 字，皮膚就是 T 字") {
+    GenCtx c; BodyShape s; s.build(c, J(R"({"height":1.72,"seed":5,"body":{"sex":"male"}})"), "p"); Skeleton k; s.skeleton(k); CHECK(k.b.size() == HB_COUNT); Pose P; P.w.resize(HB_COUNT); for (int i = 0; i < HB_COUNT; i++) P.w[(size_t)i] = Xf(s.jt[i], Quat()); s.twist(P); std::vector<Mat34> M; s.bones(P, M); auto T = s.tpose(); f32 e = 0; for (size_t v = 0; v < T.size(); v++) { Vec3 q; for (int n = 0; n < 4; n++) q += M[s.b->skin[v].j[n]].pt(s.p[v]) * s.b->skin[v].w[n]; e = mmax(e, dist(q, T[v])); } CHECK(e < 2e-5f, "最多差 %.5f 公釐", e * 1000);
+}
+TEST(surface1, "人體 軀幹的距離場、衣服跟著身體走") {
+    const Dummy& D = Dummy::get(); const int N = 60000; std::vector<f32> e((size_t)N, 0); std::vector<u8> in((size_t)N, 0); parallelFor(N, [&](size_t i) { auto R = [&](u32 k) { return hashf(hash32((u32)i * 7 + k)); }; Vec3 x = D.t[(size_t)(R(1) * (f32)(D.t.size() - 1))] + (Vec3(R(2), R(3), R(4)) - Vec3(0.5f)) * 0.08f; if (x.y > 1.53f || fabsf(x.x) > 0.70f || x.y < 0.12f) return; f32 a = D.trunk.exact(x), b = D.trunk(x); e[i] = fabsf(a - b); in[i] = (a < 0) != (b < 0) && fabsf(a) > 0.003f; });
+    f64 s = 0; int bad = 0; for (f32 x : e) s += x; for (u8 x : in) bad += x; std::sort(e.begin(), e.end()); CHECK(s / N < 2e-4 && e[(size_t)(N * 0.99)] < 2e-3f, "平均差 %.3f 公釐、99%% %.3f 公釐", s / N * 1000, e[(size_t)(N * 0.99)] * 1000); CHECK(bad == 0, "內外判錯 %d 點", bad);
+    SurfaceWrap w; w.build(D.t, D.t, D.tri, D.part); f32 m = 0; for (int i = 0; i < 4000; i++) { auto R = [&](u32 k) { return hashf(hash32((u32)i * 5 + k)); }; Vec3 x(R(1) * 1.4f - 0.7f, R(2) * 1.6f, R(3) * 0.4f - 0.2f); m = mmax(m, dist(w.pt(x), x)); } CHECK(m < 5e-5f, "標準身體穿自己的衣服，布動了 %.4f 公釐", m * 1000);
+}
+TEST(subdiv1, "細分 沒有破洞") {
+    const BodyBase& B = *BodyBase::get(); std::vector<u32> q; for (size_t f = 0; f + 3 < B.quads.size(); f += 4) if (B.mat[B.quads[f]] <= BodyBase::SOCK) q.insert(q.end(), &B.quads[f], &B.quads[f] + 4); Subdiv d; d.build(q); auto open = [](const std::vector<u32>& Q) { std::map<std::pair<u32, u32>, int> e; for (size_t i = 0; i < Q.size(); i++) { u32 a = Q[i], b = Q[(i & 3) == 3 ? i - 3 : i + 1]; if (a != b) e[{mmin(a, b), mmax(a, b)}]++; } int o = 0; for (auto& x : e) o += x.second != 2; return o; };
+    CHECK(d.quads.size() == q.size() * 4 && open(q) == 0 && open(d.quads) == 0, "開口邊 %d → %d", open(q), open(d.quads)); f32 m = 0; for (size_t i = 0; i < d.size(); i++) { f32 s = 0; for (u32 k = d.off[i]; k < d.off[i + 1]; k++) s += d.w[k]; m = mmax(m, fabsf(s - 1)); } CHECK(m < 1e-5f, "權重加起來差 %.6f", m);
 }
 
 // 顯示卡展開的髮絲要和 CPU 版一樣

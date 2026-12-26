@@ -35,6 +35,7 @@ add_custom_command(OUTPUT ${GEN}/web.inc COMMAND ${CMAKE_COMMAND} -DOUT=${GEN}/w
 #   GEN_HASH 造形（模型快取）、SIM_HASH 造形＋動作模擬（布、頭髮快取）、ENGINE_HASH 會影響畫面的全部（影格快取）
 set(E ${CMAKE_SOURCE_DIR}/engine)
 file(GLOB SRC_GEN CONFIGURE_DEPENDS ${E}/gen/*.cpp ${E}/gen/*.h ${E}/geo/*.cpp ${E}/geo/*.h ${E}/core/noise.cpp ${E}/core/math.h)
+list(APPEND SRC_GEN ${CMAKE_SOURCE_DIR}/assets/human/base.bin)      # 人物底模換了，快取也要重算
 file(GLOB SRC_ANIM CONFIGURE_DEPENDS ${E}/anim/*.cpp ${E}/anim/*.h)
 file(GLOB SRC_LOOK CONFIGURE_DEPENDS ${E}/gfx/*.cpp ${E}/gfx/*.h ${E}/gfx/shaders/* ${E}/scene/*.cpp ${E}/scene/*.h)
 function(source_hash name out)

@@ -57,6 +57,7 @@ std::map<std::string, Material> stdMaterials() {
     { auto& m = mk("petal", K_PETAL, 0xe8c21a, 0xe8c21a, 0.6f); m.trans = 0.5f; }
     { auto& m = mk("skin", K_SKIN, 0xffffff, 0xffffff, 0.46f); (void)m; }
     { auto& m = mk("eye", K_EYE, 0x6b4a2a, 0x2c1a0e, 0.05f); m.c3 = srgb(0xe6ddd2); m.x1 = 0.50f; m.x2 = 0.20f; }
+    { auto& m = mk("teeth", K_PLAIN, 0xe8e0d0, 0xd6cbb8, 0.20f); m.x1 = 0.05f; }
     { auto& m = mk("hair", K_HAIR, 0x4f3a29, 0x8c6c4a, 0.34f); m.x1 = 0.55f; m.x2 = 0.5f; }
     { auto& m = mk("coat", K_COAT, 0xffffff, 0xffffff, 0.46f); m.sheen = 0.16f; m.spec = 0.7f; }
     { auto& m = mk("linen", K_CLOTH, 0xb9a98c, 0xa3937a, 0.85f); m.trans = 0.5f; m.sheen = 0.35f; }
