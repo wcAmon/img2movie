@@ -55,7 +55,7 @@ std::map<std::string, Material> stdMaterials() {
     { auto& m = mk("grass", K_GRASS, 0x64822c, 0x33431a, 0.5f); m.c3 = srgb(0xa99a55); m.trans = 0.7f; }
     { auto& m = mk("moss", K_MOSS, 0x5c6a20, 0x98a038, 1.0f); m.bump = 1; }
     { auto& m = mk("petal", K_PETAL, 0xe8c21a, 0xe8c21a, 0.6f); m.trans = 0.5f; }
-    { auto& m = mk("skin", K_SKIN, 0xffffff, 0xffffff, 0.46f); (void)m; }
+    { auto& m = mk("skin", K_SKIN, 0xffffff, 0xffffff, 0.54f); (void)m; }
     { auto& m = mk("eye", K_EYE, 0x6b4a2a, 0x2c1a0e, 0.05f); m.c3 = srgb(0xe6ddd2); m.x1 = 0.50f; m.x2 = 0.20f; }
     { auto& m = mk("teeth", K_PLAIN, 0xe8e0d0, 0xd6cbb8, 0.20f); m.x1 = 0.05f; }
     { auto& m = mk("hair", K_HAIR, 0x4f3a29, 0x8c6c4a, 0.34f); m.x1 = 0.55f; m.x2 = 0.5f; }
@@ -139,22 +139,23 @@ bool Model::load(const std::string& path) {
 
 // ───────────────────────────── 蒙皮 ─────────────────────────────
 static std::vector<Mat34> boneMats(const Model& m, const Pose& ps) { std::vector<Mat34> M(m.skel.b.size()); for (size_t i = 0; i < M.size(); i++) M[i] = mat34(ps.w[i]) * mtrs(-m.skel.b[i].at); return M; }
-template <class F> static void skinT(const Model& m, const std::vector<Mat34>& M, F&& out) {
+template <class F> static void skinT(const Model& m, const std::vector<Mat34>& M, F&& out, const Vec3* P = nullptr, const Vec3* N = nullptr, const Vec2* UV = nullptr) {
     std::vector<u8> tang(m.mats.size() + 1, 0);
     for (size_t i = 0; i < m.mats.size(); i++) tang[i] = m.mats[i].kind == K_HAIR || m.mats[i].kind == K_COAT;
-    const Mesh& s = m.mesh;
+    const Mesh& s = m.mesh; if (!P) { P = s.p.data(); N = s.n.data(); UV = s.uv.data(); }
     parallelFor((s.p.size() + 1023) / 1024, [&](size_t blk) {
         for (size_t i = blk * 1024, e = mmin(s.p.size(), i + 1024); i < e; i++) {
             const Skin4& k = s.skin[i];
             Mat34 a; f32* A = &a.m[0][0]; for (int j = 0; j < 12; j++) A[j] = 0;
             for (int j = 0; j < 4; j++) if (k.w[j] > 0) { const f32* B = &M[k.j[j]].m[0][0]; f32 w = k.w[j]; for (int q = 0; q < 12; q++) A[q] += B[q] * w; }
-            Vec2 uv = s.uv[i];
+            Vec2 uv = UV[i];
             if (tang[mmin<size_t>(s.aux[i] & 255, m.mats.size())]) uv = octEnc(norm(a.dir(octDec(uv))));
-            out(i, a.pt(s.p[i]), norm(a.dir(s.n[i])), uv);
+            out(i, a.pt(P[i]), norm(a.dir(N[i])), uv);
         }
     });
 }
 void skinMesh(const Model& m, const std::vector<Mat34>& M, SkinOut o) { skinT(m, M, [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }); }
+void skinMesh(const Model& m, const std::vector<Mat34>& M, SkinOut o, const std::vector<Vec3>& P, const std::vector<Vec3>& N, const std::vector<Vec2>& U) { skinT(m, M, [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }, P.data(), N.data(), U.data()); }
 void skinMesh(const Model& m, const Pose& ps, SkinOut o) { skinT(m, boneMats(m, ps), [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.a[i] = {packSnorm2(octEnc(n)), m.mesh.c[i], packHalf2(uv), m.mesh.aux[i]}; }); }
 void skinMesh(const Model& m, const Pose& ps, Mesh& o) { o = m.mesh; skinT(m, boneMats(m, ps), [&](size_t i, Vec3 p, Vec3 n, Vec2 uv) { o.p[i] = p; o.n[i] = n; o.uv[i] = uv; }); }
 

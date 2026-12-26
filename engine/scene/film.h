@@ -70,6 +70,7 @@ struct Film {
     std::vector<std::pair<std::string, std::string>> overrides;               // 「sky.skyPower」→「6」：讀檔後先改掉再用（試參數，不動原檔）
 
     bool load(const std::string& path);                                       // 讀檔＋生成；錯誤在 ctx.errors
+    bool open(const Json& d, const std::string& path);                        // 內容直接給；path 只用來找旁邊的檔案
     bool ok() const { return ctx.errors.empty(); }
     bool parseShots(const Json& list, std::vector<Shot>& out, const std::string& where);      // film.json 的 shots，或播放器裡存的鏡頭檔
     int shotAt(f32 t) const;

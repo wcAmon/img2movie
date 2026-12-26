@@ -1,4 +1,4 @@
-#include "human.h"
+#include "face.h"
 #include <set>
 
 #include "../anim/rig.h"
@@ -20,8 +20,8 @@ f32 FaceShape::skull(Vec3 u) const {
     f32 x = (atan2f(u.x, u.z) / TAU + 0.5f) * NA, y = (asinf(mclamp(u.y / mmax(1e-9f, len(u)), -1.0f, 1.0f)) / PI + 0.5f) * NE; int i = (int)x, j = mmin((int)y, NE - 1); f32 a = x - i, b = y - j; auto g = [&](int p, int q) { return tab[(size_t)(q * NA + p % NA)]; }; return mlerp(mlerp(g(i, j), g(i + 1, j), a), mlerp(g(i, j + 1), g(i + 1, j + 1), a), b);
 }
 f32 FaceShape::hairline(f32 az) const {
-    static const std::vector<Vec2> T = {{0, 0.0745f}, {0.436f, 0.0735f}, {0.785f, 0.0615f}, {1.012f, 0.038f}, {1.152f, 0.019f}, {1.290f, -0.005f}, {1.400f, -0.019f}, {1.470f, -0.017f}, {1.540f, 0.006f}, {1.640f, 0.010f}, {1.790f, 0.004f}, {1.900f, -0.018f}, {2.040f, -0.042f}, {2.300f, -0.057f}, {2.618f, -0.064f}, {PI, -0.067f}};      // 額頭 → 鬢角 → 繞過耳朵 → 後頸
-    return (swept ? mmax(lut(T, az), 0.006f * msmooth(1.16f, 1.24f, az) * msmooth(1.90f, 1.80f, az) - 9 * (az < 1.16f || az > 1.90f)) : lut(T, az)) * k;      // swept：往後梳，不留鬢角
+    static const std::vector<Vec2> T = {{0, 0.0690f}, {0.436f, 0.0680f}, {0.785f, 0.0570f}, {1.012f, 0.036f}, {1.152f, 0.019f}, {1.290f, -0.005f}, {1.400f, -0.019f}, {1.470f, -0.017f}, {1.540f, 0.006f}, {1.640f, 0.010f}, {1.790f, 0.004f}, {1.900f, -0.018f}, {2.040f, -0.042f}, {2.300f, -0.057f}, {2.618f, -0.064f}, {PI, -0.067f}};      // 額頭 → 鬢角 → 繞過耳朵 → 後頸
+    return (swept ? mmax(lut(T, az), 0.006f * msmooth(1.16f, 1.24f, az) * msmooth(1.90f, 1.80f, az) - 9 * (az < 1.16f || az > 1.90f)) : lut(T, az)) * k + line * msmooth(1.15f, 0.80f, az);      // swept：往後梳，不留鬢角
 }
 
 // ── 假人 ──
@@ -56,7 +56,7 @@ static Grip gripOf(const std::string& n) {                                    //
     for (int f = 0; f < 5; f++) { f32 c = n == "relaxed" ? cu[f] * (1 + 0.18f * (f - 1)) : cu[f]; if (f) { g.a[f][0] = 58 * c; g.a[f][1] = 88 * c; g.a[f][2] = 48 * c; } else { g.a[0][0] = 22 * c; g.a[0][1] = 34 * c; g.a[0][2] = 42 * c; } } g.spread = n == "open" ? 1.0f : 0; g.thumb = 38 * cu[0]; return g;
 }
 bool HumanShape::build(GenCtx& c, const Json& j, const std::string& where) {
-    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);
+    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); face.line = j.f("hairline", 0) * 0.01f * me.k; { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);
     for (int i = 0; i < 2; i++) { const Json& h = j["hands"][i ? "left" : "right"]; std::string g = h.str("grip", h.has("at") || h.has("near") ? "fist" : "relaxed"); if (g != "fist" && g != "open" && g != "relaxed" && g != "point") { c.error(where + (i ? ".hands.left.grip" : ".hands.right.grip"), "不認得「" + g + "」；可以用 fist、open、relaxed、point"); g = "relaxed"; ok = false; } hold[i] = g; grip[i] = gripOf(g); }
     return ok;
 }
@@ -93,13 +93,13 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];
     Mesh m; m.p.resize(N); m.n.assign(N, Vec3(0, 1, 0)); m.uv.resize(N); m.c.resize(N); m.aux.resize(N); m.skin.resize(N); sd.apply(me.p.data(), m.p.data()); for (size_t f = 0; f + 3 < sd.quads.size(); f += 4) m.quad(sd.quads[f], sd.quads[f + 1], sd.quads[f + 2], sd.quads[f + 3]); m.smoothNormals();
-    std::vector<Vec3> st(N); sd.apply(D.t.data(), st.data()); auto full = [&](std::initializer_list<const char*> ns) { std::vector<f32> v(D.t.size(), 0), r(N); for (auto n : ns) { auto& a = BB.maskOf(n); for (size_t h = 0; h < a.size(); h++) v[BB.head[h]] = mmin(1.0f, v[BB.head[h]] + a[h]); } sd.apply(v.data(), r.data()); return r; }; const std::vector<f32> lip = full({"lipUp", "lipLow"}), ear = full({"ears"});
+    std::vector<Vec3> st(N); sd.apply(D.t.data(), st.data()); auto full = [&](std::initializer_list<const char*> ns) { std::vector<f32> v(D.t.size(), 0), r(N); for (auto n : ns) { auto& a = BB.maskOf(n); for (size_t h = 0; h < a.size(); h++) v[BB.head[h]] = mmin(1.0f, v[BB.head[h]] + a[h]); } sd.apply(v.data(), r.data()); return r; }; const std::vector<f32> lip = full({"lipUp", "lipLow"}), ear = full({"ears"}); FaceShape DF = D.face; DF.swept = F.swept; DF.line = F.line;
     parallelFor(N, [&](size_t i) {
         f32 w[HB_COUNT] = {}, hw = 0; for (u32 e = sd.off[i]; e < sd.off[i + 1]; e++) { const Skin4& s = BB.skin[sd.id[e]]; for (int n = 0; n < 4; n++) w[s.j[n]] += s.w[n] * sd.w[e]; } for (int b = HB_NECK2; b <= HB_EYER; b++) hw += w[b]; m.skin[i] = topWeights(w, HB_COUNT);
         if (mt[i] == BodyBase::CORNEA) {                                      // 眼球：uv.x＝離瞳孔中心的角度（虹膜照真人的大小），uv.y＝繞一圈（接縫在正上方，藏在眼瞼後面）
             const Vec3 e = me.jb[m.p[i].x > 0 ? HB_EYER : HB_EYEL], v = m.p[i] - e; const f32 r = len(v); m.uv[i] = {acosf(mclamp(-v.z / r, -1.0f, 1.0f)) * 1.22f, atan2f(v.x, -v.y) / TAU + 0.5f}; m.c[i] = packRgba(lerp(Vec3(0.86f), Vec3(0.62f, 0.38f, 0.33f), 0.8f * msmooth(0.70f, 1.02f, fabsf(v.x) / r))); m.aux[i] = packAux(eyeM); return; }
         m.uv[i] = {m.p[i].x, m.p[i].y}; if (mt[i] == BodyBase::TEETH) { m.c[i] = packRgba(Vec3(1)); m.aux[i] = packAux(toothM); return; }
-        f32 oil; Vec3 col = paintSkin(T, D.face, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &oil); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(oil));
+        f32 oil; Vec3 col = paintSkin(T, DF, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &oil); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(oil));
     }, 256);
     { std::map<u32, u32> dup; for (size_t t = 0; t < m.idx.size(); t += 3) { if (mt[m.idx[t]] != BodyBase::CORNEA) continue; f32 hi = 0, lo = 1; for (int e = 0; e < 3; e++) { f32 v = m.uv[m.idx[t + (size_t)e]].y; hi = mmax(hi, v); lo = mmin(lo, v); } if (hi - lo < 0.5f) continue;      // 接縫兩側的頂點分開
         for (int e = 0; e < 3; e++) { u32& i = m.idx[t + (size_t)e]; if (i >= N || m.uv[i].y > 0.5f) continue; auto it = dup.find(i); if (it == dup.end()) { u32 k = m.vert(m.p[i], m.n[i], Vec2(m.uv[i].x, m.uv[i].y + 1), m.c[i], m.aux[i]); m.skin.push_back(m.skin[i]); it = dup.emplace(i, k).first; } i = it->second; } } }
@@ -132,7 +132,8 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
 namespace {
 void genHumanStatic(GenCtx& c, const Json& j, Model& out, const std::string& where) {
     HumanBuild b; if (!buildHuman(c, j, b, where)) return; if (b.wear.empty()) buildDress(c, j, b, where); const bool hairdo = j.boolean("hairdo", true); if (hairdo) buildHairdo(c, j, b, where);
-    Pose p; for (auto& q : b.m.skel.b) p.w.push_back(Xf(q.at)); b.shape.me.twist(p); std::vector<Mat34> bm; b.shape.me.bones(p, bm); { std::vector<Vec3> P(b.m.mesh.p.size()); std::vector<Renderer::DynMap::A> a(P.size()); skinMesh(b.m, bm, {P.data(), a.data()}); b.m.mesh.p = P; auto sn = [](u32 v) { return octDec(Vec2((i16)(v & 65535) / 32767.0f, (i16)(v >> 16) / 32767.0f)); }; for (size_t i = 0; i < a.size(); i++) b.m.mesh.n[i] = sn(a[i].n); }
+    Pose p; for (auto& q : b.m.skel.b) p.w.push_back(Xf(q.at)); b.shape.me.twist(p); std::vector<Mat34> bm; b.shape.me.bones(p, bm); FaceTrack ft; if (!ft.load(c, j, where)) return; FaceState fs; ft.at(0, fs, false); FaceRig face; face.init(b); face.pose(b, fs); for (int e : {HB_EYEL, HB_EYER}) p.w[(size_t)e].q = qy(fs.gx) * qx(fs.gy); b.shape.me.bones(p, bm); for (auto& g : b.beard) { const Vec3 d = face.moved(b, g.second); for (int k = 0; k < b.hair.pts; k++) b.hair.rest[g.first * (size_t)b.hair.pts + (size_t)k] += d; }
+    { std::vector<Vec3> P(b.m.mesh.p.size()); std::vector<Renderer::DynMap::A> a(P.size()); skinMesh(b.m, bm, {P.data(), a.data()}, face.p, face.n, face.uv); b.m.mesh.p = P; auto sn = [](u32 v) { return octDec(Vec2((i16)(v & 65535) / 32767.0f, (i16)(v >> 16) / 32767.0f)); }; for (size_t i = 0; i < a.size(); i++) b.m.mesh.n[i] = sn(a[i].n); }
     if (hairdo && !b.hair.strands.empty()) { Mesh h = hairMesh(b.hair); std::vector<Renderer::DynMap::A> a(h.p.size()); std::vector<Vec3> P(h.p.size()); writeHair(b.hair, b.hair.rest, b.m.skel, p, {P.data(), a.data()}); auto sn = [](u32 v) { return octDec(Vec2((i16)(v & 65535) / 32767.0f, (i16)(v >> 16) / 32767.0f)); }; h.p = P; for (size_t i = 0; i < a.size(); i++) h.n[i] = sn(a[i].n); for (size_t i = 0; i < a.size(); i++) { size_t k = i & ~(size_t)1, V = (size_t)(b.hair.segs + 1) * 2, s0 = i / V * V, u = mmin(k + 2, s0 + V - 2), l = k >= s0 + 2 ? k - 2 : s0; h.uv[i] = octEnc(norm(P[u] - P[l])); } b.m.mesh.append(h); }
     out = std::move(b.m); out.mesh.skin.clear();
 }

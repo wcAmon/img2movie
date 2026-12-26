@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 
+#include "../engine/gen/face.h"
 #include "../engine/anim/rig.h"
 #include "../engine/core/image.h"
 #include "../engine/gen/human.h"
@@ -94,6 +95,25 @@ TEST(surface1, "人體 軀幹的距離場、衣服跟著身體走") {
 TEST(subdiv1, "細分 沒有破洞") {
     const BodyBase& B = *BodyBase::get(); std::vector<u32> q; for (size_t f = 0; f + 3 < B.quads.size(); f += 4) if (B.mat[B.quads[f]] <= BodyBase::SOCK) q.insert(q.end(), &B.quads[f], &B.quads[f] + 4); Subdiv d; d.build(q); auto open = [](const std::vector<u32>& Q) { std::map<std::pair<u32, u32>, int> e; for (size_t i = 0; i < Q.size(); i++) { u32 a = Q[i], b = Q[(i & 3) == 3 ? i - 3 : i + 1]; if (a != b) e[{mmin(a, b), mmax(a, b)}]++; } int o = 0; for (auto& x : e) o += x.second != 2; return o; };
     CHECK(d.quads.size() == q.size() * 4 && open(q) == 0 && open(d.quads) == 0, "開口邊 %d → %d", open(q), open(d.quads)); f32 m = 0; for (size_t i = 0; i < d.size(); i++) { f32 s = 0; for (u32 k = d.off[i]; k < d.off[i + 1]; k++) s += d.w[k]; m = mmax(m, fabsf(s - 1)); } CHECK(m < 1e-5f, "權重加起來差 %.6f", m);
+}
+
+TEST(face1, "表情 眼皮剛好閉合、眼球不穿出來、張嘴看得到牙齒") {
+    const char* K[] = {R"({"make":"human","id":"a","wear":["tshirt"]})", R"({"make":"human","id":"b","height":1.82,"body":{"sex":"male"},"wear":["tshirt"],"edit":[{"part":"eyes","scale":1.25}]})", R"({"make":"human","id":"c","wear":["tshirt"],"face":{"eyeOpen":0.6,"eyeWidth":2.9,"mouth":5.6}})", R"({"make":"human","id":"d","height":1.55,"wear":["tshirt"],"asymmetry":1.2,"face":{"width":13.2,"eyeOpen":1.1}})"};
+    for (auto t : K) {
+        GenCtx c; c.materials = stdMaterials(); HumanBuild B; Json j = J(t); CHECK(buildHuman(c, j, B, "p"), "%s", c.errors.empty() ? "" : c.errors[0].c_str()); buildHairdo(c, j, B, "p"); FaceRig F; F.init(B); const Mesh& m = B.m.mesh; std::vector<u32> tri; for (size_t i = 0; i < m.idx.size(); i += 3) if (m.p[m.idx[i]].y > B.shape.me.jb[HB_NECK2].y && B.m.mats[m.aux[m.idx[i]] & 255].kind != K_HAIR) tri.insert(tri.end(), {m.idx[i], m.idx[i + 1], m.idx[i + 2]});
+        auto look = [&](const FaceState& s) { std::vector<Vec3> p = F.p; for (size_t i = 0; i < p.size(); i++) if (B.m.mats[m.aux[i] & 255].kind == K_EYE) { const Vec3 e = B.shape.me.jb[p[i].x > 0 ? HB_EYER : HB_EYEL]; p[i] = e + rot(qy(s.gx) * qx(s.gy), p[i] - e); } Bvh b; b.build(p, tri); return b; };      // 眼球轉到視線的方向
+        const f32 k = B.shape.me.k, tall = B.shape.me.size(B.shape.me.b->faceSizes[(size_t)B.shape.me.b->find(B.shape.me.b->faceSizes, "eyeOpen")]) * k; int seen0 = 0;
+        for (f32 sh : {0.0f, 0.3f, 0.6f, 0.85f, 1.0f}) for (Vec2 g : {Vec2(0, 0), Vec2(0.4f, 0.2f), Vec2(-0.3f, -0.35f)}) {
+            FaceState s; s.shut[0] = s.shut[1] = sh; s.gx = g.x; s.gy = g.y; F.pose(B, s); Bvh b = look(s); f32 gap = 0, far_ = 0, fu = 0; int out = 0, seen = 0;
+            for (int e = 0; e < 2; e++) for (int i = 0; i < 24; i++) { const f32 u = mlerp(0.06f, 0.94f, i / 23.0f), x = F.lidX(e, u); const Vec2 y = F.lids(B, e, u); if (sh >= 1) gap = mmax(gap, fabsf(y.x - y.y)); for (int v = -20; v <= 20; v++) { const f32 yy = 0.5f * (y.x + y.y) + v * 0.0006f; const Hit h = b.ray(Vec3(x, yy, -0.4f), Vec3(0, 0, 1), 1); if (!h.ok() || B.m.mats[m.aux[tri[b.order[h.tri] * 3]] & 255].kind != K_EYE) continue; seen++; const f32 o = mmax(yy - y.x, y.y - yy); if (o > 0.001f) out++; if (o > far_) { far_ = o; fu = u + e * 10; } } }
+            CHECK(out == 0, "閉 %.2f、視線 (%.1f, %.1f)：眼球在 %d 個地方穿出眼皮，最多 %.2f 公釐（在 %.2f）", sh, g.x, g.y, out, far_ * 1000, fu); if (sh >= 1) CHECK(gap < 0.0004f && seen < 6, "閉緊以後還差 %.2f 公釐，看得到 %d 點眼球", gap * 1000, seen); if (sh <= 0 && g.x == 0) { seen0 = seen; CHECK(seen > 200 * tall / 0.009f * 0.5f, "張開的時候看得到 %d 點眼球", seen); } if (sh == 0.6f && g.x == 0) CHECK(seen > seen0 / 8 && seen < seen0 * 3 / 4, "閉六成，看得到 %d 點（張開 %d）", seen, seen0);
+        }
+        { FaceState s; s.add("laugh", 1); F.pose(B, s); Bvh b = look(s); const Vec3 q = B.shape.me.point("lip.middle"); int teeth = 0; for (int i = -16; i <= 16; i++) for (int v = -14; v <= 14; v++) { const Hit h = b.ray(Vec3(q.x + i * 0.0015f, q.y + v * 0.001f, -0.4f), Vec3(0, 0, 1), 1); teeth += h.ok() && B.m.matNames[m.aux[tri[b.order[h.tri] * 3]] & 255] == "teeth"; } CHECK(teeth > 60, "大笑只看到 %d 點牙齒", teeth); }
+        { FaceState s; F.pose(B, s); f32 e = 0; for (size_t i = 0; i < B.fine.size(); i++) e = mmax(e, dist(F.p[i], m.p[i])); CHECK(e < 1e-4f, "沒有表情的時候臉動了 %.3f 公釐", e * 1000); }
+    }
+    { FaceState s; CHECK(s.basic().size() == 68 && s.add("smile", 1) && s.add("cheek_puff.L", 1) && !s.add("smlie", 1)); GenCtx c; FaceTrack f; CHECK(!f.load(c, J(R"({"expression":[{"t":0,"smlie":1}]})"), "p") && c.errors.size() == 1 && c.errors[0].find("smile") != std::string::npos, "打錯字要說有哪些可以用"); }
+    { GenCtx c; FaceTrack f; const int z = [] { auto& n = FaceState::basic(); return (int)(std::find(n.begin(), n.end(), "lip_corner_puller_l") - n.begin()); }(); CHECK(f.load(c, J(R"({"blink":false,"expression":[{"t":2,"smile":0.8},{"t":4,"smile":0},{"t":5,"mouth":"a m o -","step":0.2}]})"), "p")); auto at = [&](f32 t) { FaceState s; f.at(t, s); return s; }; CHECK(at(1).w[(size_t)z] == 0 && fabsf(at(2).w[(size_t)z] - 0.44f) < 0.01f && fabsf(at(3.6f).w[(size_t)z] - 0.44f) < 0.01f && at(4.01f).w[(size_t)z] < 0.01f, "表情要在 t 秒時到位、停住、再回去"); }
+    { GenCtx c; FaceTrack f; f.load(c, J(R"({"id":"q"})"), "p"); int n = 0; bool was = false; f32 m = 0; for (f32 t = 0; t < 60; t += 0.01f) { FaceState s; f.at(t, s); m = mmax(m, s.shut[0]); const bool b = s.shut[0] > 0.5f; n += b && !was; was = b; } CHECK(n >= 12 && n <= 26 && m > 0.99f, "一分鐘眨眼 %d 次、最多閉 %.2f", n, m); }
 }
 
 // 顯示卡展開的髮絲要和 CPU 版一樣

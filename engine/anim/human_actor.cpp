@@ -2,12 +2,13 @@
 #include "clip.h"
 #include "cloth.h"
 #include "take.h"
+#include "../gen/face.h"
 
 namespace i2m {
 namespace {
 
 struct HumanActor : Actor {
-    HumanBuild B; WalkClip clip; const World* W = nullptr; Follow path; Rig rig; Pose cur; Cloth cl; PointCache hc; Mesh hm, bandM; HairDesc hd; std::vector<Vec3> hg, cp; std::string key; f32 evT = -1e9f; f32 gx = 0, gy = 0; SurfaceWrap fit; std::vector<Mat34> bm;
+    HumanBuild B; WalkClip clip; const World* W = nullptr; Follow path; Rig rig; Pose cur; Cloth cl; PointCache hc; Mesh hm, bandM; HairDesc hd; std::vector<Vec3> hg, cp; std::string key; f32 evT = -1e9f; f32 gx = 0, gy = 0; SurfaceWrap fit; std::vector<Mat34> bm; FaceRig face; FaceTrack mood;
     struct Look { f32 t; Vec3 at; bool world; }; std::vector<Look> gaze; struct Hand { Vec3 at; std::string near; Vec3 off; f32 follow = 0.5f; bool use = false; std::vector<Vec2> weight; std::vector<Vec3> tab; } hand[2]; f32 tabFps = 12; int rope0 = -1, ropeN = 0, pOver = -1; std::vector<int> pieceIdx; bool haveCloth = false; std::vector<int> shId; int shU = 0, shV = 0; static constexpr int SKX = 60, SKY = 66; static constexpr f32 SKH = 0.020f, SKX0 = -0.60f, SKY0 = -1.05f; std::vector<u32> tkS, tkI; mutable std::vector<f32> skZ; mutable f32 skT = -1e9f;      // shId：披肩的格子（頭髮要披在它外面）
     // 不走路線的時候（free）：照時間播放 Take，站在 at0、面向 turn0，或跟著 carrier（坐在車上）。SC：身高 / 預設身高；內部一律用預設身高的座標，輸出時才乘上去
     bool free = false, onFloor = false; Take take; Vec3 at0; f32 turn0 = 0, SC = 1; std::string on; const Actor* carrier = nullptr; Polyline pathS;
@@ -30,6 +31,7 @@ struct HumanActor : Actor {
         if (j.has("gaze")) for (auto& k : j["gaze"].a) { Look l{k.f("t", 0), Vec3(0, 1.6f, -4), false}; if (k.has("world")) { l.at = k["world"].vec3(); l.world = true; } else if (k.has("at")) { Vec3 v = k["at"].vec3(); l.at = Vec3(v.x, v.y, -v.z); } gaze.push_back(l); }
         const Json& H = j["hands"]; for (int s = 0; s < 2; s++) { const Json& h = H[s ? "right" : "left"]; Vec3 d = s ? Vec3(0.40f, 1.02f, 0.02f) : Vec3(-0.27f, 0.84f, 0.16f); if (h.has("at")) d = h["at"].vec3(); hand[s].at = Vec3(d.x, d.y, -d.z); hand[s].near = h.str("near", ""); if (h.has("offset")) { Vec3 v = h["offset"].vec3(); hand[s].off = Vec3(v.x, v.y, -v.z); } hand[s].follow = h.f("follow", 0.5f); hand[s].use = h.has("at") || h.has("near"); if (h.has("weight")) hand[s].weight = h["weight"].curve(); if (SC != 1) { hand[s].at = hand[s].at * (1 / SC); hand[s].off = hand[s].off * (1 / SC); } }
         if (B.wear.empty() && j.boolean("skirt", true)) { garments(c, j, where); haveCloth = true; }
+        if (!mood.load(c, j, where)) return false; face.init(B); for (size_t i = 1; i < gaze.size(); i++) if (hashf(hashStr(id) + (u32)i * 31u) < 0.7f) mood.blinkAt(gaze[i].t - 0.75f);
         mats = B.m.mats; hm = hairMesh(B.hair); hd = hairDesc(B.hair); return true;
     }
     // 軀幹到肩頭為止（T 字姿勢的手臂不能算，手放下之後那裡是空的）。bust：這個人自己的；bust0：標準身體的（裁衣服用）
@@ -141,7 +143,6 @@ struct HumanActor : Actor {
         Vec3 dir(0, 0.0f, -1); if (!gaze.empty()) { auto one = [&](const Look& l) { Vec3 p = l.world ? g.inv(l.at) : l.at; return norm(p - Vec3(0, 1.60f, 0)); }; size_t i = 0; while (i + 1 < gaze.size() && gaze[i + 1].t <= t) i++; dir = one(gaze[i]); if (i + 1 < gaze.size()) { f32 k = ease((t - gaze[i + 1].t + 1.1f) / 1.1f); dir = norm(lerp(dir, one(gaze[i + 1]), k)); } }
         yaw = atan2f(-dir.x, -dir.z) + 0.05f * noise1(t * 0.35f, 71); pit = asinf(mclamp(dir.y, -1.0f, 1.0f)) + 0.03f * noise1(t * 0.31f, 72);
     }
-    f32 blink(f32 t) const { f32 bl = 0; const f32 T = 3.6f; for (int k = (int)floorf(t / T) - 1; k <= (int)floorf(t / T) + 1; k++) { f32 c = (k + 0.15f + 0.7f * hashf(hash32((u32)(k + 100)))) * T, x = t - c; if (x > -0.09f && x < 0.17f) bl = mmax(bl, x < 0 ? 1 + x / 0.09f : 1 - x / 0.17f); } return bl; }
     // 把腳踝搬到 an，膝蓋照原來的方向彎
     static void moveAnkle(Pose& P, const Skeleton& sk, size_t lg, Vec3 an, Vec3 front) {
         const Vec3 H = P.w[lg].p, Kc = P.w[lg + 1].p, A0 = P.w[lg + 2].p; const f32 a = dist(H, Kc), b = dist(Kc, A0); Vec3 v = an - H; const f32 L = mclamp(len(v), fabsf(a - b) + 0.03f, (a + b) * 0.9985f); v = norm(v); Vec3 pole = Kc - H; pole = pole - v * dot(pole, v) + front * 0.02f; pole = norm(pole - v * dot(pole, v)); const f32 ca = mclamp((a * a + L * L - b * b) / (2 * a * L), -1.0f, 1.0f); const Vec3 K = H + v * (a * ca) + pole * (a * sqrtf(1 - ca * ca)); an = H + v * L;
@@ -246,12 +247,13 @@ struct HumanActor : Actor {
     std::vector<DynPart> parts() const override { std::vector<DynPart> r = {{B.m.mesh.p.size(), &B.m.mesh}, {hm.p.size(), &hm, &hd}}; if (haveCloth) { for (auto& p : cl.pieces) if (!p.out.idx.empty()) r.push_back({p.out.p.size(), &p.out}); if (rope0 >= 0) r.push_back({bandM.p.size(), &bandM}); } return r; }
     void eval(f32 t) override {
         if (t == evT) return; evT = t; pose(t, cur); hc.sample(t, hg); if (haveCloth) { cl.sample(t, cp); tuck(); } Xf bs = baseT(t); f32 yaw, pit; lookDir(t, bs, yaw, pit); f32 st = floorf(t * 1.7f), sx = (hashf(hash32((u32)(int)st + 9)) - 0.5f) * 0.07f, sy = (hashf(hash32((u32)(int)st + 77)) - 0.5f) * 0.04f; Vec3 w = free && gaze.empty() ? cur.w[HB_HEAD].dir(Vec3(0, 0, -1)) : bs.dir(rot(qy(yaw) * qx(pit), Vec3(0, 0, -1))), l = rot(conj(cur.w[HB_HEAD].q), w); gx = mclamp(atan2f(-l.x, -l.z) + sx, -0.55f, 0.55f); gy = mclamp(asinf(mclamp(l.y, -1.0f, 1.0f)) + sy, -0.35f, 0.30f);
-        for (int e : {HB_EYEL, HB_EYER}) cur.w[(size_t)e].q = norm(cur.w[HB_HEAD].q * qy(gx) * qx(gy));
+        FaceState fs; mood.at(t, fs); gx = mclamp(gx + fs.gx, -0.60f, 0.60f); gy = mclamp(gy + fs.gy, -0.45f, 0.35f); fs.gx = gx; fs.gy = gy; face.pose(B, fs); for (int e : {HB_EYEL, HB_EYER}) cur.w[(size_t)e].q = norm(cur.w[HB_HEAD].q * qy(gx) * qx(gy));
+        if (hg.size() >= B.hair.guides.size() * (size_t)B.hair.pts) for (auto& g : B.beard) { const Vec3 d = rot(cur.w[HB_HEAD].q, face.moved(B, g.second)); for (int k = 0; k < B.hair.pts; k++) hg[g.first * (size_t)B.hair.pts + (size_t)k] += d; }
         if (SC != 1) { for (auto& b : cur.w) { b.p = b.p * SC; b.s = SC; } for (auto& p : cp) p = p * SC; for (auto& p : hg) p = p * SC; }      // 內部座標 → 世界
         B.shape.me.bones(cur, bm);
     }
     void write(int part, SkinOut o) override {
-        if (part == 0) { skinMesh(B.m, bm, o); if (free && !B.lap.empty()) { f32 k[2]; Vec3 a[2], b[2]; for (int s = 0; s < 2; s++) { const Xf &th = cur.w[s ? HB_LEGR : HB_LEGL], &sh = cur.w[s ? HB_SHINR : HB_SHINL]; k[s] = raised(th) * SC; a[s] = rot(th.q, Vec3(0, 0, 1)); b[s] = rot(sh.q, Vec3(0, 0, 1)); } if (k[0] + k[1] > 0) for (auto& l : B.lap) { f32 r = msmooth(-0.10f, 0.10f, l.x), t = msmooth(0.42f, 0.56f, l.y); Vec3 d = lerp(b[0], a[0], t) * (k[0] * (1 - r)) + lerp(b[1], a[1], t) * (k[1] * r); o.p[l.v] += d * l.dz; } } return; }
+        if (part == 0) { skinMesh(B.m, bm, o, face.p, face.n, face.uv); if (free && !B.lap.empty()) { f32 k[2]; Vec3 a[2], b[2]; for (int s = 0; s < 2; s++) { const Xf &th = cur.w[s ? HB_LEGR : HB_LEGL], &sh = cur.w[s ? HB_SHINR : HB_SHINL]; k[s] = raised(th) * SC; a[s] = rot(th.q, Vec3(0, 0, 1)); b[s] = rot(sh.q, Vec3(0, 0, 1)); } if (k[0] + k[1] > 0) for (auto& l : B.lap) { f32 r = msmooth(-0.10f, 0.10f, l.x), t = msmooth(0.42f, 0.56f, l.y); Vec3 d = lerp(b[0], a[0], t) * (k[0] * (1 - r)) + lerp(b[1], a[1], t) * (k[1] * r); o.p[l.v] += d * l.dz; } } return; }
         if (part == 1) { writeHair(B.hair, hg, B.m.skel, cur, o); return; }
         int k = part - 2; for (auto& p : cl.pieces) { if (p.out.idx.empty()) continue; if (k-- == 0) { cl.write(p, cp, o); return; } } writeBand(o);
     }

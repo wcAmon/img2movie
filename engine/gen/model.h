@@ -58,5 +58,6 @@ struct SkinOut { Vec3* p; Renderer::DynMap::A* a; };
 void skinMesh(const Model& m, const Pose& pose, SkinOut out);                 // 線性混合蒙皮，法線與順毛方向一起轉
 void skinMesh(const Model& m, const Pose& pose, Mesh& out);
 void skinMesh(const Model& m, const std::vector<Mat34>& bones, SkinOut out);    // 骨頭矩陣直接給（GLB）
+void skinMesh(const Model& m, const std::vector<Mat34>& bones, SkinOut out, const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Vec2>& uv);      // 蒙皮之前的位置、法線、uv 另外給（臉有表情的時候）
 
 }  // namespace i2m

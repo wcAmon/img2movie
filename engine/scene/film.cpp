@@ -115,8 +115,10 @@ void Film::scatter(const Json& j, const std::string& where) {
 }
 
 bool Film::load(const std::string& p) {
-    path = p; dir = dirOf(p); std::string err; f64 t0 = nowSec();
-    if (!Json::load(p, doc, &err)) { ctx.errors.push_back(err); return false; }
+    Json d; std::string err; if (!Json::load(p, d, &err)) { path = p; ctx.errors.push_back(err); return false; } return open(d, p);
+}
+bool Film::open(const Json& d, const std::string& p) {
+    path = p; dir = dirOf(p); std::string err; f64 t0 = nowSec(); doc = d;
     for (auto& o : overrides) {                                               // a.b.0.c＝值
         Json* q = &doc; std::string k = o.first, part; Json v = Json::parse(o.second, &err); if (!err.empty()) { v = Json(o.second); err.clear(); }
         for (size_t at = 0; q && at <= k.size();) { size_t d = mmin(k.find('.', at), k.size()); part = k.substr(at, d - at); bool last = d >= k.size(); at = d + 1; if (q->isArr()) { size_t i = (size_t)atoi(part.c_str()); if (!isdigit((u8)part[0])) { i = q->a.size(); for (size_t e = 0; e < q->a.size(); e++) if (q->a[e]["id"].str("") == part || q->a[e]["name"].str("") == part) i = e; } q = i < q->a.size() ? &q->a[i] : nullptr; if (q && last) *q = v; } else if (last) q->set(part, v); else { if (!q->has(part.c_str())) q->set(part, Json::obj()); for (size_t e = 0; e < q->k.size(); e++) if (q->k[e] == part) { q = &q->a[e]; break; } } if (last) break; }

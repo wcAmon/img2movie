@@ -11,7 +11,7 @@ namespace i2m {
 
 struct FaceShape {                                                            // 頭的座標 q＝(左右, 高, 前)，原點在兩眼高度、耳道的平面
     static constexpr int NA = 96, NE = 48;
-    f32 male = 0, k = 1; Vec3 O; bool swept = false; std::vector<f32> tab;                         // k：這顆頭是標準頭的幾倍大；O：原點在模型座標的位置
+    f32 male = 0, k = 1; Vec3 O; bool swept = false; f32 line = 0; std::vector<f32> tab;                         // k：這顆頭是標準頭的幾倍大；O：原點在模型座標的位置；line：髮際線（額頭那一段）往上移多少
     void build(const BodyShape& s, const FaceShape* std = nullptr, Vec3 stdHead = Vec3());
     Vec3 toQ(Vec3 p) const { return {p.x - O.x, p.y - O.y, -(p.z - O.z)}; }
     Vec3 toP(Vec3 q) const { return {q.x + O.x, q.y + O.y, O.z - q.z}; }
@@ -51,7 +51,7 @@ struct Lap { u32 v; f32 x, y, dz; };                                         // 
 struct HumanBuild { std::vector<Lap> lap; std::vector<Vec2> lapTop;
     std::vector<Garment> wear; std::vector<Buttons> buttons;
     Model m; HumanShape shape; HairSet hair;
-    Subdiv fine; std::vector<u32> fineOf; std::vector<Stuck> stuck;            // fine：m.mesh 最前面的 fine.size() 個頂點就是底模細分的結果；fineOf：底模的頂點 → 它在網格裡的編號（被衣服蓋掉的是 ~0）
+    Subdiv fine; std::vector<u32> fineOf; std::vector<Stuck> stuck; std::vector<std::pair<u32, Pin>> beard;            // beard：鬍子的引導髮（第幾根）釘在臉上的哪裡； fine：m.mesh 最前面的 fine.size() 個頂點就是底模細分的結果；fineOf：底模的頂點 → 它在網格裡的編號（被衣服蓋掉的是 ~0）
 };
 inline const std::vector<Vec2>& wrapEdge() { static const std::vector<Vec2> w = {{1.055f, -0.150f}, {1.10f, -0.118f}, {1.15f, -0.085f}, {1.22f, -0.034f}, {1.285f, 0.010f}, {1.34f, 0.038f}, {1.40f, 0.068f}, {1.478f, 0.104f}}; return w; }      // 洋裝交疊的領口：高度（不含鞋底）→ 離中線多遠；V 字最低點約在 1.27
 bool buildHuman(GenCtx& c, const Json& def, HumanBuild& out, const std::string& where);
