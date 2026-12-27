@@ -546,22 +546,27 @@ void Renderer::trace(int s0, int count, bool clear, const RenderOpt& o, u32 seed
         if (vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 2, 1, 8, &ts[2], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 1, 1, 8, &ts[1], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) stats.msTrace = (f64)(ts[2] - ts[1]) * vk.tsPeriod * 1e-6;
     }
 }
-// 和桌面共用顯示卡（Mac）：一張圖切成一條一條，每條大約 vk.sliceMs 毫秒；最多兩條在排隊，顯示卡不會空等。每一排多久用上一批量到的來估
+// 和桌面共用顯示卡（Mac）：一張圖切成一條一條，每條大約 vk.sliceMs 毫秒；最多兩條在排隊，顯示卡不會空等。每一排多久用上一次量到的來估。
+// （讓兩條頭尾疊著跑反而慢三成：它們會搶同一批運算單元）
 void Renderer::traceSliced(int s0, int count, bool clear) {
     const f64 t0 = nowSec(); const int nb = (h_ + 7) / 8; const VkDescriptorSet set = ds_[slot_];
     if ((int)bandMs_.size() != nb || bandW_ != w_) { bandMs_.assign((size_t)nb, (f32)(w_ * 8 / 2000.0)); bandW_ = w_; }      // 每 8 排、每個取樣幾毫秒；一開始猜每秒兩百萬條
     if (recording_) { vkResetFences(vk.dev, 1, &fence_[slot_]); vk.submit(cb_[slot_], fence_[slot_]); recording_ = false; inflight_[slot_] = true; }
-    struct Go { VkCommandBuffer cb; VkFence f; int b0, b1; }; std::vector<Go> q; f64 last = nowSec();
+    struct Go { VkCommandBuffer cb; VkFence f; int b0, b1, n; }; std::vector<Go> q; f64 last = nowSec();
     auto reap = [&] {
         Go g = q.front(); q.erase(q.begin()); vkCheck(vkWaitForFences(vk.dev, 1, &g.f, VK_TRUE, 120ull * 1000000000ull), "路徑追蹤"); vkDestroyFence(vk.dev, g.f, nullptr); vkFreeCommandBuffers(vk.dev, vk.pool, 1, &g.cb);
-        const f64 n = nowSec(); const f32 ms = (f32)((n - last) * 1e3 / count / (g.b1 - g.b0)); last = n; for (int b = g.b0; b < g.b1; b++) bandMs_[(size_t)b] = ms;
+        const f64 n = nowSec(); const f32 ms = (f32)((n - last) * 1e3 / g.n / (g.b1 - g.b0)); last = n; for (int b = g.b0; b < g.b1; b++) bandMs_[(size_t)b] = ms;
     };
     if (inflight_[slot_]) { vkCheck(vkWaitForFences(vk.dev, 1, &fence_[slot_], VK_TRUE, 120ull * 1000000000ull), "加速結構"); inflight_[slot_] = false; last = nowSec(); }
-    for (int b = 0; b < nb;) {
-        int e = b; f64 ms = 0; while (e < nb && (e == b || ms + bandMs_[(size_t)e] * count <= vk.sliceMs)) ms += bandMs_[(size_t)e++] * count;
-        VkCommandBuffer cb = vk.begin(); Push p; p.a[0] = 0; p.a[1] = b * 8; p.a[2] = w_; p.a[3] = mmin(e * 8, h_); p.u[0] = (u32)s0; p.u[1] = (u32)count; p.u[2] = clear; p.u[3] = 0;
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pt_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &set, 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &p); vkCmdDispatch(cb, (u32)(w_ + 7) / 8, (u32)(e - b), 1); barrierAll(cb);
-        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0}; Go g{cb, VK_NULL_HANDLE, b, e}; vkCheck(vkCreateFence(vk.dev, &fi, nullptr, &g.f), "柵欄"); vk.submit(cb, g.f); q.push_back(g); if (q.size() > 1) reap(); b = e;
+    f64 all = 0; for (f32 v : bandMs_) all += v; const int per = mclamp((int)(vk.sliceMs / mmax(all, 1e-3)), 1, count);      // 一段算幾個取樣：重的畫面一次只算一個、涵蓋很多排（每一組執行緒都很快收尾，不會整段在等最慢的那一組）
+    for (int k = 0, n; k < count; k += n) {
+        n = mmin(per, count - k);
+        for (int b = 0; b < nb;) {
+            int e = b; f64 ms = 0; while (e < nb && (e == b || ms + bandMs_[(size_t)e] * n <= vk.sliceMs)) ms += bandMs_[(size_t)e++] * n;
+            VkCommandBuffer cb = vk.begin(); Push p; p.a[0] = 0; p.a[1] = b * 8; p.a[2] = w_; p.a[3] = mmin(e * 8, h_); p.u[0] = (u32)(s0 + k); p.u[1] = (u32)n; p.u[2] = clear && !k; p.u[3] = 0;
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pt_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &set, 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &p); vkCmdDispatch(cb, (u32)(w_ + 7) / 8, (u32)(e - b), 1);
+            VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0}; Go g{cb, VK_NULL_HANDLE, b, e, n}; vkCheck(vkCreateFence(vk.dev, &fi, nullptr, &g.f), "柵欄"); vk.submit(cb, g.f); q.push_back(g); if (q.size() > 1) reap(); b = e;
+        }
     }
     while (!q.empty()) reap();
     stats.msTrace = (nowSec() - t0) * 1e3;

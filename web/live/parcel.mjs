@@ -1,0 +1,22 @@
+// 讀 .i2m：一個場景一個檔（格式寫在 engine/live/parcel.h）。先只讀目錄，每一包要用的時候才從檔案切出來，所以檔案再大也不佔記憶體。
+//   const P = await openParcel(檔案);
+//   P.dir 目錄（id、title、meta、list、pieces）、P.raw 目錄的原始位元組（上傳時原封不動送出去）、P.blob(雜湊) 那一包、P.bytes 全部幾個位元組
+//   P.from 直接交給 open({ from: P.from })，上傳前就能先看
+export const LIMIT = { head: 2 << 20, piece: 4 << 20, count: 8000 };
+const no = (why) => { throw new Error(why); };
+export async function openParcel(file) {
+  const h = new DataView(await file.slice(0, 8).arrayBuffer()); if (h.byteLength < 8 || h.getUint32(0) !== 0x49324d31) no("這不是 .i2m 檔"); const n = h.getUint32(4, true); if (n > LIMIT.head) no("檔案的目錄太大");
+  const raw = await file.slice(8, 8 + n).arrayBuffer(); if (raw.byteLength !== n) no("檔案不完整（目錄沒有結尾）"); let dir; try { dir = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); } catch { no("檔案的目錄看不懂"); }
+  if (dir.v !== 1) no("這個檔是比較新的格式，請更新程式"); if (!Array.isArray(dir.pieces) || !dir.list || !Array.isArray(dir.list.pieces) || dir.pieces.length > LIMIT.count) no("檔案的目錄少了東西");
+  const at = new Map(); let p = 8 + n; for (const q of dir.pieces) { const [name, bytes] = Array.isArray(q) ? q : []; if (!/^[0-9a-f]{24}$/.test(name) || !(bytes >= 1 && bytes <= LIMIT.piece) || at.has(name)) no("有一包的名字或大小不對"); at.set(name, [p, bytes]); p += bytes; } if (p !== file.size) no("檔案不完整（大小和目錄寫的對不上）");
+  for (const q of dir.list.pieces) if (!at.has(q[3])) no("場景用到的包沒有全部在檔案裡");
+  const blob = (name) => { const a = at.get(name); return a ? file.slice(a[0], a[0] + a[1]) : no("檔案裡沒有這一包"); };
+  return { dir, raw, bytes: file.size - 8 - n, blob, from: { list: async () => dir.list, piece: (q) => blob(q[3]).arrayBuffer() } };
+}
+// 內容的雜湊（和引擎的 pieceName 一樣：SHA-1 的前 12 個位元組）。沒加密的 http 網頁沒有 crypto.subtle，就自己算
+export async function hashOf(data) {
+  const b = new Uint8Array(data), hex = (u) => [...u.subarray(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join(""); if (globalThis.crypto?.subtle) return hex(new Uint8Array(await crypto.subtle.digest("SHA-1", b)));
+  const L = (b.length + 72) >> 6 << 6, m = new Uint8Array(L), v = new DataView(m.buffer), w = new Int32Array(80), H = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], rol = (x, n) => x << n | x >>> 32 - n; m.set(b); m[b.length] = 128; v.setUint32(L - 8, Math.floor(b.length / 2 ** 29)); v.setUint32(L - 4, b.length << 3);
+  for (let o = 0; o < L; o += 64) { for (let i = 0; i < 80; i++) w[i] = i < 16 ? v.getInt32(o + i * 4) : rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1); let [a, c, d, e, f] = H; for (let i = 0; i < 80; i++) { const g = i < 20 ? (c & d | ~c & e) + 0x5a827999 : i < 40 ? (c ^ d ^ e) + 0x6ed9eba1 : i < 60 ? (c & d | c & e | d & e) + 0x8f1bbcdc : (c ^ d ^ e) + 0xca62c1d6, t = rol(a, 5) + g + f + w[i] | 0; f = e; e = d; d = rol(c, 30); c = a; a = t; } [a, c, d, e, f].forEach((x, i) => { H[i] = H[i] + x | 0; }); }
+  const r = new DataView(new ArrayBuffer(20)); H.forEach((x, i) => r.setInt32(i * 4, x)); return hex(new Uint8Array(r.buffer));
+}

@@ -1,6 +1,7 @@
 // img2movie：命令列工具。不帶參數會印出說明。
 #include <unistd.h>
 
+#include "../engine/core/os.h"
 #include "../engine/scene/export.h"
 #include "cli.h"
 using namespace i2m;
@@ -12,7 +13,7 @@ int i2m::report(Film& f) {
     return f.ctx.errors.empty() ? 0 : 1;
 }
 bool i2m::save(const std::string& path, const Image& im) { if (writeImage(path, im)) return true; LOG("✗ 寫不了 %s", path.c_str()); return false; }
-std::string i2m::selfPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1); return n > 0 ? std::string(b, (size_t)n) : "img2movie"; }
+std::string i2m::selfPath() { std::string s = exePath(); return s.empty() ? "img2movie" : s; }
 bool i2m::useShots(Film& F, const std::string& file) {
     Json j; std::string err; if (!Json::load(file, j, &err)) { LOG("%s", err.c_str()); return false; }
     std::vector<Shot> s; const Json& list = j.isObj() ? j["shots"] : j; if (!F.parseShots(list, s, file) || s.empty()) { LOG("%s 裡沒有可以用的鏡頭", file.c_str()); report(F); return false; }
@@ -102,7 +103,7 @@ static int cmdModel(const Args& a) {
     return 0;
 }
 // 整個場景寫成 .glb：在 Blender 裡看、量尺寸、調攝影機（調好再匯出，影片檔的鏡頭寫 "glb": "檔案.glb" 就能用）
-static int cmdExport(const Args& a) {
+static int cmdExportGlb(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie export-glb 影片.json [--t 秒] [--out 檔案.glb] [--still 不要動畫] [--keep 0.3 減面] [--only id,id] [--skip id,id] [--no-hair]"); return 2; }
     Film F; F.path = a.pos[0]; f32 t = a.num("t", 0); if (!a.has("full")) { F.world.simFrom = mmax(0.0f, t - 0.6f); F.world.simTo = t + 0.1f; } if (!F.load(a.pos[0])) return report(F); if (a.has("full") == false && t <= 0) t = 0;
     GlbExport o; o.t = t; o.anim = !a.has("still"); o.hair = !a.has("no-hair"); o.keep = mclamp(a.num("keep", 1), 0.005f, 1.0f); auto list = [](const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { size_t e = mmin(s.find(',', i), s.size()); if (e > i) v.push_back(s.substr(i, e - i)); i = e + 1; } return v; }; o.only = list(a.str("only")); o.skip = list(a.str("skip"));
@@ -127,8 +128,9 @@ static const Cmd CMDS[] = {
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},
     {"walk", cmdWalk, "dir port host tailnet allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
+    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）"},
     {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
-    {"export-glb", cmdExport, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
+    {"export-glb", cmdExportGlb, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
 };
 static bool goodOpts(const Cmd& c, const Args& a) {
     bool ok = true; for (auto& o : a.opt) { std::string l = std::string(" ") + c.opts + " "; if (o.first == "help" || l.find(" " + o.first + " ") != std::string::npos) continue; LOG("%s 沒有 --%s 這個選項。可以用：%s", c.name, o.first.c_str(), *c.opts ? c.opts : "（沒有選項）"); ok = false; } return ok;
