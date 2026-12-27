@@ -3,6 +3,7 @@
 
 #include "../engine/core/os.h"
 #include "../engine/scene/export.h"
+#include "../engine/scene/moves.h"
 #include "cli.h"
 using namespace i2m;
 
@@ -110,16 +111,18 @@ static int cmdExportGlb(const Args& a) {
     std::string out = a.str("out", "out/scene.glb"), err, sum; if (!exportGlb(F, out, o, &err, &sum)) { LOG("%s", err.c_str()); return 1; } LOG("→ %s（%s）", out.c_str(), sum.c_str()); return 0;
 }
 static int cmdCheck(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--full 連布料模擬一起跑]"); return 2; }
+    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--motion 一格一格量每個人的動作：跳一下、打滑、懸空、穿過去] [--full 連布料模擬一起跑]"); return 2; }
     gVerbose = true; Film F; if (!a.has("full")) { F.world.simFrom = 0; F.world.simTo = 0.1f; }      /* 只檢查，不跑整段模擬 */
-    F.load(a.pos[0]); int r = report(F); LOG(r ? "有錯" : "可以拍"); return r;
+    F.load(a.pos[0]); int r = report(F);
+    if (!r && a.has("motion")) { int n = 0; auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
+    LOG(r ? "有錯" : "可以拍"); return r;
 }
 struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
     {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
-    {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
+    {"check", cmdCheck, "full motion", "檢查影片檔，不算圖：check 影片.json [--motion]"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
     {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
     {"look", cmdLook, "t size spp slices shutter cam on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
