@@ -89,7 +89,7 @@ export async function open({ base = "./app/", from = fromWeb("data/"), files = n
     if (e.ctrlKey || e.metaKey || e.altKey) return; const on = e.target, typing = /^(INPUT|TEXTAREA)$/.test(on.tagName) && on.type !== "range", k = e.key.toLowerCase(); if (typing || (k.startsWith("arrow") && (on.type === "range" || on.id === "time"))) return; wake(); keys.add(k); if (e.repeat) { if (k === " ") e.preventDefault(); return; }
     if (k === " ") { if (on.tagName === "BUTTON") return; e.preventDefault(); toggle(); } else if (k >= "1" && k <= "5") { const m = Object.keys(MODES)[+k - 1]; if (people.length || +k < 4) go(m); } else if (k === ",") step(-1); else if (k === ".") step(1); else if (k === "r") $("#back").click(); else if (k === "c") $("#b-lens").click(); else if (k === "h") S.shown = S.shown ? 0 : 1; else if (k === "escape") { sheet(null); S.shown = 1; }
   });
-  addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase())); addEventListener("blur", () => { keys.clear(); lift.v = 0; }); addEventListener("resize", layout); addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") wake(); }, { passive: true });
+  addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase())); addEventListener("blur", () => { keys.clear(); lift.v = 0; }); addEventListener("resize", layout); addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") wake(); }, { passive: true }); addEventListener("pointerdown", () => wake(), { passive: true, capture: true }); document.addEventListener("visibilitychange", () => wake());
   for (const b of document.querySelectorAll("[data-lift]")) { b.addEventListener("pointerdown", (e) => { b.setPointerCapture(e.pointerId); lift.v = +b.dataset.lift; }); for (const t of ["pointerup", "pointercancel"]) b.addEventListener(t, () => { lift.v = 0; }); }
   const held = (...k) => k.some((x) => keys.has(x)) ? 1 : 0;
   function move(dt) {
@@ -138,12 +138,14 @@ export async function open({ base = "./app/", from = fromWeb("data/"), files = n
   $("#shot").addEventListener("click", () => { R.render(now, S.t, cv.width, cv.height, S.fine); const name = `${M.title || "場景"} ${stamp(S.t).replace(":", "分")}秒.png`; cv.toBlob((b) => save(b, name), "image/png"); });
 
   // ── 每一格 ──
-  let last = 0, woke = 0, shot = -2, drawn = null; const wake = () => { woke = performance.now(); }, same = (a, b) => a && b && a.t === b.t && ["fov", "lens", "focus", "exposure"].every((k) => a[k] === b[k]) && ["pos", "F", "U"].every((k) => a[k].every((x, i) => x === b[k][i])); wake();
+  let last = 0, woke = 0, shot = -2, drawn = null; const REST = +(opt.get("rest") ?? 10) * 6e4;      // 幾分鐘沒有人碰就自己暫停：播放時顯示卡幾乎滿載，忘在一旁的分頁會一直吃電（網址加 ?rest=0：不停）
+  const wake = () => { woke = performance.now(); }, same = (a, b) => a && b && a.t === b.t && ["fov", "lens", "focus", "exposure"].every((k) => a[k] === b[k]) && ["pos", "F", "U"].every((k) => a[k].every((x, i) => x === b[k][i])); wake();
   function frame(t) {
     if (lost) return; requestAnimationFrame(frame); const dt = clamp((t - last) / 1000, 0, 0.1); last = t; pass(dt); move(dt); R.probeStep(); focusing(dt, t); const c = camera(dt); c.t = S.t; c.cut = S.cut || c.shot !== shot; shot = c.shot; S.cut = false; now = c;
     const quiet = same(c, drawn) && !S.dirty; drawn = c; S.dirty = false; if (!quiet) calm = 0; else calm += dt;
     if (calm > 0.3) { let n = 1; if (!S.fine) { S.fine = true; n = 4; if (R.tex.A.w * R.tex.A.h < Math.min(full, cv.width * cv.height) * 0.95) size(full); } if (R.fine < 256) while (n--) R.render(c, S.t, cv.width, cv.height, true); }
     else { if (S.fine) { S.fine = false; size(area); } R.render(c, S.t, cv.width, cv.height); pace(dt); }
+    if (S.play && REST && t - woke > REST) { S.play = false; S.rest = true; knobs(); tell("很久沒有人碰，先暫停。按播放就繼續"); toldAt = 0; } else if (S.rest && t - woke < 1000) { S.rest = false; toldAt = t; }      // 這句話留到有人回來
     // 按鈕：看影片的時候沒有動，幾秒後自己收起來
     const idle = S.mode === "film" && S.play && t - woke > 3500 && $("#lens").hidden && $("#list").hidden && !touch, hide = !S.shown || idle; document.body.classList.toggle("quiet", hide); if (toldAt && t - toldAt > 4500) { tell(""); toldAt = 0; }
     if (!hide) { $("#pin").style.left = S.t / T1 * 100 + "%"; const s = stamp(S.t); if (S.said !== s) { S.said = s; $("#clock").innerHTML = "<b></b>"; $("#clock b").textContent = s; $("#clock").append(` / ${stamp(T1)}`); bar.setAttribute("aria-valuenow", S.t.toFixed(1)); bar.setAttribute("aria-valuetext", `${s}，共 ${stamp(T1)}`); (M.shots || []).forEach((q, i) => $("#cuts").children[i].classList.toggle("on", S.t >= q.from && S.t < q.to)); } if (!$("#lens").hidden) dials(c); }
