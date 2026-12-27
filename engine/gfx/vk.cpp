@@ -30,6 +30,7 @@ static VkDeviceSize deviceFree(VkPhysicalDevice pd, VkDeviceSize* total) {
     return best;
 }
 VkDeviceSize Vk::freeOnDevice() const { return deviceFree(pd, nullptr); }
+f64 Vk::gpuMs(VkFence) const { return 0; }
 
 bool Vk::init(std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };

@@ -1,5 +1,6 @@
 #include "render.h"
 
+#include <functional>
 #include <stdexcept>
 
 #include "shaders.inc"                                      // 建置時產生：SPV_pt、SPV_filter、SPV_post…（Mac 上內容是 Metal 的著色器原始碼）
@@ -546,30 +547,40 @@ void Renderer::trace(int s0, int count, bool clear, const RenderOpt& o, u32 seed
         if (vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 2, 1, 8, &ts[2], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && vkGetQueryPoolResults(vk.dev, qp_, (u32)slot_ * QN + 1, 1, 8, &ts[1], 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) stats.msTrace = (f64)(ts[2] - ts[1]) * vk.tsPeriod * 1e-6;
     }
 }
-// 和桌面共用顯示卡（Mac）：一張圖切成一條一條，每條大約 vk.sliceMs 毫秒；最多兩條在排隊，顯示卡不會空等。每一排多久用上一次量到的來估。
-// （讓兩條頭尾疊著跑反而慢三成：它們會搶同一批運算單元）
+// 和桌面、別的程式共用顯示卡（Mac）：工作切成一小段一小段送，每段大約 vk.sliceMs 毫秒，最多兩段在排隊，顯示卡不會空等。
+// 一段花多久看顯示卡自己記的：排隊等別人的時間不能算，不然別人在用的時候會以為自己太慢、越切越小、越搶不到
+// （讓兩段頭尾疊著跑反而慢三成：它們會搶同一批運算單元）
+struct Lane {
+    Vk& vk; struct Go { VkCommandBuffer cb; VkFence f; std::function<void(f64)> done; }; std::vector<Go> q; f64 last = nowSec();
+    explicit Lane(Vk& v) : vk(v) {}
+    ~Lane() { for (auto& g : q) { vkWaitForFences(vk.dev, 1, &g.f, VK_TRUE, 120ull * 1000000000ull); vkDestroyFence(vk.dev, g.f, nullptr); } }      // 正常時已經空了；中途出錯才會走到這裡
+    void push(VkCommandBuffer cb, std::function<void(f64)> done) {
+        VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0}; Go g{cb, VK_NULL_HANDLE, std::move(done)}; vkCheck(vkCreateFence(vk.dev, &fi, nullptr, &g.f), "柵欄");
+        vk.submit(cb, g.f); q.push_back(std::move(g)); if (q.size() > 1) pop();
+    }
+    void pop() {
+        Go g = std::move(q.front()); q.erase(q.begin()); const VkResult r = vkWaitForFences(vk.dev, 1, &g.f, VK_TRUE, 120ull * 1000000000ull); f64 ms = vk.gpuMs(g.f); const f64 n = nowSec(); if (ms <= 0) ms = (n - last) * 1e3;
+        last = n; vkDestroyFence(vk.dev, g.f, nullptr); vkFreeCommandBuffers(vk.dev, vk.pool, 1, &g.cb); vkCheck(r == VK_TIMEOUT ? VK_ERROR_DEVICE_LOST : r, "追光"); g.done(ms);
+    }
+    void drain() { while (!q.empty()) pop(); }
+};
 void Renderer::traceSliced(int s0, int count, bool clear) {
     const f64 t0 = nowSec(); const int nb = (h_ + 7) / 8; const VkDescriptorSet set = ds_[slot_];
     if ((int)bandMs_.size() != nb || bandW_ != w_) { bandMs_.assign((size_t)nb, (f32)(w_ * 8 / 2000.0)); bandW_ = w_; }      // 每 8 排、每個取樣幾毫秒；一開始猜每秒兩百萬條
     if (recording_) { vkResetFences(vk.dev, 1, &fence_[slot_]); vk.submit(cb_[slot_], fence_[slot_]); recording_ = false; inflight_[slot_] = true; }
-    struct Go { VkCommandBuffer cb; VkFence f; int b0, b1, n; }; std::vector<Go> q; f64 last = nowSec();
-    auto reap = [&] {
-        Go g = q.front(); q.erase(q.begin()); vkCheck(vkWaitForFences(vk.dev, 1, &g.f, VK_TRUE, 120ull * 1000000000ull), "路徑追蹤"); vkDestroyFence(vk.dev, g.f, nullptr); vkFreeCommandBuffers(vk.dev, vk.pool, 1, &g.cb);
-        const f64 n = nowSec(); const f32 ms = (f32)((n - last) * 1e3 / g.n / (g.b1 - g.b0)); last = n; for (int b = g.b0; b < g.b1; b++) bandMs_[(size_t)b] = ms;
-    };
-    if (inflight_[slot_]) { vkCheck(vkWaitForFences(vk.dev, 1, &fence_[slot_], VK_TRUE, 120ull * 1000000000ull), "加速結構"); inflight_[slot_] = false; last = nowSec(); }
+    if (inflight_[slot_]) { vkCheck(vkWaitForFences(vk.dev, 1, &fence_[slot_], VK_TRUE, 120ull * 1000000000ull), "加速結構"); inflight_[slot_] = false; }
     f64 all = 0; for (f32 v : bandMs_) all += v; const int per = mclamp((int)(vk.sliceMs / mmax(all, 1e-3)), 1, count);      // 一段算幾個取樣：重的畫面一次只算一個、涵蓋很多排（每一組執行緒都很快收尾，不會整段在等最慢的那一組）
+    Lane lane(vk);
     for (int k = 0, n; k < count; k += n) {
         n = mmin(per, count - k);
         for (int b = 0; b < nb;) {
             int e = b; f64 ms = 0; while (e < nb && (e == b || ms + bandMs_[(size_t)e] * n <= vk.sliceMs)) ms += bandMs_[(size_t)e++] * n;
-            VkCommandBuffer cb = vk.begin(); Push p; p.a[0] = 0; p.a[1] = b * 8; p.a[2] = w_; p.a[3] = mmin(e * 8, h_); p.u[0] = (u32)(s0 + k); p.u[1] = (u32)n; p.u[2] = clear && !k; p.u[3] = 0;
+            VkCommandBuffer cb = vk.begin(); barrierAll(cb); Push p; p.a[0] = 0; p.a[1] = b * 8; p.a[2] = w_; p.a[3] = mmin(e * 8, h_); p.u[0] = (u32)(s0 + k); p.u[1] = (u32)n; p.u[2] = clear && !k; p.u[3] = 0;
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pt_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &set, 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &p); vkCmdDispatch(cb, (u32)(w_ + 7) / 8, (u32)(e - b), 1);
-            VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0}; Go g{cb, VK_NULL_HANDLE, b, e, n}; vkCheck(vkCreateFence(vk.dev, &fi, nullptr, &g.f), "柵欄"); vk.submit(cb, g.f); q.push_back(g); if (q.size() > 1) reap(); b = e;
+            lane.push(cb, [this, b, e, n](f64 took) { for (int i = b; i < e; i++) bandMs_[(size_t)i] = (f32)(took / n / (e - b)); }); b = e;
         }
     }
-    while (!q.empty()) reap();
-    stats.msTrace = (nowSec() - t0) * 1e3;
+    lane.drain(); stats.msTrace = (nowSec() - t0) * 1e3;
 }
 void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o) {
     const size_t N = pts.size(); out.assign(N, BakeLight()); if (!N) return; static_assert(sizeof(BakePoint) == 32);
@@ -580,11 +591,21 @@ void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<
     Buf in = vk.buffer(N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD), acc = vk.buffer(N * 80, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU), rd = vk.buffer(N * 80, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
     memcpy(in.map, pts.data(), N * 32);
     const u32 set = (u32)slot_; { VkCommandBuffer cb = cmd(); vk.submit(cb, fence_[slot_] = (vkResetFences(vk.dev, 1, &fence_[slot_]), fence_[slot_])); recording_ = false; inflight_[slot_] = true; wait(); }      // 先把加速結構建好
-    const u32 PER = 32, MAXC = 2000000 / PER; u32 chunk = vk.sliceMs > 0 ? 2048 : MAXC;      // 一次送大約兩百萬條路徑：同一張顯示卡上別的服務插得進來；和桌面共用的顯示卡照量到的時間調整（怎麼切都不影響結果）
-    for (size_t a = 0, k; a < N; a += k) { k = mmin<size_t>(chunk, N - a); const f64 t1 = nowSec(); int runs = 0; for (int s = 0; s < samples; s += (int)PER, runs++) {
-        VkCommandBuffer cb = vk.begin(); struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr, acc.addr, (u32)a, (u32)k, (u32)s, (u32)mmin((int)PER, samples - s)};
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1); vk.endWait(cb);
-    } if (vk.sliceMs > 0) { const f64 ms = (nowSec() - t1) * 1e3 / runs; chunk = (u32)mclamp(chunk * mclamp(vk.sliceMs / mmax(ms, 0.1), 0.5, 2.0), 256.0, (f64)MAXC); } }
+    auto run = [&](VkCommandBuffer cb, size_t a, size_t k, int s, int ns) {                 // 第 a 點起的 k 點，各算第 s 條起的 ns 條
+        struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr, acc.addr, (u32)a, (u32)k, (u32)s, (u32)mmin(ns, samples - s)};
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1);
+    };
+    if (vk.sliceMs > 0) {                                                               // 幾點一段照量到的時間調整，不影響結果；每段幾條要固定，加起來的順序才會每次都一樣
+        const int PER = 4; Lane lane(vk); f64 rate = 0;                                 // rate：每毫秒追幾條。點多、每點只算幾條：每一組執行緒都很快收尾
+        for (size_t a = 0, k; a < N; a += k) {
+            k = mmin<size_t>((size_t)mclamp((rate > 0 ? rate * vk.sliceMs : 8192) / PER, 256.0, 4e6), N - a);
+            for (int s = 0; s < samples; s += PER) { VkCommandBuffer cb = vk.begin(); barrierAll(cb); run(cb, a, k, s, PER); const f64 did = (f64)k * mmin(PER, samples - s); lane.push(cb, [&rate, did](f64 ms) { rate = did / mmax(ms, 0.01); }); }
+        }
+        lane.drain();
+    } else {
+        const int PER = 32; const size_t MAXC = 2000000 / PER;                            // 一次送大約兩百萬條路徑：同一張顯示卡上別的服務插得進來
+        for (size_t a = 0; a < N; a += MAXC) for (int s = 0; s < samples; s += PER) { VkCommandBuffer cb = vk.begin(); run(cb, a, mmin(MAXC, N - a), s, PER); vk.endWait(cb); }
+    }
     { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 80}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
     const Vec4* v = (const Vec4*)rd.map;
     parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 5; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; b.open = q[3].w * k; const f32 k1 = pts[i].mode & 255 ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; b.glow = Vec3(q[4].x, q[4].y, q[4].z) * k; b.sky = q[4].w * k; }, 4096);
