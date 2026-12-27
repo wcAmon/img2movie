@@ -89,7 +89,7 @@ CastCam LiveCast::camera(f32 t, int* shot) const {
 }
 void CastHair::roll(u32 n, std::vector<CastStrand>& out) const {
     out.clear(); if (tuft.empty() || !count) return; out.reserve(n); std::vector<u32> cum, by; u32 tot = 0; for (auto& t : tuft) { cum.push_back(tot); tot += t.n; } auto Q = [&](int k, f32 u) { const f32 x = msat(u) * 16; const int i = mmin((int)x, 15); return mlerp(q[k][i], q[k][i + 1], x - (f32)i); };
-    const bool real = eps > 0 && !seed.empty(); std::vector<u32> kind[2], nb; u32 used[2] = {0, 0}; const u32 NB = 10; if (real) {
+    const bool real = pull && !seed.empty(); std::vector<u32> kind[2], nb; u32 used[2] = {0, 0}; const u32 NB = 10; if (real) {
         for (u32 k = 0; k < (u32)tuft.size(); k++) by.insert(by.end(), tuft[k].n, k); if (by.size() < seed.size()) return; for (u32 i = 0; i < (u32)seed.size(); i++) kind[tuft[by[i]].matte].push_back(i); for (auto& l : kind) std::sort(l.begin(), l.end(), [](u32 a, u32 b) { const u32 x = hash32(a * 3 + 5), y = hash32(b * 3 + 5); return x != y ? x < y : a < b; });
         // 每個髮根最近的十個同類：分格子找
         const f32 cell = mmax(spread * 3, 1e-4f); auto key = [&](i32 x, i32 y, i32 z, bool m) { return ((u64)(u32)(x & 0xfffff) << 41 | (u64)(u32)(y & 0xfffff) << 21 | (u64)(u32)(z & 0xfffff) << 1 | (u64)m); }; auto at3 = [&](const Vec3& p, i32* c) { for (int e = 0; e < 3; e++) c[e] = (i32)floorf(p[e] / cell); };
@@ -103,11 +103,11 @@ void CastHair::roll(u32 n, std::vector<CastStrand>& out) const {
         if (real) {
             rt = seed[at]; const u32* q = &nb[(size_t)at * NB]; u32 m = 0; while (m < NB && q[m] != ~0u) m++; if (again && m >= 3) { const u32 a = mmin((u32)(R(1) * (f32)m), m - 1), b = (a + 1 + mmin((u32)(R(2) * (f32)(m - 1)), m - 2)) % m; const f32 x = sqrtf(R(12)), y = R(13); rt = rt * (1 - x) + seed[q[a]] * (x * (1 - y)) + seed[q[b]] * (x * y); }
             else if (again) { const Vec3 N = this->n[t.g[0]], X = perp(N), Y = cross(N, X); const f32 a = R(1) * TAU, d = spread * sqrtf(-2 * logf(mmax(1e-4f, R(2)))); rt += X * (cosf(a) * d) + Y * (sinf(a) * d); }
-            f32 w[3], sum = 0; for (int e = 0; e < 3; e++) { w[e] = 1 / (len2(rt - G[e]) + eps); sum += w[e]; } for (int e = 0; e < 3; e++) s.w[e] = w[e] / sum; s.off = rt - G[0] * s.w[0] - G[1] * s.w[1] - G[2] * s.w[2];
+            f32 w[3], sum = 0; for (int e = 0; e < 3; e++) { w[e] = hairPull(len2(rt - G[e]), pull == 2 && !t.matte); sum += w[e]; } for (int e = 0; e < 3; e++) s.w[e] = w[e] / sum; s.off = rt - G[0] * s.w[0] - G[1] * s.w[1] - G[2] * s.w[2];
         } else {
             s.w[1] = Q(0, R(1)); s.w[2] = s.w[1] * Q(1, R(2)); if (s.w[1] + s.w[2] > 0.98f) { const f32 k2 = 0.98f / (s.w[1] + s.w[2]); s.w[1] *= k2; s.w[2] *= k2; } s.w[0] = 1 - s.w[1] - s.w[2]; s.off = Vec3(Q(2, R(3)), Q(3, R(4)), Q(4, R(5))); rt = G[0] * s.w[0] + G[1] * s.w[1] + G[2] * s.w[2] + s.off;
         }
-        s.len = Q(5, R(6)); s.wave = Q(6, R(7)); s.fz = Q(7, R(8)); s.curl = R(9) * TAU; s.tw = R(10) * TAU; s.wp = 5.0f * gnoise(rt * 11.0f, 3) + 0.45f * (hashf(h) - 0.5f); s.rnd = (u32)(R(11) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u); out.push_back(s);
+        s.len = Q(5, R(6)); s.wave = Q(6, R(7)); s.fz = Q(7, R(8)); s.curl = R(9) * TAU; s.tw = R(10) * TAU; s.wp = 5.0f * gnoise((clump > 1 ? G[0] : rt) * 11.0f, 3) + 0.45f * (hashf(h) - 0.5f); s.rnd = (u32)(R(11) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u); out.push_back(s);
     }
 }
 
@@ -240,7 +240,7 @@ namespace {
 struct HairModels { Num p[3][3], n[2], rank[2], cnt, gd, w[4], s[3]; PartModels b; Bit matte; GlowModels glow; };
 const f32 HSTEP = 0.0005f, SSTEP = 0.0008f;                                    // 引導髮位置、髮根位置的一格
 template <class C> bool hairIO(C& c, CastHair& h, std::vector<i32>& X, std::vector<i32>& B, std::vector<i32>& S, f32& bs) {
-    std::unique_ptr<HairModels> M(new HairModels); u32 G = (u32)h.n.size(), T = (u32)h.tuft.size(); u32* u[] = {&h.mat, &h.mat2, &h.comp, &h.comps, &h.pts, &h.segs, &h.bone, &G}; for (u32* x : u) *x = c.raw(*x, 16); h.actor = (i32)c.raw((u32)h.actor, 16); for (f32* x : {&h.clump, &h.waveLen, &h.width, &h.taper, &h.eps, &h.bulge, &h.spread, &h.beard, &bs}) f32IO(c, *x); T = raw32(c, T); h.count = raw32(c, h.count);
+    std::unique_ptr<HairModels> M(new HairModels); u32 G = (u32)h.n.size(), T = (u32)h.tuft.size(); u32* u[] = {&h.mat, &h.mat2, &h.comp, &h.comps, &h.pts, &h.segs, &h.bone, &G}; for (u32* x : u) *x = c.raw(*x, 16); h.actor = (i32)c.raw((u32)h.actor, 16); for (f32* x : {&h.clump, &h.waveLen, &h.width, &h.taper, &h.bulge, &h.spread, &h.beard, &bs}) f32IO(c, *x); h.pull = c.raw(h.pull, 2); T = raw32(c, T); h.count = raw32(c, h.count);
     if (h.pts < 2 || h.pts > 64 || G > 20000 || h.comps > 512 || T > 1u << 20) return false; const u32 P = h.pts, K = h.comps; h.n.resize(G); h.len.resize(G); h.tuft.resize(T); X.resize((size_t)G * P * 3); B.resize((size_t)G * P * K * 3);
     for (auto& a : h.q) { f32IO(c, a[0]); f32IO(c, a[16]); const f32 lo = a[0], sp = a[16] - a[0]; for (int i = 1; i < 16; i++) { u32 v = 0; if constexpr (C::W) v = sp > 0 ? (u32)mclamp(rnd((a[i] - lo) / sp * 255), 0, 255) : 0; a[i] = lo + sp * (f32)c.raw(v, 8) / 255; } }
     // 引導髮：根部和前一根比；往下每一點照前兩點直直延伸
@@ -256,7 +256,7 @@ template <class C> bool hairIO(C& c, CastHair& h, std::vector<i32>& X, std::vect
     // 哪三根一組：第二、三根用「離第一根第幾近」說
     u32 last = 0; std::vector<u32> rk; u32 of = ~0u; auto sortBy = [&](u32 g) { if (g == of) return; of = g; std::vector<std::pair<i64, u32>> z; const i32* r = &X[(size_t)g * P * 3]; for (u32 o = 0; o < G; o++) { const i32* q = &X[(size_t)o * P * 3]; z.push_back({(i64)(r[0] - q[0]) * (r[0] - q[0]) + (i64)(r[1] - q[1]) * (r[1] - q[1]) + (i64)(r[2] - q[2]) * (r[2] - q[2]), o}); } std::sort(z.begin(), z.end()); rk.clear(); for (auto& e : z) rk.push_back(e.second); };
     for (auto& t : h.tuft) { t.g[0] = last + (u32)M->gd.io(c, (i32)(t.g[0] - last)); last = t.g[0]; if (last >= G) return false; sortBy(last); for (int e = 1; e < 3; e++) { i32 r = 0; if constexpr (C::W) r = (i32)(std::find(rk.begin(), rk.end(), t.g[e]) - rk.begin()); r = M->rank[e - 1].io(c, r); if (r < 0 || r >= (i32)G) return false; t.g[e] = rk[(size_t)r]; } t.n = (u32)M->cnt.io(c, (i32)t.n - 1) + 1; t.matte = c.bit(M->matte, t.matte); }
-    if (h.eps > 0) {                                                          // 髮根：在第一根引導髮的切面上，從三根的重心（近的重一點）算起
+    if (h.pull) {                                                          // 髮根：在第一根引導髮的切面上，從三根的重心（近的重一點）算起
         size_t ns = 0; for (auto& t : h.tuft) ns += t.n; if (ns > 1u << 20) return false; if constexpr (C::W) { if (h.seed.size() != ns) return false; } S.resize(ns * 3); h.seed.resize(ns); size_t at = 0;
         for (auto& t : h.tuft) {
             Vec3 G3[3]; for (int e = 0; e < 3; e++) { const i32* x = &X[(size_t)t.g[e] * P * 3]; G3[e] = Vec3((f32)x[0], (f32)x[1], (f32)x[2]) * HSTEP; } const Vec3 N = h.n[t.g[0]], X1 = perp(N), Y1 = cross(N, X1); const Vec3 o = G3[1] * 0.28f + G3[2] * 0.17f - G3[0] * 0.45f; const f32 oa = dot(o, X1), ob = dot(o, Y1);

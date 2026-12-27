@@ -1,9 +1,9 @@
 #include "auth.h"
 
-#include <arpa/inet.h>
+#include <ctype.h>
 #include <fcntl.h>
-#include <netinet/in.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 namespace i2m {
@@ -72,15 +72,39 @@ bool checkPass(const std::string& pass, const std::string& saved) {
     std::vector<std::string> f; for (size_t i = 0;;) { const size_t e = saved.find('$', i); f.push_back(saved.substr(i, e == std::string::npos ? e : e - i)); if (e == std::string::npos) break; i = e + 1; }
     std::string salt, want; if (f.size() != 6 || f[0] != "scrypt" || !unhex(f[4], salt) || !unhex(f[5], want) || want.size() != 32) return false; return sameBytes(scrypt(pass, salt, (u32)atoi(f[1].c_str()), (u32)atoi(f[2].c_str()), (u32)atoi(f[3].c_str()), 32), want);
 }
-const char* weakPass(const std::string& s) {
-    size_t n = 0; std::string kinds; for (char c : s) { if (((u8)c & 0xC0) != 0x80) n++; if (kinds.find(c) == std::string::npos) kinds += c; } if (n < 10) return "密碼至少要 10 個字"; if (s.size() > 200) return "密碼太長（最多 200 個位元組）"; if (kinds.size() < 5) return "密碼太好猜：至少用 5 種不同的字"; return nullptr;
+namespace {
+// 最常被猜的字。比對之前先轉小寫、把 @ 0 1 3 $ 5 7 這些代替的寫法換回字母，所以 P@ssw0rd 也認得
+const char* COMMON[] = {"password", "passwort", "passwd", "passcode", "pass", "qwerty", "qwertz", "azerty", "asdfgh", "zxcvbn", "iloveyou", "ilove", "loveyou", "lovely", "woaini", "letmein", "welcome", "admin", "administrator", "root", "login", "master", "secret", "default", "changeme", "guest", "test", "user",
+    "monkey", "dragon", "football", "baseball", "basketball", "soccer", "sunshine", "princess", "superman", "batman", "pokemon", "starwars", "shadow", "michael", "jennifer", "jordan", "jessica", "charlie", "hello", "freedom", "whatever", "trustno", "computer", "internet", "samsung", "google", "facebook", "iphone", "android", "windows", "summer", "winter", "spring", "autumn", "january", "december",
+    "money", "love", "baby", "angel", "flower", "happy", "lucky", "family", "friend", "god", "taiwan", "taipei", "china", "hongkong", "japan", "movie", "cinema", "film", "video", "scene", "site", "website", "server", "nomen", "img", "abc", "xyz"};
+int at(char c, int& row) { static const char* K[] = {"`1234567890-=", "\tqwertyuiop[]", "\tasdfghjkl;'", "\tzxcvbnm,./"}; for (row = 0; row < 4; row++) if (const char* p = strchr(K[row], c)) return (int)(p - K[row]); return -9; }      // 鍵盤上第幾排、第幾個
+bool follows(char a, char b) {      // 看到前一個字就猜得到下一個：一樣的、連續的、鍵盤上隔壁的
+    if (a == b || (isalnum((u8)a) && isalnum((u8)b) && (b - a == 1 || a - b == 1)) || (a == '9' && b == '0') || (a == '0' && b == '9')) return true; int r, q; const int x = at(a, r), y = at(b, q); return x >= 0 && y >= 0 && abs(x - y) + abs(r - q) <= 1; }
+}  // namespace
+
+// 真正要猜的有幾個字：常見的字、年份、重複的、連續的、照鍵盤順序的，整串只算一個
+std::string weakPass(const std::string& s) {
+    size_t n = 0; for (char c : s) n += ((u8)c & 0xC0) != 0x80; if (n < 10) return "密碼至少要 10 個字"; if (s.size() > 200) return "密碼太長（最多 200 個位元組）";
+    std::string low, plain; for (char c : s) { if (c >= 'A' && c <= 'Z') c = (char)(c + 32); low += c; static const char *A = "@430!1$57", *B = "aaeoiisst"; const char* k = c ? strchr(A, c) : nullptr; plain += k ? B[k - A] : c; }
+    size_t left = 0, run = 0; std::string word; char last = 0;
+    for (size_t i = 0; i < low.size();) {
+        size_t hit = 0; for (const char* w : COMMON) { const size_t m = strlen(w); if (m > hit && (low.compare(i, m, w) == 0 || plain.compare(i, m, w) == 0)) hit = m; } if (hit) { if (hit > word.size()) word = s.substr(i, hit); left++; i += hit; last = 0; continue; }
+        if (i + 4 <= low.size() && (low.compare(i, 2, "19") == 0 || low.compare(i, 2, "20") == 0) && isdigit((u8)low[i + 2]) && isdigit((u8)low[i + 3])) { left++; i += 4; last = 0; continue; }      // 年份
+        const char c = low[i]; if ((u8)c >= 0x80) { size_t m = 1; while (i + m < low.size() && ((u8)low[i + m] & 0xC0) == 0x80) m++; const size_t was = low.rfind(low.substr(i, m), i ? i - 1 : 0); left += !i || was == std::string::npos; i += m; last = 0; continue; }      // 中文等等：同一個字只算一次
+        if (last && follows(last, c)) run++; else { size_t again = 0; for (size_t m = 2; m <= 6 && !again; m++) if (i >= m && i + m <= low.size() && low.compare(i, m, low, i - m, m) == 0) again = m; if (again) { run += again; i += again; last = low[i - 1]; continue; } left++; }      // abab、123abc123abc：重複前面剛出現過的一小段
+        last = c; i++;
+    }
+    if (left >= 7) return ""; if (!word.empty()) return "密碼太好猜：「" + word + "」是最常被猜的字，加上數字或換幾個字母也一樣。用幾個不相干的詞接起來最好記，例如四個詞";
+    if (run >= 3) return "密碼太好猜：重複的字（aaaa）、連續的字（1234、abcd）和鍵盤上隔壁的字（qwer）整串只算一個。用幾個不相干的詞接起來最好記，例如四個詞"; return "密碼太好猜：用到的字太少。用幾個不相干的詞接起來最好記，例如四個詞";
 }
 
-std::string Guard::home(const std::string& ip) { in6_addr a; if (ip.find(':') == std::string::npos || inet_pton(AF_INET6, ip.c_str(), &a) != 1) return ip; const std::string b((const char*)a.s6_addr, 16); static const std::string four = std::string(10, 0) + "\xff\xff"; return hexOf(b.compare(0, 12, four) == 0 ? b.substr(12) : b.substr(0, 8)); }      // ::ffff:1.2.3.4 其實是 IPv4
 void Guard::miss(const std::string& ip, f64 now) {
-    if (who.size() > 20000) for (auto it = who.begin(); it != who.end();) it = it->second.until < now && it->second.last < now - 3600 ? who.erase(it) : std::next(it);
-    if (who.size() > 100000) who.clear();                                     // 真的有十萬個位址在猜：記不下就重來，擋不擋得住要靠密碼夠長
-    Who& w = who[home(ip)]; if (w.last < now - 3600) w.bad = 0; w.last = now; if (++w.bad >= 5) w.until = now + mmin(900.0, 30.0 * (f64)(1 << mmin(w.bad - 5, 5)));      // 一小時沒有再錯就重新算
+    if (who.size() > 20000) for (auto it = who.begin(); it != who.end();) it = !it->second.known && it->second.until < now && it->second.last < now - 3600 ? who.erase(it) : std::next(it);
+    if (who.size() > 100000) for (auto it = who.begin(); it != who.end();) it = it->second.known ? std::next(it) : who.erase(it);      // 真的有十萬個位址在猜：記不下就重來，擋不擋得住要靠密碼夠長
+    Who& w = who[netOf(ip)]; if (w.last < now - 3600) w.bad = 0; w.last = now; if (++w.bad >= 5) w.until = now + mmin(900.0, 30.0 * (f64)(1 << mmin(w.bad - 5, 5)));      // 一小時沒有再錯就重新算
+    Who& r = who["圈" + netOf(ip, true)]; if (r.last < now - 3600) r.bad = 0; r.last = now; r.bad++;
 }
+void Guard::undo(const std::string& ip) { for (const std::string& k : {netOf(ip), "圈" + netOf(ip, true)}) { const auto it = who.find(k); if (it != who.end() && it->second.bad > 0) { it->second.bad--; if (it->second.bad < 5) it->second.until = 0; } } }
+i64 Guard::rank(const std::string& ip) const { const auto a = who.find(netOf(ip)), b = who.find("圈" + netOf(ip, true)); if (a != who.end() && a->second.known && a->second.bad < 5) return -1; return (a == who.end() ? 0 : (i64)a->second.bad * 1000) + (b == who.end() ? 0 : b->second.bad); }
 
 }  // namespace i2m

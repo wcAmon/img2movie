@@ -15,6 +15,7 @@
 #include "../engine/geo/sdf.h"
 #include "../engine/net/http.h"
 #include "../engine/scene/export.h"
+#include "../cli/cli.h"
 #include "test.h"
 
 static std::string gFilm = "films/ruins/film.json";
@@ -29,6 +30,21 @@ TEST(json1, "json 註解、結尾逗號、往返") {
 TEST(pool, "執行緒池 每個編號剛好一次") {
     for (size_t n : {0u, 1u, 7u, 1000u, 100003u}) { std::vector<std::atomic<int>> c(n); parallelFor(n, [&](size_t i) { c[i]++; }, 3); size_t bad = 0; for (auto& x : c) bad += x != 1; CHECK(bad == 0, "n=%zu 有 %zu 個不對", n, bad); }
     std::atomic<int> k{0}; parallelFor(40, [&](size_t) { parallelFor(50, [&](size_t) { k++; }); }); CHECK(k == 2000, "巢狀只跑了 %d", (int)k);
+}
+TEST(args, "指令的參數：不收值的選項不會吃掉後面的檔名和 -v") {
+    const char* opts = "detail quick! turn"; auto q = [&](std::vector<std::string> v) { gVerbose = false; Args a = readArgs(v, opts); std::string s; for (auto& p : a.pos) s += p + "|"; for (auto& o : a.opt) s += o.first + "=" + o.second + "|"; s += gVerbose ? "v" : ""; gVerbose = false; return s; };
+    for (auto& c : std::vector<std::pair<std::vector<std::string>, std::string>>{{{"--quick", "a.json"}, "a.json|quick=|"}, {{"a.json", "--quick", "-v"}, "a.json|quick=|v"}, {{"a.json", "--detail", "-v"}, "a.json|detail=|v"}, {{"a.json", "--detail", "2", "--quick"}, "a.json|detail=2|quick=|"}, {{"--turn", "-30", "a.json"}, "a.json|turn=-30|"}, {{"--detail=3", "a.json"}, "a.json|detail=3|"}, {{"--help", "a.json"}, "a.json|help=|"}}) CHECK(q(c.first) == c.second, "%s（該是 %s）", q(c.first).c_str(), c.second.c_str());
+}
+TEST(img_clear, "圖檔 去背的 PNG：墊上白底，記得哪裡是透明的") {
+    const std::string f = joinPath(tmpDir(), "clear.png"); if (system(("ffmpeg -v error -nostdin -y -f lavfi -i color=red:size=16x8,format=rgba,geq=r=200:g=0:b=0:a='if(lt(X\\,8)\\,0\\,255)' -frames:v 1 '" + f + "' 2>/dev/null").c_str()) != 0) { LOG("  （跳過：沒有 ffmpeg）"); return; }
+    Image a; std::string e; CHECK(loadImage(f, a, &e), "%s", e.c_str()); if (a.w != 16) return; CHECK(a.alpha(2, 4) == 0 && a.alpha(12, 4) == 255, "%d %d", a.alpha(2, 4), a.alpha(12, 4)); CHECK(a.at(2, 4)[0] == 255 && a.at(2, 4)[1] == 255 && a.at(12, 4)[0] > 190 && a.at(12, 4)[1] < 8, "透明的地方 %d %d、紅的地方 %d %d", a.at(2, 4)[0], a.at(2, 4)[1], a.at(12, 4)[0], a.at(12, 4)[1]);
+    const Image b = resize(a, 8, 4); CHECK(b.alpha(1, 2) == 0 && b.alpha(6, 2) == 255, "縮小以後忘了哪裡是透明的"); Image c(4, 4); CHECK(c.alpha(1, 1) == 255, "");
+}
+TEST(pose_flow, "動作 姿勢關鍵格寫 flow：經過那一格不會停下來；沒寫的和以前一樣") {
+    auto walk = [&](const char* mid) { Film F; F.world.useCache = false; F.world.simTo = 0.1f; CHECK(F.open(J(strf(R"({"duration":3,"models":{},"actors":[{"id":"人","make":"human","at":[0,0],"pose":[{"t":0,"base":"stand"},{"t":1,"base":"stand","move":[0,0.3,0.5]%s},{"t":2,"base":"stand","move":[0,0.6,1.0]}]}]})", mid).c_str()), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "開不起來"); CHECK(F.warnings.empty(), "%s", F.warnings.size() ? F.warnings[0].c_str() : "");
+        std::vector<Vec3> p; for (f32 t : {0.0f, 0.9f, 1.0f, 1.1f, 2.0f}) { F.evalActors(t); Vec3 q; F.point(Json("人.Hips"), t, &q); p.push_back(q); } return p; };
+    const auto a = walk(""), b = walk(",\"flow\":true"); const f32 va = len(a[3] - a[1]) / 0.2f, vb = len(b[3] - b[1]) / 0.2f; CHECK(va < 0.25f, "沒寫 flow 的那一格應該幾乎停下來：每秒 %.2f 公尺", va); CHECK(vb > 0.45f && vb < 0.75f, "寫了 flow 還是停了，或走太快：每秒 %.2f 公尺（平均 0.58）", vb);
+    for (size_t i : {0, 2, 4}) CHECK(len(a[i] - b[i]) < 0.004f, "第 %zu 點的位置變了 %.1f 公分", i, len(a[i] - b[i]) * 100);
 }
 TEST(img, "圖檔 PNG 往返") {
     Image a(37, 23); Rng r(5); for (auto& p : a.px) p = (u8)(r.f() * 255); std::string f = joinPath(tmpDir(), "a.png"); CHECK(writeImage(f, a)); Image b; std::string e; CHECK(loadImage(f, b, &e), "%s", e.c_str()); CHECK(b.w == 37 && b.h == 23 && b.px == a.px); CHECK(!loadImage("/沒有.png", b, &e));

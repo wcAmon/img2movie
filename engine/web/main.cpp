@@ -24,7 +24,7 @@ EX(const void*, pk_build) { Cr->build(); return Cr->out.data(); }
 EX(u32, pk_size) { return (u32)Cr->out.size(); }
 
 // ── 場景 ──
-static Renderer* R; static Player P; static People K; static Stage Z[2]; static Crate* box[2]; static u32 boxes, first; struct Piece { u32 kind; void* p; u32 n; }; static std::vector<Piece> folk; static size_t folkAt; static std::vector<u32> kinds; static bool allIn, sceneUp, some; static int wish;
+static Renderer* R; static Player P; static People K; static Stage Z[2]; static Crate* box[2]; static u32 boxes, first; struct Piece { u32 kind; void* p; u32 n; }; static std::vector<Piece> folk; static size_t folkAt, folkAll; static std::vector<u32> kinds; static bool allIn, sceneUp, some; static int wish;
 static f64 laps[10], t0; enum { LAP_LIST, LAP_OPEN, LAP_SCENE, LAP_CODE, LAP_SUN, LAP_LAMPS, LAP_PEOPLE, LAP_OPEN2, LAP_FINE, LAP_ALL }; static void lap(int k) { laps[k] = round0(page_now() - t0); }
 static bool body(u32 k) { return k >= PK_TIME && k <= PK_HAIR; }
 
@@ -44,8 +44,8 @@ static Task opening() {                                                      // 
     for (Shade s{1.7, 4e6, 24, 45}; s.more();) { say(2, s.k); co_await W_FRAME; } lap(LAP_SUN); for (f64 k = 0; k < 1;) { k = R->prepStep(); say(3, k); gl_flush(); co_await W_FRAME; } lap(LAP_LAMPS); P.panel.up = 1;
 }
 static Task casting() {                                                      // 人物
-    while (!sceneUp) co_await W_NEWS; for (;;) { while (folkAt < folk.size()) { const Piece q = folk[folkAt++]; if ((q.kind == PK_TIME || some) && !K.take(q.kind - PK_TIME, q.p, q.n)) fail("人物的資料解不開"); free(q.p); co_await W_BREATH; } if (allIn) break; co_await W_NEWS; }
-    if (some) { while (K.step(R->W.mats, R->W.castMat, R->Q.hairMax)) co_await W_BREATH; const auto v = R->programs(true); while (readyOf(v) < v.size()) co_await W_NAP; for (Prog* p : v) { p->use(); co_await W_BREATH; } }
+    while (!sceneUp) co_await W_NEWS; for (;;) { while (folkAt < folk.size()) { const Piece q = folk[folkAt++]; if ((q.kind == PK_TIME || some) && !K.take(q.kind - PK_TIME, q.p, q.n)) fail("人物的資料解不開"); free(q.p); co_await W_BREATH; } if (folkAt == folkAll) break; co_await W_NEWS; }      // 人物的包到齊就開始做，不等細的石頭和樹
+    if (some) { while (K.step(R->W.mats, R->W.castMat, R->Q.hairMax)) co_await W_BREATH; const auto v = R->programs(true); while (readyOf(v) < v.size()) co_await W_NAP; for (Prog* p : v) { p->use(); co_await W_BREATH; } while (R->comb(K)) co_await W_BREATH; }
     while (!P.panel.up) co_await W_NEWS; if (some) { R->cast(&K); P.cast = &K.C; P.now = &K.now; lap(LAP_PEOPLE); } if (K.timed) P.film = &K.C; P.dirty = true; if (!P.touched) { P.t = P.t0; P.cut = true; } if (wish) P.go(wish); wish = 0;
 }
 static Task finer() {                                                        // 細的石頭和樹
@@ -54,9 +54,9 @@ static Task finer() {                                                        // 
 }
 
 enum Flag : u32 { FL_LOW = 1, FL_TOUCH = 2, FL_NOBODY = 4, FL_STILL = 8, FL_FLOAT = 16 };      // 省一點的畫法、手機、不要人物、不要自己播、畫得到 11 位元的浮點貼圖
-EX(u32, open, const char* js, u32 n, u32 flags, u32 debug, f64 since) {      // js：場景的目錄（scene.json）。回傳 0：格式比較新，這個引擎不會開
-    t0 = since; lap(LAP_LIST); const Json M = Json::parse(std::string(js, n)); if (M["format"].i() != 1) return 0; const Json& u = M["uses"]; Uses U; auto ints = [](const Json& a) { std::vector<int> v; for (auto& x : a.a) v.push_back(x.i()); return v; }; auto on = [&](const char* k) { return u[k].num() > 0; };
-    U.solid = ints(u["solid"]); U.cast = ints(u["cast"]); U.plant = on("plant"); U.hair = on("hair"); U.gloss = on("gloss"); U.env = on("env"); U.fine = on("fine"); U.lamps = u["lamps"].i(); U.mats = u["mats"].i(); first = (u32)M["first"].i(); for (auto& p : M["pieces"].a) { kinds.push_back((u32)p[0].i()); some = some || (kinds.back() == PK_PART && !(flags & FL_NOBODY)); }
+EX(u32, open, const char* js, u32 n, u32 flags, u32 debug, f64 since) {      // js：場景的目錄（scene.json）。回傳 1：可以開；0：格式比較新、2：是舊版打包的，這個引擎都不會開
+    t0 = since; lap(LAP_LIST); const Json M = Json::parse(std::string(js, n)); if (const int f = M["format"].i(); f != LIVE_FORMAT) return f > LIVE_FORMAT ? 0 : 2; const Json& u = M["uses"]; Uses U; auto ints = [](const Json& a) { std::vector<int> v; for (auto& x : a.a) v.push_back(x.i()); return v; }; auto on = [&](const char* k) { return u[k].num() > 0; };
+    U.solid = ints(u["solid"]); U.cast = ints(u["cast"]); U.plant = on("plant"); U.hair = on("hair"); U.gloss = on("gloss"); U.env = on("env"); U.fine = on("fine"); U.lamps = u["lamps"].i(); U.mats = u["mats"].i(); first = (u32)M["first"].i(); for (auto& p : M["pieces"].a) { kinds.push_back((u32)p[0].i()); folkAll += body(kinds.back()); some = some || (kinds.back() == PK_PART && !(flags & FL_NOBODY)); }
     P.seconds = M["seconds"].num(); P.fps = M["fps"].num(24); if (M["size"].size() == 2) P.asp = M["size"][0].num() / M["size"][1].num(); P.touch = flags & FL_TOUCH; P.play = !(flags & FL_STILL); for (auto& s : M["shots"].a) P.shots.push_back({s["from"].num(), s["to"].num()}); const auto& A = M["actors"].a; for (int h = 1; h >= 0; h--) for (size_t i = 0; i < A.size(); i++) { const std::string& m = A[i]["make"].str(); if (!A[i]["name"].str().empty() && (m == "human") == (h > 0)) P.people.push_back({(int)i, m == "horse"}); }      // 人排在前面
     glStart(flags & FL_FLOAT); R = new Renderer(flags & FL_LOW, (int)debug, U); if (some) R->people(); jobs = {opening(), casting(), finer()}; return 1;
 }

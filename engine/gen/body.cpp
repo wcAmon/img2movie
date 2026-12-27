@@ -1,4 +1,6 @@
 #include "body.h"
+#include "facelib.h"
+#include "growth.h"
 
 #include <mutex>
 
@@ -70,11 +72,16 @@ template <class F> f64 measure(const BodyBase& B, const BodyBase::Measure& m, co
     f64 s = 0; for (auto& p : m.pairs) { Vec3 d = pointAt(B, p.first, at, J) - pointAt(B, p.second, at, J); s += m.axis == 'x' ? fabsf(d.x) : m.axis == 'y' ? d.y : m.axis == 'z' ? d.z : m.axis == 'Z' ? -d.z : len(d); } return s / (f64)m.pairs.size();
 }
 
-struct Shape { std::vector<Vec3> v; Vec3 j[60]; };
+// 小孩：形狀還是在大人身上調，量的時候換算成長得沒那麼大的樣子（g 是 null 就是大人）
+template <class F> f64 measure(const BodyBase& B, const BodyBase::Measure& m, const F& at, const Vec3* J, const Grow* g) {
+    if (!g) return measure(B, m, at, J); Vec3 O[60]; g->joints(J, O); return measure(B, m, [&](u32 v) { return g->pt(B, v, at(v), J, O); }, O);
+}
+
+struct Shape { std::vector<Vec3> v; Vec3 j[60]; std::vector<Vec3> extra; };      // extra：頭部每個頂點另外加的位移（預設臉）
 void shapeOf(const BodyBase& B, const std::vector<f64>& z, Shape& S) {
     S.v = B.mean; for (int i = 0; i < 60; i++) { S.j[i] = B.joint[(size_t)i]; for (int d = 0; d < B.nb + B.nf; d++) S.j[i] += (d < B.nb ? B.bodyJ[(size_t)(d * 60 + i)] : B.faceJ[(size_t)((d - B.nb) * 60 + i)]) * (f32)z[(size_t)d]; }
     const size_t G = 1024; parallelFor(((size_t)B.nv + G - 1) / G, [&](size_t g) { size_t a = g * G, e = mmin(a + G, (size_t)B.nv); for (int d = 0; d < B.nb; d++) { const Vec3* D = &B.body[(size_t)d * (size_t)B.nv]; f32 k = (f32)z[(size_t)d]; for (size_t i = a; i < e; i++) S.v[i] += D[i] * k; } });
-    parallelFor(((size_t)B.nh + G - 1) / G, [&](size_t g) { size_t a = g * G, e = mmin(a + G, (size_t)B.nh); for (int d = 0; d < B.nf; d++) { const Vec3* D = &B.face[(size_t)d * (size_t)B.nh]; f32 k = (f32)z[(size_t)(B.nb + d)]; for (size_t i = a; i < e; i++) S.v[B.head[i]] += D[i] * k; } });
+    parallelFor(((size_t)B.nh + G - 1) / G, [&](size_t g) { size_t a = g * G, e = mmin(a + G, (size_t)B.nh); for (int d = 0; d < B.nf; d++) { const Vec3* D = &B.face[(size_t)d * (size_t)B.nh]; f32 k = (f32)z[(size_t)(B.nb + d)]; for (size_t i = a; i < e; i++) S.v[B.head[i]] += D[i] * k; } if (!S.extra.empty()) for (size_t i = a; i < e; i++) S.v[B.head[i]] += S.extra[i]; });
 }
 bool solveSym(std::vector<f64>& A, std::vector<f64>& b, int n) {              // 小型的對稱正定方程組（部分選主元的消去法就夠了）
     for (int c = 0; c < n; c++) { int p = c; for (int r = c + 1; r < n; r++) if (fabs(A[(size_t)(r * n + c)]) > fabs(A[(size_t)(p * n + c)])) p = r; if (fabs(A[(size_t)(p * n + c)]) < 1e-18) return false; if (p != c) { for (int k = 0; k < n; k++) std::swap(A[(size_t)(p * n + k)], A[(size_t)(c * n + k)]); std::swap(b[(size_t)p], b[(size_t)c]); }
@@ -84,11 +91,11 @@ bool solveSym(std::vector<f64>& A, std::vector<f64>& b, int n) {              //
 struct Aim { const BodyBase::Measure* first; f64 second, hold; };              // 一個目標：尺寸、多少公尺、hold＝0 一定要做到，其他＝盡量維持（偏離一個自然的標準差要付 hold² 的代價）
 typedef std::vector<Aim> Want;
 // 離 z 最近、又符合 want 的形狀（只動 [d0, d0+nd) 這些方向）。圍度不是線性的，所以走幾步 Gauss–Newton；限制比未知數少，用對偶的小方程組解
-void solveSizes(const BodyBase& B, const Want& want, int d0, int nd, std::vector<f64>& z, Shape& S, int steps, f64 W) {
+void solveSizes(const BodyBase& B, const Want& want, int d0, int nd, std::vector<f64>& z, Shape& S, int steps, f64 W, const Grow* g = nullptr) {
     const int n = (int)want.size(); if (!n) { shapeOf(B, z, S); return; } const std::vector<f64> z0 = z; const f64 h = 0.3; std::vector<f64> M((size_t)(n * nd)), f((size_t)n);
     for (int it = 0; it < steps; it++) {
-        shapeOf(B, z, S); auto at0 = [&](u32 v) { return S.v[v]; }; for (int i = 0; i < n; i++) f[(size_t)i] = measure(B, *want[(size_t)i].first, at0, S.j);
-        parallelFor((size_t)nd, [&](size_t q) { int d = d0 + (int)q; Vec3 J[60]; const bool bd = d < B.nb; for (int i = 0; i < 60; i++) J[i] = S.j[i] + (bd ? B.bodyJ[(size_t)(d * 60 + i)] : B.faceJ[(size_t)((d - B.nb) * 60 + i)]) * (f32)h; const Vec3* D = bd ? &B.body[(size_t)d * (size_t)B.nv] : &B.face[(size_t)(d - B.nb) * (size_t)B.nh]; auto at = [&](u32 v) { if (bd) return S.v[v] + D[v] * (f32)h; int k = B.headOf[v]; return k < 0 ? S.v[v] : S.v[v] + D[k] * (f32)h; }; for (int i = 0; i < n; i++) M[(size_t)i * (size_t)nd + q] = (measure(B, *want[(size_t)i].first, at, J) - f[(size_t)i]) / h; });
+        shapeOf(B, z, S); auto at0 = [&](u32 v) { return S.v[v]; }; for (int i = 0; i < n; i++) f[(size_t)i] = measure(B, *want[(size_t)i].first, at0, S.j, g);
+        parallelFor((size_t)nd, [&](size_t q) { int d = d0 + (int)q; Vec3 J[60]; const bool bd = d < B.nb; for (int i = 0; i < 60; i++) J[i] = S.j[i] + (bd ? B.bodyJ[(size_t)(d * 60 + i)] : B.faceJ[(size_t)((d - B.nb) * 60 + i)]) * (f32)h; const Vec3* D = bd ? &B.body[(size_t)d * (size_t)B.nv] : &B.face[(size_t)(d - B.nb) * (size_t)B.nh]; auto at = [&](u32 v) { if (bd) return S.v[v] + D[v] * (f32)h; int k = B.headOf[v]; return k < 0 ? S.v[v] : S.v[v] + D[k] * (f32)h; }; for (int i = 0; i < n; i++) M[(size_t)i * (size_t)nd + q] = (measure(B, *want[(size_t)i].first, at, J, g) - f[(size_t)i]) / h; });
         std::vector<f64> A((size_t)(n * n)), r((size_t)n); for (int i = 0; i < n; i++) { f64 s = want[(size_t)i].second - f[(size_t)i], var = 0; for (int d = 0; d < nd; d++) { f64 m = M[(size_t)(i * nd + d)]; s += m * (z[(size_t)(d0 + d)] - z0[(size_t)(d0 + d)]); var += m * m; } r[(size_t)i] = s; const f64 hd = want[(size_t)i].hold; for (int k = 0; k < n; k++) { f64 a = i == k ? (hd > 0 ? var / (hd * hd) : 1 / W) : 0; for (int d = 0; d < nd; d++) a += M[(size_t)(i * nd + d)] * M[(size_t)(k * nd + d)]; A[(size_t)(i * n + k)] = a; } }
         if (!solveSym(A, r, n)) break; for (int d = 0; d < nd; d++) { f64 s = 0; for (int i = 0; i < n; i++) s += M[(size_t)(i * nd + d)] * r[(size_t)i]; z[(size_t)(d0 + d)] = z0[(size_t)(d0 + d)] + s; }
     }
@@ -100,6 +107,7 @@ const Limb LIMB[8] = {{HB_ARML, HB_ARML, HB_FOREARML, true}, {HB_FOREARML, HB_HA
 const i8 SOMA_PARENT[30] = {-1, 0, 1, 2, 3, 4, 5, 6, 6, 6, 3, 10, 11, 12, 13, 13, 3, 16, 17, 18, 19, 19, 0, 22, 23, 24, 0, 26, 27, 28};
 int parentOf(int j) { return j < 30 ? SOMA_PARENT[j] : j < HB_TWIST ? ((j - 30) % 3 ? j - 1 : j < HB_FINGERR ? HB_HANDL : HB_HANDR) : LIMB[(j - HB_TWIST) / 3].base; }
 }  // namespace
+int boneParent(int j) { return parentOf(j); }
 
 const BodyBase* BodyBase::get(std::string* err) {
     static std::once_flag once; static BodyBase B; static std::string e; static bool ok = false; std::call_once(once, [] { ok = load(joinPath(I2M_ROOT, "assets/human/base.bin"), B, &e); }); if (!ok && err) *err = e; return ok ? &B : nullptr;
@@ -108,8 +116,8 @@ f32 BodyShape::size(const BodyBase::Measure& m) const { return (f32)measure(*b, 
 Vec3 BodyShape::point(const std::string& n) const { auto it = b->pointId.find(n); return it == b->pointId.end() ? Vec3() : pointAt(*b, it->second, [&](u32 v) { return p[v]; }, jb); }
 std::vector<Vec3> BodyShape::line(const std::string& n) const { std::vector<Vec3> r; auto it = b->lines.find(n); if (it != b->lines.end()) for (u32 v : it->second) r.push_back(p[v]); return r; }
 
-void BodyShape::finish() {
-    const BodyBase& B = *b; k = HUMAN_HEIGHT / height; auto at = [&](u32 v) { return raw[v]; }; const f32 up = (f32)legLift(B, at, rawJ.data()); Quat a2b[HB_COUNT];      // a2b：檔案姿勢 → 綁定姿勢的旋轉
+void BodyShape::finish(f32 neck) {
+    const BodyBase& B = *b; k = HUMAN_HEIGHT / height; auto at = [&](u32 v) { return raw[v]; }; const f32 up = (f32)legLift(B, at, rawJ.data()); if (neck > 0) k = neck / (rawJ[HB_NECK1].y + up); sc = neck > 0 ? 1 / k : height / HUMAN_HEIGHT; Quat a2b[HB_COUNT];      // a2b：檔案姿勢 → 綁定姿勢的旋轉
     for (int i = 0; i < 60; i++) jb[i] = rawJ[(size_t)i] + Vec3(0, up, 0);
     for (int s = 0; s < 2; s++) {                                             // 腿：接成直的，腳只轉水平方向（腳掌要平貼地面）
         const int g = s ? HB_LEGR : HB_LEGL; const Vec3 *J = &rawJ[(size_t)g]; Vec3 t = J[3] - J[2]; a2b[g] = qbetween(J[1] - J[0], THIGH); a2b[g + 1] = qbetween(J[2] - J[1], SHIN); a2b[g + 2] = a2b[g + 3] = qbetween(Vec3(t.x, 0, t.z), Vec3(0, 0, -1));
@@ -166,32 +174,57 @@ static void keepMouthIn(const BodyBase& B, std::vector<Vec3>& P) {
     for (u32 v : B.head) if (mv[v] > 0) P[v] += o[v] * -mmin(mv[v], D[v]);
 }
 
+std::vector<f32> eyeProfile(const BodyBase& B, const std::vector<Vec3>& p, bool right, Vec3 c) {
+    const int K = 61; std::vector<f32> r((size_t)K, 0); for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == right) { const Vec3 q = p[v] - c; const f32 l = len(q); auto& z = r[(size_t)mclamp((int)(acosf(mclamp(-q.z / l, -1.0f, 1.0f)) / PI * (K - 1) + 0.5f), 0, K - 1)]; z = mmax(z, l); }
+    for (int k = 0, last = -1; k < K; k++) if (r[(size_t)k] > 0) { for (int z = last + 1; z < k; z++) r[(size_t)z] = last < 0 ? r[(size_t)k] : mlerp(r[(size_t)last], r[(size_t)k], (f32)(z - last) / (k - last)); last = k; } for (int k = 1; k < K; k++) if (r[(size_t)k] <= 0) r[(size_t)k] = r[(size_t)k - 1]; return r;
+}
+// 眼睛的關節在眼球的哪裡：跟著眼球的頂點走
+static Vec3 eyeJoint(const BodyBase& B, const std::vector<Vec3>& p, bool right, f32 k) { Vec3 a, b; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == right) a += p[v], b += B.mean[v], n++; return n ? a / (f32)n + (B.joint[(size_t)(right ? HB_EYER : HB_EYEL)] - b / (f32)n) * k : B.joint[(size_t)(right ? HB_EYER : HB_EYEL)]; }
+// 眼睛附近的皮膚離眼球表面多遠（眼球半徑的幾倍，照頭部頂點的次序；遠的地方是 9）
+static std::vector<f32> lidRoom(const BodyBase& B, const std::vector<Vec3>& p, bool right, Vec3 c, const std::vector<f32>& ball) {
+    std::vector<f32> g((size_t)B.nh, 9.0f); const f32 r = ball[ball.size() / 2]; for (size_t h = 0; h < g.size(); h++) { const u32 v = B.head[h]; if (B.mat[v] != BodyBase::SKIN || (B.mean[v].x > 0) != right) continue; const Vec3 q = p[v] - c; const f32 l = len(q); if (l < 1.6f * r && q.z < 0.4f * r) g[h] = (l - eyeRadius(ball, acosf(mclamp(-q.z / l, -1.0f, 1.0f)))) / r; } return g;
+}
 bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     std::string err; b = BodyBase::get(&err); if (!b) { ctx.error(where, err); return false; } const BodyBase& B = *b; const Json &bd = def["body"], &fc = def["face"], &ed = def["edit"]; const size_t e0 = ctx.errors.size();
     auto names = [](const std::vector<BodyBase::Measure>& m) { std::string s; for (auto& x : m) if (x.name != "height") s += (s.empty() ? "" : "、") + x.name; return s; };
     male = bd.str("sex", "female") == "male" ? 1.0f : msat(bd.f("male", 0)); if (bd["sex"].isStr() && bd.str("sex", "") != "male" && bd.str("sex", "") != "female") ctx.error(where + ".body.sex", "只能是 male 或 female；要介於中間就寫 male: 0–1");
-    height = def.f("height", mlerp(1.65f, 1.78f, male)); if (height < 1.2f || height > 2.4f) { ctx.error(where + ".height", strf("身高 %.2f 超出範圍；單位是公尺，1.2–2.4", height)); height = mclamp(height, 1.2f, 2.4f); }
-    // 底子：女、男的混合，再加上這個人自己的一點變化（同一個 seed 永遠是同一個人；沒寫就用 id）
-    seed = def["seed"].isNum() ? (u32)def["seed"].i() : def["id"].isStr() ? hashStr(def.str("id", "")) : 0; const f32 vr = ctx.num(def, "vary", 1, 0, 3, where); vary = seed ? vr : 0; if (def["seed"].isNum() && !(def["seed"].n >= 0 && def["seed"].n < 4294967296.0 && def["seed"].n == floor(def["seed"].n))) ctx.note(where + ".seed", "要是 0 到 4294967295 之間的整數，否則不同的數字可能做出同一個人"); std::vector<f64> z0((size_t)(B.nb + B.nf)); Rng r(seed * 7919ull + 17); for (size_t i = 0; i < z0.size(); i++) { f32 g = mclamp(r.gauss(), -2.0f, 2.0f); z0[i] = mlerp(B.womanZ[i], B.manZ[i], male) + (seed ? vary * g * (i < (size_t)B.nb ? 0.36f : 1.0f) : 0); }      // 臉每個人都不一樣；身材沒寫就只差一點，胖瘦由 weight 和尺寸決定
+    // 同一個 seed 永遠是同一個人；沒寫就用 id。指定了預設臉、又沒寫性別或年紀的，照那張臉
+    seed = def["seed"].isNum() ? (u32)def["seed"].i() : def["id"].isStr() ? hashStr(def.str("id", "")) : 0; const f32 vr = ctx.num(def, "vary", 1, 0, 3, where); vary = seed ? vr : 0; if (def["seed"].isNum() && !(def["seed"].n >= 0 && def["seed"].n < 4294967296.0 && def["seed"].n == floor(def["seed"].n))) ctx.note(where + ".seed", "要是 0 到 4294967295 之間的整數，否則不同的數字可能做出同一個人");
+    mix = std::make_shared<FaceMix>(pickFace(ctx, def, male, bd["age"].isNum() ? bd["age"].f() : 30, seed, where)); if (mix->given && mix->on() && !bd.has("sex") && !bd.has("male")) male = mix->male();
+    age = mix->given && !bd.has("age") ? mix->age() : 0; if (bd.has("age")) { age = bd["age"].f(); if (!bd["age"].isNum() || age < 3 || age > 110) { ctx.error(where + ".body.age", "幾歲：3 到 110 之間的數字（更小的嬰兒做不出來）；沒寫就是成人"); age = age > 0 && age < 3 ? 3 : 0; } } young = age > 0 && age < 18; old = msmooth(55, 80, age); boy = male > 0.5f; manly = male;
+    // 小孩：底子是男女各半的大人，到了青春期才慢慢變成這個性別的大人；再套上生長資料的倍率（growth.h）
+    const f32 sex = male; std::vector<f64> kid; Grow grow; const Grow* G = nullptr; f32 tall = mlerp(1.65f, 1.78f, male), nape = 0; if (young) { const f32 teen = msmooth(10, 18, age); male = mlerp(0.5f, sex, teen); manly = sex * teen; tall = mlerp(1.65f, 1.78f, male); }
+    if (young) { Shape T; kid.resize((size_t)(B.nb + B.nf)); for (size_t i = 0; i < kid.size(); i++) kid[i] = mlerp(B.womanZ[i], B.manZ[i], male); const auto* up = &B.sizes[(size_t)B.find(B.sizes, "height")]; const auto* flat = &B.sizes[(size_t)B.find(B.sizes, "chestOut")]; auto at = [&](u32 v) { return T.v[v]; }; shapeOf(B, kid, T); const f64 out = measure(B, *flat, at, T.j);
+        const f64 k = tall / measure(B, *up, at, T.j); Want W{{up, tall, 0}, {flat, mlerp(-0.014f, (f32)out, msmooth(12, 18, age)), 0}}; for (const char* n : {"legs", "arms", "shoulders", "waist", "ribs", "hips", "chest", "neck", "thigh", "upperArm", "head"}) { const auto* m = &B.sizes[(size_t)B.find(B.sizes, n)]; W.push_back({m, k * measure(B, *m, at, T.j), 0}); } solveSizes(B, W, 0, B.nb, kid, T, 4, 3e6); nape = (T.j[HB_NECK1].y + (f32)legLift(B, at, T.j)) * HUMAN_HEIGHT / tall; grow.set(B, T.j, age, sex); const f32 want = tall * grow.tall; f64 h[2]; for (int i = 0; i < 2; i++) { grow.neck((f32)i); h[i] = measure(B, *up, at, T.j, &grow); } grow.neck(mclamp((f32)((want - h[0]) / mmax(1e-6, h[1] - h[0])), 0.3f, 1.2f)); tall = want; G = &grow; }      // 脖子多長＝身高扣掉其他的
+    if (old > 0) tall *= 1 - 0.025f * old; const f32 low = young ? 0.55f * tall : 1.2f; height = def.f("height", tall); if (height < low || height > 2.4f) { ctx.error(where + ".height", strf("身高 %.2f 超出範圍；單位是公尺，%.2g–2.4", height, low)); height = mclamp(height, low, 2.4f); } if (G) grow.scale(height / tall);
+    if (young && def.has("height") && fabsf(height / tall - 1) > 0.18f) ctx.note(where + ".height", strf("%g 歲的人一般大約 %.0f 公分；差很多的話，先看看是不是年紀寫錯", age, tall * 100));
+    // 底子：女、男的混合，再加上這個人自己的一點變化。身材沒寫就只差一點，胖瘦由 weight 和尺寸決定；臉的變化（own）等身體解完再加
+    std::vector<f64> z0((size_t)(B.nb + B.nf)); std::vector<f32> own((size_t)B.nf); Rng r(seed * 7919ull + 17); for (size_t i = 0; i < z0.size(); i++) { f32 g = mclamp(r.gauss(), -2.0f, 2.0f); const f32 e = seed && i < (size_t)B.nb ? vary * g * 0.36f : 0; z0[i] = G ? kid[i] + e : mlerp(B.womanZ[i], B.manZ[i], male) + e; if (i >= (size_t)B.nb) own[i - (size_t)B.nb] = seed ? vary * g : 0; }
+    if (!mix->on()) for (size_t i = 0; i < own.size(); i++) z0[(size_t)B.nb + i] = (f32)z0[(size_t)B.nb + i] + own[i];
     Shape S; std::vector<f64> q = z0; Want body, face, soft; auto id = [&](const char* n) { return &B.sizes[(size_t)B.find(B.sizes, n)]; }; auto aim = [](Want& W, const BodyBase::Measure* m, f64 v, f64 hold = 0) { for (auto& y : W) if (y.first == m) { y.second = v; y.hold = hold; return; } W.push_back({m, v, hold}); };
-    const f64 WB = 3e6, WF = 3e7; aim(body, id("height"), height); if (seed) { Shape T0; std::vector<f64> m = z0; for (size_t i = 0; i < m.size(); i++) m[i] = mlerp(B.womanZ[i], B.manZ[i], male); shapeOf(B, m, T0); auto at = [&](u32 v) { return T0.v[v]; }; for (const char* n : {"chestOut", "head"}) aim(body, id(n), measure(B, *id(n), at, T0.j)); }      // 每個人自己的變化不動這兩項：前者會和性別混淆，後者讓頭忽大忽小
-    solveSizes(B, body, 0, B.nb, q, S, 3, WB); auto now = [&](const BodyBase::Measure& m) { return measure(B, m, [&](u32 v) { return S.v[v]; }, S.j); };
+    const f64 WB = 3e6, WF = 3e7; aim(body, id("height"), height); if (seed) { Shape T0; std::vector<f64> m = z0; if (G) m = kid; else for (size_t i = 0; i < m.size(); i++) m[i] = mlerp(B.womanZ[i], B.manZ[i], male); shapeOf(B, m, T0); auto at = [&](u32 v) { return T0.v[v]; }; for (const char* n : {"chestOut", "head"}) aim(body, id(n), measure(B, *id(n), at, T0.j, G)); }      // 每個人自己的變化不動這兩項：前者會和性別混淆，後者讓頭忽大忽小
+    solveSizes(B, body, 0, B.nb, q, S, 3, WB, G); auto now = [&](const BodyBase::Measure& m) { return measure(B, m, [&](u32 v) { return S.v[v]; }, S.j, G); };
     auto odd = [&](const std::string& at, f64 want, f64 usual, bool round) { const bool fine = usual < 0.03; if (usual > 0.004 && (want < (fine ? 0.5 : round ? 0.65 : 0.75) * usual || want > (fine ? 1.9 : round ? 1.75 : 1.35) * usual)) ctx.note(where + at, strf("%.1f 公分和一般人差很多（這個人本來大約 %.1f）。單位是公分；故意的就不用理", want * 100, usual * 100)); };
     std::map<std::string, f64> w; const f32 wt0 = bd.f("weight", 0), wt = mclamp(wt0, -1.5f, 2.0f); if (wt != wt0) ctx.note(where + ".body.weight", strf("%g 超出範圍（−1.5 到 2），當成 %g；要更胖更瘦就直接寫圍度的公分", wt0, wt));      // 胖瘦：幾個圍度一起變（公分）；瘦的那一邊變得少
-    if (wt != 0) for (auto& x : std::initializer_list<std::pair<const char*, f32>>{{"waist", 20}, {"ribs", 13}, {"hips", 14}, {"chest", 14}, {"thigh", 8}, {"upperArm", 5}, {"neck", 3}, {"calf", 3}}) w[x.first] = now(*id(x.first)) + x.second * 0.01 * (wt > 0 ? wt : 0.45f * wt);
-    if (bd.has("bust")) w["chestOut"] = mlerp(-0.021f, 0.022f, bd.f("bust", 1));                                          // 舊寫法：0 平、1 一般
+    if (wt != 0) for (auto& x : std::initializer_list<std::pair<const char*, f32>>{{"waist", 20}, {"ribs", 13}, {"hips", 14}, {"chest", 14}, {"thigh", 8}, {"upperArm", 5}, {"neck", 3}, {"calf", 3}}) w[x.first] = now(*id(x.first)) + x.second * 0.01 * (wt > 0 ? wt : 0.45f * wt) * (G ? (f64)(height / mlerp(1.65f, 1.78f, male)) : 1.0);
+    if (old > 0) for (auto& x : std::initializer_list<std::pair<const char*, f32>>{{"upperArm", -0.05f}, {"foreArm", -0.03f}, {"thigh", -0.06f}, {"calf", -0.06f}, {"hips", -0.02f}, {"waist", 0.04f}, {"shoulders", -0.02f}}) { const f64 v = w.count(x.first) ? w[x.first] : now(*id(x.first)); w[x.first] = v * (1 + x.second * old); }      // 老人：手腳的肌肉變少、腰粗一點、肩膀窄一點
+    if (bd.has("bust") && !young) w["chestOut"] = mlerp(-0.021f, 0.022f, bd.f("bust", 1));                                          // 舊寫法：0 平、1 一般
     if (bd.isObj()) for (size_t i = 0; i < bd.k.size(); i++) {
-        const std::string& n = bd.k[i]; if (n == "sex" || n == "male" || n == "weight" || n == "bust" || n == "note" || n.rfind("//", 0) == 0) continue; int m = n == "height" ? -1 : B.find(B.sizes, n);
-        if (m < 0) { ctx.error(where + ".body." + n, n == "height" ? "身高寫在外面：\"height\": 1.65（公尺）" : "不認得這個尺寸；可以用（公分）：" + names(B.sizes) + "；另外還有 sex、male、weight"); continue; } if (!bd[n].isNum()) { ctx.error(where + ".body." + n, "要寫數字（公分）"); continue; } w[n] = bd[n].f() * 0.01f; if (n != "chestOut") odd(".body." + n, w[n], now(B.sizes[(size_t)m]), B.sizes[(size_t)m].kind == BodyBase::AROUND); }
+        const std::string& n = bd.k[i]; if (n == "sex" || n == "male" || n == "weight" || n == "bust" || n == "age" || n == "note" || n.rfind("//", 0) == 0) continue; int m = n == "height" ? -1 : B.find(B.sizes, n);
+        if (m < 0) { ctx.error(where + ".body." + n, n == "height" ? "身高寫在外面：\"height\": 1.65（公尺）" : "不認得這個尺寸；可以用（公分）：" + names(B.sizes) + "；另外還有 sex、male、age（歲）、weight"); continue; } if (!bd[n].isNum()) { ctx.error(where + ".body." + n, "要寫數字（公分）"); continue; } if (young && n == "chestOut") { ctx.note(where + ".body." + n, "未滿 18 歲不看這一項"); continue; } w[n] = bd[n].f() * 0.01f; if (n != "chestOut") odd(".body." + n, w[n], now(B.sizes[(size_t)m]), B.sizes[(size_t)m].kind == BodyBase::AROUND); }
     // 先只用身高和圍度解一次：這是「其他尺寸本來會是多少」。再加上長度（腿、手臂、肩寬…），沒寫的圍度盡量維持剛才那樣，不然寫了腿長，腰會自己縮一圈
     auto girth = [](const BodyBase::Measure* m) { return m->kind == BodyBase::AROUND || m->name == "chestOut"; }; for (auto& x : w) if (girth(id(x.first.c_str()))) aim(body, id(x.first.c_str()), x.second);
-    q = z0; solveSizes(B, body, 0, B.nb, q, S, 5, WB); bool longer = false; for (auto& x : w) if (!girth(id(x.first.c_str()))) longer = true;
-    if (longer) { for (auto& m : B.sizes) if (girth(&m)) { bool had = false; for (auto& y : body) had |= y.first == &m; if (!had) soft.push_back({&m, now(m), 3}); } for (auto& x : w) if (!girth(id(x.first.c_str()))) aim(body, id(x.first.c_str()), x.second); body.insert(body.end(), soft.begin(), soft.end()); q = z0; solveSizes(B, body, 0, B.nb, q, S, 6, WB); }
+    q = z0; solveSizes(B, body, 0, B.nb, q, S, 5, WB, G); bool longer = false; for (auto& x : w) if (!girth(id(x.first.c_str()))) longer = true;
+    if (longer) { for (auto& m : B.sizes) if (girth(&m)) { bool had = false; for (auto& y : body) had |= y.first == &m; if (!had) soft.push_back({&m, now(m), 3}); } for (auto& x : w) if (!girth(id(x.first.c_str()))) aim(body, id(x.first.c_str()), x.second); body.insert(body.end(), soft.begin(), soft.end()); q = z0; solveSizes(B, body, 0, B.nb, q, S, 6, WB, G); }
     auto check = [&](const Want& W, const char* part, f64 tol) { for (auto& x : W) if (x.hold == 0) { f64 g = now(*x.first); if (fabs(g - x.second) > tol) ctx.error(where + (x.first->name == "height" ? "" : std::string(".") + part) + "." + x.first->name, strf("想要 %.1f 公分，最接近只能做到 %.1f；和其他尺寸互相衝突，放寬其中一個", x.second * 100, g * 100)); } }; check(body, "body", 0.008);
+    if (mix->on()) {                                                          // 預設臉換掉平均的頭（大小、脖子照這個人的身體）。照年紀、性別挑的再加一點自己的變化，指定的就原樣
+        Shape T; for (int i = 0; i < B.nf; i++) q[(size_t)(B.nb + i)] = 0; shapeOf(B, q, T); S.extra = mix->onto(B, S.v); for (size_t h = 0; h < (size_t)B.nh; h++) S.extra[h] += S.v[B.head[h]] - T.v[B.head[h]]; if (!mix->given) for (int i = 0; i < B.nf; i++) q[(size_t)(B.nb + i)] = 0.3 * own[(size_t)i]; shapeOf(B, q, S); }
+    // 改尺寸以前，眼皮離眼球多遠：後面把臉改寬、眼睛改大以後，照這個把陷進眼球裡的眼皮推出來
+    std::vector<f32> room[2]; { std::vector<Vec3> p0 = B.mean; if (mix->on()) { const auto o = mix->offsets(); for (size_t h = 0; h < o.size(); h++) p0[B.head[h]] += o[h]; } for (int e = 0; e < 2; e++) { const Vec3 c = eyeJoint(B, p0, e == 0, 1); room[e] = lidRoom(B, p0, e == 0, c, eyeProfile(B, p0, e == 0, c)); } }
     if (fc.isObj()) {
-        for (size_t i = 0; i < fc.k.size(); i++) { const std::string& n = fc.k[i]; if (n == "note" || n.rfind("//", 0) == 0) continue; int m = B.find(B.faceSizes, n); if (m < 0) { ctx.error(where + ".face." + n, "不認得這個尺寸；可以用（公分）：" + names(B.faceSizes)); continue; } if (!fc[n].isNum()) { ctx.error(where + ".face." + n, "要寫數字（公分）"); continue; } aim(face, &B.faceSizes[(size_t)m], fc[n].f() * 0.01); odd(".face." + n, fc[n].f() * 0.01, now(B.faceSizes[(size_t)m]), false); }
-        const size_t hard = face.size(); for (auto& m : B.faceSizes) { bool had = false; for (size_t i = 0; i < hard; i++) had |= face[i].first == &m; if (!had) face.push_back({&m, now(m), 1.5}); } solveSizes(B, face, B.nb, B.nf, q, S, 4, WF); check(face, "face", 0.0015); }
-    z.assign(q.begin(), q.end()); raw = std::move(S.v); rawJ.assign(S.j, S.j + 60);
+        for (size_t i = 0; i < fc.k.size(); i++) { const std::string& n = fc.k[i]; if (n == "from" || n == "note" || n.rfind("//", 0) == 0) continue; int m = B.find(B.faceSizes, n); if (m < 0) { ctx.error(where + ".face." + n, "不認得這個尺寸；可以用（公分）：" + names(B.faceSizes)); continue; } if (!fc[n].isNum()) { ctx.error(where + ".face." + n, "要寫數字（公分）"); continue; } aim(face, &B.faceSizes[(size_t)m], fc[n].f() * 0.01); odd(".face." + n, fc[n].f() * 0.01, now(B.faceSizes[(size_t)m]), false); }
+        const size_t hard = face.size(); for (auto& m : B.faceSizes) { bool had = false; for (size_t i = 0; i < hard; i++) had |= face[i].first == &m; if (!had) face.push_back({&m, now(m), 1.5}); } solveSizes(B, face, B.nb, B.nf, q, S, 4, WF, G); check(face, "face", 0.0015); }
+    z.assign(q.begin(), q.end()); if (G) { Vec3 O[60]; G->joints(S.j, O); const std::vector<Vec3> v = S.v; parallelFor(v.size(), [&](size_t i) { S.v[i] = G->pt(B, (u32)i, v[i], S.j, O); }, 1024); std::copy(O, O + 60, S.j); } raw = std::move(S.v); rawJ.assign(S.j, S.j + 60); const f32 hz = G ? G->head : 1.0f;      // 從這裡開始，座標是這個人真正的大小；hz：頭是大人的幾倍
 
     // ── 把手、雕塑、部位的大小。方向一律寫成 [往外側, 往上, 往前]（公分）；正中央的部位，第一個數是人的右邊 ──
     static f32 stdHead = 0; { static std::once_flag o; std::call_once(o, [&] { BodyShape s; s.standard(); stdHead = s.size(*id("head")); }); } const f32 hr = size(*id("head")) / stdHead;
@@ -226,8 +259,12 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     if (fc.isArr()) for (auto& e : fc.a) if (e.a.size() >= 3) {                 // 舊寫法：頭表面要經過的點（左右, 高, 前；公尺），原點在兩眼高度、耳道的平面
         Vec3 q0 = e.vec3(), O((rawJ[HB_EYEL].x + rawJ[HB_EYER].x) / 2, (rawJ[HB_EYEL].y + rawJ[HB_EYER].y) / 2, rawJ[HB_HEAD].z - 0.002f); for (f32 s : {1.0f, -1.0f}) { if (s < 0 && fabsf(q0.x) < 1e-4f) break; Vec3 d = norm(Vec3(q0.x * s, q0.y, -q0.z)), c0; f32 bs = -1; for (u32 v : B.head) if (B.mat[v] == BodyBase::SKIN) { f32 cs = dot(norm(raw[v] - O), d); if (cs > bs) { bs = cs; c0 = raw[v]; } } brush(c0, O + d * len(q0) - c0, 0.03f); } }
     // 眼睛的關節跟著眼球走
-    for (int s = 0; s < 2; s++) { Vec3 c0; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (raw[v].x > 0) == (s == 1)) { c0 += raw[v]; n++; } if (n) { Vec3 m0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == (s == 1)) m0 += B.mean[v]; rawJ[(size_t)(s ? HB_EYER : HB_EYEL)] = c0 / (f32)n + (B.joint[(size_t)(s ? HB_EYER : HB_EYEL)] - m0 / (f32)n); } }
-    const f32 as = ctx.num(def, "asymmetry", seed ? 0.6f : 0.0f, 0, 4, where); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * a[i]; }
-    keepMouthIn(B, raw); finish(); return ctx.errors.size() == e0;
+    for (int e = 0; e < 2; e++) rawJ[(size_t)(e ? HB_EYEL : HB_EYER)] = eyeJoint(B, raw, e == 0, hz);
+    const f32 as = ctx.num(def, "asymmetry", !seed || mix->given ? 0.0f : mix->on() ? 0.4f : 0.6f, 0, 4, where); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * (a[i] * hz); }
+    for (int e = 0; e < 2; e++) {                                             // 尺寸、雕塑、左右不對稱都套完了：眼皮原本貼在眼球外面，現在也要在外面（最多補到眼球半徑的 4%）
+        const Vec3 c = rawJ[(size_t)(e ? HB_EYEL : HB_EYER)]; const std::vector<f32> ball = eyeProfile(B, raw, e == 0, c); const f32 er = ball[ball.size() / 2];
+        for (size_t h = 0; h < room[e].size(); h++) if (room[e][h] < 9) { Vec3& p = raw[B.head[h]]; const Vec3 q = p - c; const f32 l = len(q), need = eyeRadius(ball, acosf(mclamp(-q.z / l, -1.0f, 1.0f))) + mmin(room[e][h], 0.04f) * er; if (l < need) p = c + q * (need / l); }
+    }
+    keepMouthIn(B, raw); finish(nape); hs = G ? G->head * k / (HUMAN_HEIGHT / mlerp(1.65f, 1.78f, male)) : 1.0f; return ctx.errors.size() == e0;
 }
 }  // namespace i2m

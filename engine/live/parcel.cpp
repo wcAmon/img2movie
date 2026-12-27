@@ -1,11 +1,15 @@
 #include "parcel.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 #include "../net/http.h"
+#include "format.h"
 
 namespace i2m {
 
@@ -47,17 +51,53 @@ const char* pictureType(const std::string& d, int* w, int* h) {
     if (!t || W < 16 || H < 16 || W > 8192 || H > 8192) return nullptr; if (w) *w = W; if (h) *h = H; return t;
 }
 
+namespace {
+// 目錄是別人給的，而且之後會被兩種程式讀（這裡的 Json、瀏覽器的 JSON.parse）。兩邊看到的只要有一點不同，就能「檢查的時候是一個樣子、用的時候是另一個」。
+// 所以只收照規定寫的 JSON：同一個物件裡的鍵不能重複（\u0065 這種寫法解開了再比），不收註解、多的逗號、奇怪的跳脫和數字。
+struct Strict {
+    const std::string& s; size_t i = 0; std::string why;
+    bool no(const char* w) { if (why.empty()) why = strf("%s（第 %zu 個位元組）", w, i); return false; }
+    void ws() { while (i < s.size() && strchr(" \t\r\n", s[i]) && s[i]) i++; }
+    bool hex4(u32& u) { u = 0; for (int k = 0; k < 4; k++, i++) { const char c = i < s.size() ? s[i] : 0; const int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; if (v < 0) return no("\\u 後面要有四個十六進位字"); u = u << 4 | (u32)v; } return true; }
+    bool str(std::string* out) {
+        for (i++;; ) {
+            if (i >= s.size()) return no("文字沒有結尾"); const u8 c = (u8)s[i]; if (c == '"') { i++; return true; } if (c < 0x20) return no("文字裡有控制字元"); if (c != '\\') { if (out) *out += (char)c; i++; continue; }
+            const char e = ++i < s.size() ? s[i] : 0; static const char *A = "\"\\/bfnrt", *B = "\"\\/\b\f\n\r\t"; if (const char* k = e ? strchr(A, e) : nullptr) { if (out) *out += B[k - A]; i++; continue; } if (e != 'u') return no("看不懂的跳脫字"); i++; u32 u; if (!hex4(u)) return false;
+            if (u >= 0xDC00 && u < 0xE000) return no("\\u 寫了半個字"); if (u >= 0xD800 && u < 0xDC00) { u32 v; if (s.compare(i, 2, "\\u") != 0) return no("\\u 寫了半個字"); i += 2; if (!hex4(v)) return false; if (v < 0xDC00 || v >= 0xE000) return no("\\u 寫了半個字"); u = 0x10000 + ((u - 0xD800) << 10) + (v - 0xDC00); }
+            if (!out) continue; if (u < 0x80) *out += (char)u; else { const int n = u < 0x800 ? 1 : u < 0x10000 ? 2 : 3; *out += (char)((n == 1 ? 0xC0 : n == 2 ? 0xE0 : 0xF0) | u >> (6 * n)); for (int k = n; k-- > 0;) *out += (char)(0x80 | (u >> (6 * k) & 63)); }
+        }
+    }
+    bool num() {
+        const size_t a = i; auto digits = [&] { const size_t b = i; while (i < s.size() && s[i] >= '0' && s[i] <= '9') i++; return i > b; }; if (s[i] == '-') i++; if (i < s.size() && s[i] == '0') i++; else if (!digits()) return no("看不懂的東西"); if (i < s.size() && s[i] == '.') { i++; if (!digits()) return no("數字寫法不對"); } if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) { i++; if (i < s.size() && (s[i] == '+' || s[i] == '-')) i++; if (!digits()) return no("數字寫法不對"); }
+        return i - a < 64 && std::isfinite(strtod(s.substr(a, i - a).c_str(), nullptr)) ? true : no("數字太大或太長");
+    }
+    bool val(int deep) {
+        if (deep > 60) return no("一層包一層，包太多層"); ws(); if (i >= s.size()) return no("內容不完整"); const char c = s[i]; if (c == '"') return str(nullptr); for (const char* w : {"true", "false", "null"}) if (s.compare(i, strlen(w), w) == 0) { i += strlen(w); return true; } if (c != '{' && c != '[') return num();
+        const char end = c == '{' ? '}' : ']'; std::vector<std::string> keys; i++; ws(); if (i < s.size() && s[i] == end) { i++; return true; }
+        for (;;) {
+            if (c == '{') { ws(); if (i >= s.size() || s[i] != '"') return no("這裡要有鍵的名字"); keys.emplace_back(); if (!str(&keys.back())) return false; ws(); if (i >= s.size() || s[i] != ':') return no("少了冒號"); i++; }
+            if (!val(deep + 1)) return false; ws(); if (i >= s.size()) return no("內容不完整"); if (s[i] == ',') { i++; continue; } if (s[i] != end) return no("少了逗號或括號"); i++; break;
+        }
+        std::sort(keys.begin(), keys.end()); const auto two = std::adjacent_find(keys.begin(), keys.end()); if (two == keys.end()) return true; why = "同一個鍵寫了兩次：" + (two->size() <= 40 && goodText(*two, 40) ? *two : std::string("（奇怪的名字）")); return false;
+    }
+    bool all() { if (!val(0)) return false; ws(); return i == s.size() || no("後面多了東西"); }
+};
+}  // namespace
+
+// 有寫就一定要是數字（true、null、寫成文字的都不算）；不是就回 -1，沒寫就回 miss
+static f64 numberOf(const Json& o, const char* key, f64 miss) { for (size_t i = 0; i < o.k.size(); i++) if (o.k[i] == key) return o.a[i].isNum() ? o.a[i].num() : -1; return miss; }
 bool parseParcel(const std::string& dir, Parcel& p, std::string* err) {
-    auto fail = [&](const std::string& w) { if (err) *err = w; return false; }; p = Parcel(); if (dir.size() > PARCEL_HEAD) return fail("目錄太大"); for (size_t i = 0; i < dir.size();) if (letter(dir, i) < 0) return fail("目錄不是正確的 UTF-8"); std::string e; const Json j = Json::parse(dir, &e); if (!e.empty() || !j.isObj()) return fail("目錄看不懂：" + (e.empty() ? std::string("不是一個物件") : e));
-    if (j.i("v", 0) != 1) return fail("這個檔是比較新的格式，請更新程式"); p.id = j.str("id", ""); p.title = j.str("title", ""); if (!goodId(p.id)) return fail("場景的代號只能用小寫英文、數字和減號，最多 40 個字"); if (p.title.empty() || !goodText(p.title, 240) || p.title.find('\n') != std::string::npos) return fail("場景的名稱是空的、太長，或有看不懂的字");
-    p.about = j["meta"].str("about", ""); p.cover = j["meta"].str("cover", ""); if (!goodText(p.about, 2000)) return fail("說明太長（最多大約 600 個字），或有看不懂的字"); p.meta = rawValue(dir, "meta"); if (p.meta.empty() || p.meta[0] != '{') p.meta = "{}"; if (p.meta.size() > 16384) return fail("meta 太大");
-    const Json &L = j["list"], &I = j["pieces"]; if (!L.isObj() || !L["pieces"].isArr() || !I.isArr()) return fail("目錄少了 list 或 pieces"); if (I.size() > PARCEL_COUNT || L["pieces"].size() > PARCEL_COUNT) return fail("包太多了"); p.list = rawValue(dir, "list"); if (p.list.empty() || p.list[0] != '{') return fail("目錄裡的 list 看不懂"); p.seconds = L["seconds"].num();
-    std::map<std::string, u32> have; for (auto& q : I.a) { const std::string h = q[0].str(); const f64 n = q[1].num(-1); if (!goodPiece(h) || !(n >= 1 && n <= (f64)PARCEL_PIECE) || n != floor(n)) return fail("有一包的名字或大小不對（一包最多 4 MB）"); if (!have.emplace(h, (u32)n).second) return fail("同一包列了兩次"); p.pieces.push_back({h, (u32)n}); }
+    auto fail = [&](const std::string& w) { if (err) *err = w; return false; }; p = Parcel(); if (dir.size() > PARCEL_HEAD) return fail("目錄太大"); for (size_t i = 0; i < dir.size();) if (letter(dir, i) < 0) return fail("目錄不是正確的 UTF-8"); { Strict k{dir}; if (!k.all()) return fail("目錄看不懂：" + k.why); } std::string e; const Json j = Json::parse(dir, &e); if (!e.empty() || !j.isObj()) return fail("目錄看不懂：" + (e.empty() ? std::string("不是一個物件") : e));
+    if (numberOf(j, "v", -1) != 1) return fail("這個檔是比較新的格式，請更新程式"); p.id = j.str("id", ""); p.title = j.str("title", ""); if (!goodId(p.id)) return fail("場景的代號只能用小寫英文、數字和減號，最多 40 個字"); if (p.title.empty() || !goodText(p.title, 240) || p.title.find('\n') != std::string::npos) return fail("場景的名稱是空的、太長，或有看不懂的字");
+    p.about = j["meta"].str("about", ""); p.cover = j["meta"].str("cover", ""); if (!goodText(p.about, 2000)) return fail("說明太長（最多大約 600 個字），或有看不懂的字"); if (!p.cover.empty() && !goodPiece(p.cover)) return fail("封面的名字不對");
+    const Json &L = j["list"], &I = j["pieces"]; if (!L.isObj() || !L["pieces"].isArr() || !I.isArr()) return fail("目錄少了 list 或 pieces"); if (const f64 f = numberOf(L, "format", 0); f != LIVE_FORMAT) return fail(f > LIVE_FORMAT ? "這個場景的格式比較新，請更新程式" : "這個場景是舊版打包的：用現在的 img2movie 重新 pack、export scene 一次"); if (I.size() > PARCEL_COUNT || L["pieces"].size() > PARCEL_COUNT) return fail("包太多了"); p.list = rawValue(dir, "list"); if (p.list.empty() || p.list[0] != '{') return fail("目錄裡的 list 看不懂");
+    p.seconds = numberOf(L, "seconds", 0); const f64 first = numberOf(L, "first", 0); if (!(p.seconds >= 0 && p.seconds <= PARCEL_SECONDS)) return fail("影片的長度不對（要在 0 秒到一天之間）"); if (!(first >= 0 && first <= (f64)L["pieces"].size()) || first != floor(first)) return fail("list 裡的 first 不對");
+    std::map<std::string, u32> have; for (auto& q : I.a) { const std::string h = q[0].str(); const f64 n = q[1].isNum() ? q[1].num() : -1; if (!goodPiece(h) || !(n >= 1 && n <= (f64)PARCEL_PIECE) || n != floor(n)) return fail("有一包的名字或大小不對（一包最多 4 MB）"); if (!have.emplace(h, (u32)n).second) return fail("同一包列了兩次"); p.pieces.push_back({h, (u32)n}); }
     if (L["pieces"].size() == 0) return fail("這個場景是空的"); for (auto& q : L["pieces"].a) { const auto it = have.find(q[3].str()); if (it == have.end() || (f64)it->second != q[4].num(-1)) return fail("場景用到的包沒有全部放進來"); } if (!p.cover.empty() && !have.count(p.cover)) return fail("封面那一包不在檔案裡");
     return true;
 }
 std::string parcelHead(const Parcel& p) {
-    Json m = Json::parse(p.meta); if (!m.isObj()) m = Json::obj(); auto keep = [&](const char* k, const std::string& v) { if (!v.empty()) m.set(k, Json(v)); else for (size_t i = 0; i < m.k.size(); i++) if (m.k[i] == k) { m.k.erase(m.k.begin() + (long)i); m.a.erase(m.a.begin() + (long)i); break; } }; keep("about", p.about); keep("cover", p.cover);
+    Json m = Json::obj(); if (!p.about.empty()) m.set("about", Json(p.about)); if (!p.cover.empty()) m.set("cover", Json(p.cover));
     std::string d = "{\"v\":1,\"id\":" + Json(p.id).dump() + ",\"title\":" + Json(p.title).dump() + ",\"meta\":" + m.dump() + ",\"list\":" + p.list + ",\"pieces\":["; for (size_t i = 0; i < p.pieces.size(); i++) d += strf("%s[\"%s\",%u]", i ? "," : "", p.pieces[i].first.c_str(), p.pieces[i].second); d += "]}";
     const u32 n = (u32)d.size(); std::string h = "I2M1"; for (int i = 0; i < 4; i++) h += (char)(n >> (8 * i) & 255); return h + d;
 }

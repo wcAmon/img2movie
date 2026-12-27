@@ -15,7 +15,7 @@ void unit(u32 u) { if (N.active != u) { N.active = u; gl_activeTexture(GL_TEXTUR
 void hold(const Tex& t) { unit(UNIT_SPARE); if (N.unit[UNIT_SPARE] != t.id) { N.unit[UNIT_SPARE] = t.id; gl_bindTexture(t.target, t.id); } }      // 搬資料時接在備用的那一格，不動別人的
 }  // namespace
 
-void glStart(bool floatTargets) { gFloat = floatTargets; gl_pixelStorei(GL_UNPACK_ALIGNMENT, 1); gl_depthFunc(GL_LESS); gl_polygonOffset(1.5f, 2); N.st = ST_WRITE | ST_COLOR; N.src = GL_ONE; N.dst = GL_ZERO; }
+void glStart(bool floatTargets) { gFloat = floatTargets; gl_pixelStorei(GL_UNPACK_ALIGNMENT, 1); gl_depthFunc(GL_LESS); gl_disable(GL_DITHER); gl_polygonOffset(1.5f, 2); N.st = ST_WRITE | ST_COLOR; N.src = GL_ONE; N.dst = GL_ZERO; }
 
 // ── 貼圖 ──
 Tex tex(int w, int h, Fmt f, TexOpt o) {

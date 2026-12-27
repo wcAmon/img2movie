@@ -4,7 +4,7 @@
 //   開 http://127.0.0.1:4612/?op=1（屋主）、?test=1（測試訪客）、?n=2（兩個訪客）、?to=代號~秒（從分享連結來）
 //
 // 和平台一樣的地方：頁面在沙箱 iframe 裡（sandbox allow-scripts allow-pointer-lock、同一份 CSP、來源是 null）、用真的 SDK（nomen/room、nomen/site）、
-// server.js 和 dev/ 不對外提供、server.js 在只有 room／db／console.log 的環境裡跑、資料庫是 SQLite、各種大小和頻率的上限（roomhost.mjs）。
+// server.js 和 dev/ 不對外提供、server.js 在只有 room／db／console.log 的環境裡跑、每一則做多久和平台差不多（engine.mjs）、資料庫是 SQLite、各種大小和頻率的上限（roomhost.mjs）。
 // SDK：先從平台的說明書找到 /sdk/v1/nomen/room.js、site.js，存成一個資料夾，用環境變數 SDK_DIR 指過來（不放進版本庫）。nomen/record 用 record.js 這個替身。
 
 import http from "node:http";
@@ -80,7 +80,7 @@ export async function startRoom(opts = {}) {
       send(res, 404, "not found");
     } catch (e) { try { send(res, 500, String(e && e.stack ? e.stack : e)); } catch { /* 已經回了 */ } }
   });
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); }).catch(async (e) => { await H.close(); throw e; });      // 埠有人在用：跑 server.js 的行程也要收掉
   return {
     url: origin + "/", port, H, conns,
     conn: (pid) => conns.get(pid) && conns.get(pid).p,
@@ -93,6 +93,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!dir || !fs.existsSync(path.join(dir, "index.html"))) { console.error("用法：node room.mjs 套件的資料夾 [--load a.i2m,b.i2m] [--db 檔] [--port 4612] [--rtt 60] [--mbps 50]\n套件用 img2movie export nomen --out 資料夾 做"); process.exit(1); }
   try {
     const R = await startRoom({ port: Number(val("--port")) || 4612, dir, dbFile: val("--db"), quiet: !a.includes("-v") }); for (const f of (val("--load") || "").split(",").filter(Boolean)) console.log(`放進 ${path.basename(f)}：${(await sendScene(R.H, f, { fast: true })).messages} 則`);
-    Object.assign(R.H.net, { rtt: Number(val("--rtt")) || 0, rate: (Number(val("--mbps")) || 0) * 125000 }); console.log(`本機房間：${R.url}　屋主：${R.url}?op=1　兩個訪客：${R.url}?n=2　狀態：${R.url}__ctl/state`);
+    Object.assign(R.H, { ahead: 0, real: true }); Object.assign(R.H.net, { rtt: Number(val("--rtt")) || 0, rate: (Number(val("--mbps")) || 0) * 125000 }); console.log(`本機房間：${R.url}　屋主：${R.url}?op=1　兩個訪客：${R.url}?n=2　狀態：${R.url}__ctl/state`);
   } catch (e) { console.error(e && e.code === "EADDRINUSE" ? "這個埠有人在用了（是不是已經開著一個？）" : e); process.exit(1); }
 }

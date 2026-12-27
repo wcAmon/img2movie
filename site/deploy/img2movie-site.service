@@ -7,15 +7,22 @@ After=network.target
 
 [Service]
 User=img2movie
-WorkingDirectory=/opt/img2movie-site
-ExecStart=/opt/img2movie-site/img2movie-site --port 8097
+# 執行檔在 /opt/img2movie-site，歸 root：網站就算被攻破也改不了自己。資料庫放 systemd 分配的 /var/lib/img2movie-site，只有這個使用者看得到
+StateDirectory=img2movie-site
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/img2movie-site
+# --proxy：前面有 https 的代理（Caddy、nginx、tailscale serve），訪客的位址看它送來的標頭
+ExecStart=/opt/img2movie-site/img2movie-site --port 8097 --db /var/lib/img2movie-site/site.db --proxy
 Restart=on-failure
 RestartSec=2
+UMask=0077
 LimitNOFILE=8192
+# 平常幾十 MB。常看的場景最多留 256 MB 在記憶體（--cache），再加上滿滿的 4000 條連線，也不到這個數字
+MemoryMax=1G
+TasksMax=16
 
 # 只准寫自己的資料夾，其他都碰不到
 ProtectSystem=strict
-ReadWritePaths=/opt/img2movie-site
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
@@ -23,12 +30,19 @@ NoNewPrivileges=true
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_UNIX
 RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

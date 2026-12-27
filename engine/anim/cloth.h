@@ -27,7 +27,7 @@ struct Cloth {
     struct Belt { int rope = -1; f32 half = 0.022f, thick = 0.0145f; int hip = 0; std::vector<i8> side; } belt;      // 一條圍在腰上的帶子（一串質點）和一片布：+1 布披在帶子外面、-1 布塞在帶子底下、0 不管。half：帶子有多高（一半）
     std::vector<Vec3> x; std::vector<f32> w, drag, thick; std::vector<Vec2> pat; std::vector<int> piece; std::vector<u8> nocol, zone;      // zone：分區。0＝不照 order（袖子是筒狀的，內側那一面朝著身體，不能拿來分裡外），其他自己編
     std::vector<Dist> dist; std::vector<Pin> pins; std::vector<SkinPin> skinPins; std::vector<Leash> leash; std::vector<Strut> struts; std::vector<ClothPiece> pieces; std::vector<Order> order; std::vector<std::pair<u32, u32>> seams;
-    // 兩個膠囊中間撐一片面（兩條大腿之間、兩條小腿之間）：長裙不會整疊陷進兩腿中間，被後腿夾住。k：面有多厚（膠囊半徑的幾倍）
+    // 兩個膠囊中間撐一片面（兩條大腿、兩條小腿、兩隻腳之間）：長裙不會整疊陷進兩腿中間，被後腿夾住。k：面有多厚（膠囊半徑的幾倍）
     struct Web { int a, b; f32 k; }; std::vector<Web> webs;
     std::vector<ClothCollider> caps; std::function<f32(Vec3)> torso; int hipBone = -1; std::vector<f32> torsoOff;      // torso：軀幹的距離場（靜止座標）；torsoOff：每個質點離身體多遠
     // 軀幹怎麼彎：每個高度上脊椎四節各佔多少（照皮膚的權重）。貼身的衣服照皮膚彎，碰撞的表面就得一起彎，不然腰一扭，裡面那件會從外面那件戳出來

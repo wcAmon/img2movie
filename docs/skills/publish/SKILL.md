@@ -58,8 +58,8 @@ cd out/site
 **放到主機上**：照資料夾裡的 `README.md` 做（複製、重編、開機自動啟動、https、備份）。三件事不能省：
 
 1. **一定要 https**。iPhone 和新的 Safari 在 `http://` 網頁上慢十幾倍；密碼也會沒加密地送出去。
-2. 伺服器維持只有本機連得到（預設就是），由 Caddy、nginx 或 Tailscale 對外。
-3. 每天備份 `site.db`：`./img2movie-site backup 檔`。不要直接複製開著的資料庫。
+2. 伺服器維持只有本機連得到（預設就是），由 Caddy、nginx 或 Tailscale 對外。這時開網站要加 `--proxy`（`deploy/` 的範例都加好了）：沒加的話，所有訪客看起來都是同一個人，有人猜錯密碼，屋主也會登不進去。
+3. 每天備份 `site.db`：`./img2movie-site backup 檔`（檔名要和 `site.db` 不同）。不要直接複製開著的資料庫。還原以後所有人都要重新登入，密碼也回到備份那時候的。
 
 更新網站的程式：對同一個資料夾再 `export site --out out/site` 一次，密碼和場景都留著。
 
@@ -102,6 +102,8 @@ cd out/site
 | 「還沒打包過」 | 先 `img2movie pack`；打包在別的資料夾就加 `--dir` |
 | iPhone 上很慢、卡住 | 網址是 `http://`。換成 https |
 | 管理頁說「先設定密碼」 | 還沒執行 `./img2movie-site passwd` |
+| 密碼設不成，說「太好猜」 | 數字、重複、連續、鍵盤順序和常見的字都算太好猜。請屋主用幾個不相干的詞接起來 |
+| 記錄裡說「好像有反向代理，但是沒有加 --proxy」 | 開網站的指令後面加 `--proxy` |
 | 更新之後多出一個場景，不是換掉舊的 | 代號不一樣。用 `--id` 寫成和原來的一樣 |
 | 搬到主機上執行不了 | 系統或處理器不同：`sh source/build.sh` 在那裡重編 |
 | Nomen 拒收某個檔 | 看回答的 `details`；副檔名有限制（不收 `.wasm`、`.svg`），`export nomen` 已經避開，不要自己加檔案 |

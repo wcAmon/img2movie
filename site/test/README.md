@@ -1,13 +1,14 @@
 # 測試自己架的網站
 
-都在專案最外層的資料夾執行。四種測試各看不同的東西：
+都在專案最外層的資料夾執行。五種測試各看不同的東西：
 
 | 測什麼 | 怎麼跑 | 大約多久 |
 | --- | --- | --- |
-| 資料庫、`.i2m`、密碼、權限、上限、奇怪的要求 | `build/img2movie-tests 網站` | 1 秒 |
+| 資料庫、`.i2m`、密碼、權限、上限、奇怪的要求、佔著不收的人、備份還原 | `build/img2movie-tests 網站` | 10 秒 |
+| 瀏覽器讀 `.i2m` 的那一支不收奇怪的檔案 | `node site/test/parcel.mjs` | 1 秒 |
 | 真的瀏覽器從頭用到尾（Chromium 和 WebKit、桌機和手機大小） | `node site/test/site.mjs build/img2movie-site 場景.i2m 另一個.i2m` | 2 分鐘 |
 | 亂數弄壞的檔案和要求（帶記憶體檢查） | `sh site/test/build.sh out/t && out/t/fuzz 30` | 1 分鐘 |
-| 可以同時服務多少人 | 先開著網站，再跑 `out/t/load 8097 ruins 300` | 10 秒 |
+| 可以同時服務多少人 | 先開著網站（`img2movie-site --proxy`），再跑 `out/t/load 8097 ruins 300` | 10 秒 |
 
 ## 瀏覽器測試
 

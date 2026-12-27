@@ -4,7 +4,7 @@
 #include <string>
 #include <unordered_map>
 
-#include "../engine/core/base.h"
+#include "../engine/net/http.h"
 
 namespace i2m {
 
@@ -19,17 +19,19 @@ bool sameBytes(const std::string& a, const std::string& b);                   //
 
 std::string makePass(const std::string& pass);                                // "scrypt$15$8$3$鹽$雜湊"
 bool checkPass(const std::string& pass, const std::string& saved);
-const char* weakPass(const std::string& pass);                                // 太短、太好猜：回一句原因；可以用就回空指標
+std::string weakPass(const std::string& pass);                                // 太短、太好猜：回一句原因；可以用就回空字串
 
 // 猜密碼的人要等：同一個位址錯 5 次就停 30 秒，之後每錯一次加倍，最多 15 分鐘。
 // 開始算之前就先記一次錯，對了才清掉：不然在第一個答案出來之前，同時可以送一千個。
+// 位址照 netOf 算：IPv6 只看前 64 位元。再大一圈的範圍（一條線路常常有 256 段以上的 64 位元）也記著錯幾次，但是不擋人，只用來決定排隊滿了先丟誰。
 struct Guard {
-    struct Who { int bad = 0; f64 until = 0, last = 0; };
+    struct Who { int bad = 0; f64 until = 0, last = 0; bool known = false; };      // known：從這裡登入成功過
     std::unordered_map<std::string, Who> who;
-    static std::string home(const std::string& ip);                           // 算同一個人的範圍：IPv4 是整個位址；IPv6 只看前 64 位元（一般人家裡就有一整段，換後半不用錢）
-    f64 wait(const std::string& ip, f64 now) const { const auto it = who.find(home(ip)); return it == who.end() ? 0 : mmax(0.0, it->second.until - now); }      // 還要等幾秒
+    f64 wait(const std::string& ip, f64 now) const { const auto it = who.find(netOf(ip)); return it == who.end() ? 0 : mmax(0.0, it->second.until - now); }      // 還要等幾秒
     void miss(const std::string& ip, f64 now);
-    void good(const std::string& ip) { who.erase(home(ip)); }
+    void undo(const std::string& ip);                                         // 剛剛那一次沒有真的算（排隊時被請走），不算錯
+    void good(const std::string& ip) { Who w; w.known = true; who[netOf(ip)] = w; }
+    i64 rank(const std::string& ip) const;                                    // 排隊滿了先丟誰：越大越先丟。登入成功過的地方最後才丟
 };
 
 }  // namespace i2m

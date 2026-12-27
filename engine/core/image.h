@@ -6,11 +6,12 @@ namespace i2m {
 
 struct Image {                                              // 8 位元、RGB、第一列在最上面
     int w = 0, h = 0;
-    std::vector<u8> px;
+    std::vector<u8> px, a;                                  // a：不透明度，去背的圖才有（顏色已經墊成白底）
     Image() {}
     Image(int w_, int h_) : w(w_), h(h_), px((size_t)w_ * h_ * 3) {}
     u8* at(int x, int y) { return &px[((size_t)y * w + x) * 3]; }
     const u8* at(int x, int y) const { return &px[((size_t)y * w + x) * 3]; }
+    int alpha(int x, int y) const { return a.empty() || x < 0 || y < 0 || x >= w || y >= h ? 255 : a[(size_t)y * (size_t)w + (size_t)x]; }
     Vec3 lin(int x, int y) const { const u8* p = at(x, y); return {srgbToLin(p[0] / 255.0f), srgbToLin(p[1] / 255.0f), srgbToLin(p[2] / 255.0f)}; }
 };
 

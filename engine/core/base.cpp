@@ -18,7 +18,7 @@
 
 namespace i2m {
 
-bool gVerbose = false;
+bool gVerbose = false; FILE* gLog = stderr;
 
 f64 nowSec() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (f64)ts.tv_sec + ts.tv_nsec * 1e-9; }
 
@@ -26,7 +26,7 @@ void logf_(const char* fmt, ...) {
     va_list a; va_start(a, fmt);
     char b[4096]; vsnprintf(b, sizeof b, fmt, a);
     va_end(a);
-    fprintf(stderr, "%s\n", b);
+    fprintf(gLog, "%s\n", b); if (gLog != stderr) fflush(gLog);
 }
 std::string strf(const char* fmt, ...) {
     va_list a; va_start(a, fmt);

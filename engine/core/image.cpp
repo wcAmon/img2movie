@@ -244,22 +244,28 @@ bool writeImage(const std::string& path, const Image& im, int quality) {
 
 // ───────────────────────────── 讀檔與小工具 ─────────────────────────────
 static std::string shq(const std::string& s) { std::string o = "'"; for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; } return o + "'"; }
+// 用 ffmpeg 解成 P6（彩色）或 P5（一個頻道）
+static bool pipeImage(const std::string& path, const char* how, int ch, int* w, int* h, std::vector<u8>& out) {
+    FILE* f = popen(("ffmpeg -v error -nostdin -i " + shq(path) + " -frames:v 1 " + how + " -f image2pipe - 2>/dev/null").c_str(), "r"); if (!f) return false; std::string d; char buf[65536]; size_t n; while ((n = fread(buf, 1, sizeof buf, f)) > 0) d.append(buf, n); pclose(f);
+    int mx = 0, at = 0; if (sscanf(d.c_str(), ch == 3 ? "P6 %d %d %d%n" : "P5 %d %d %d%n", w, h, &mx, &at) < 3 || *w < 1 || *h < 1 || d.size() < (size_t)at + 1 + (size_t)*w * (size_t)*h * (size_t)ch) return false;
+    out.assign(d.begin() + at + 1, d.begin() + at + 1 + (std::ptrdiff_t)((size_t)*w * (size_t)*h * (size_t)ch)); return true;
+}
+// 有沒有透明（只看檔頭）：PNG 的顏色種類 4、6 或有 tRNS；WebP 的 VP8X 旗標、VP8L
+static bool seeThrough(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb"); if (!f) return false; u8 b[4096]; const size_t n = fread(b, 1, sizeof b, f); fclose(f); if (n < 32) return false;
+    if (!memcmp(b, "\x89PNG", 4)) { if (b[25] & 4) return true; for (size_t i = 33; i + 4 < n; i++) if (!memcmp(b + i, "tRNS", 4)) return true; return false; }
+    return !memcmp(b, "RIFF", 4) && !memcmp(b + 8, "WEBP", 4) && ((!memcmp(b + 12, "VP8X", 4) && (b[20] & 0x10)) || !memcmp(b + 12, "VP8L", 4));
+}
 bool loadImage(const std::string& path, Image& out, std::string* err) {
     if (!fileExists(path)) { if (err) *err = "找不到圖檔 " + path; return false; }
-    std::string cmd = "ffmpeg -v error -nostdin -i " + shq(path) + " -frames:v 1 -f image2pipe -c:v ppm - 2>/dev/null";
-    FILE* f = popen(cmd.c_str(), "r");
-    if (!f) { if (err) *err = "執行不了 ffmpeg"; return false; }
-    std::string d; char buf[65536]; size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) d.append(buf, n);
-    pclose(f);
-    int w = 0, h = 0, mx = 0, at = 0;
-    if (sscanf(d.c_str(), "P6 %d %d %d%n", &w, &h, &mx, &at) < 3 || w < 1 || h < 1 || d.size() < (size_t)at + 1 + (size_t)w * h * 3) { if (err) *err = "解不開圖檔 " + path; return false; }
-    out = Image(w, h);
-    memcpy(out.px.data(), d.data() + at + 1, out.px.size());
+    int w = 0, h = 0; std::vector<u8> px; if (!pipeImage(path, "-c:v ppm", 3, &w, &h, px)) { if (err) *err = "解不開圖檔 " + path + "（要裝 ffmpeg）"; return false; } out = Image(w, h); out.px = std::move(px);
+    if (seeThrough(path)) {                                                   // 去背的圖：墊上白底，記住哪裡是透明的
+        int aw = 0, ah = 0; std::vector<u8> a; if (pipeImage(path, "-vf alphaextract -c:v pgm -pix_fmt gray", 1, &aw, &ah, a) && aw == w && ah == h && std::any_of(a.begin(), a.end(), [](u8 v) { return v < 255; })) { for (size_t i = 0; i < a.size(); i++) for (size_t c = 0; c < 3; c++) { u8& p = out.px[i * 3 + c]; p = (u8)((p * a[i] + 255 * (255 - a[i]) + 127) / 255); } out.a = std::move(a); }
+    }
     return true;
 }
 Image resize(const Image& im, int w, int h) {
-    Image o(w, h);
+    Image o(w, h); if (!im.a.empty()) o.a.resize((size_t)w * (size_t)h);
     f32 sx = (f32)im.w / w, sy = (f32)im.h / h;
     parallelFor((size_t)h, [&](size_t y) {
         for (int x = 0; x < w; x++) {
@@ -275,6 +281,7 @@ Image resize(const Image& im, int w, int h) {
                 wt += k;
             }
             for (int c = 0; c < 3; c++) o.at(x, (int)y)[c] = (u8)mclamp(s[c] / wt + 0.5f, 0.0f, 255.0f);
+            if (!im.a.empty()) o.a[y * (size_t)w + (size_t)x] = (u8)im.alpha((int)((x + 0.5f) * sx), (int)((y + 0.5f) * sy));
         }
     }, 8);
     return o;

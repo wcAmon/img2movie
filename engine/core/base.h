@@ -63,7 +63,7 @@ int threadCount();
 void setThreadCount(int n);
 
 // 訊息：一般訊息走 stderr，stdout 留給機器讀的輸出
-extern bool gVerbose;
+extern bool gVerbose; extern FILE* gLog;
 void logf_(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 #define LOG(...) ::i2m::logf_(__VA_ARGS__)
 #define VLOG(...) do { if (::i2m::gVerbose) ::i2m::logf_(__VA_ARGS__); } while (0)

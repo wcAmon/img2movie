@@ -116,7 +116,7 @@ void mCloth(inout Surf s, Mat m, vec4 vc, vec4 aux, uint seed, float fp, vec3 Tu
     vec2 u = s.uv * m.a.y; float l0 = log2(max(fp * m.a.y * 16.0, 1e-6)), z = float(seed & 7u) * 0.9;
     vec4 c1 = nz(vec3(u.x * 74.0 + u.y * 5.0, u.y * 13.0, 0.5 + z), max(0.0, l0 + 6.2)), c2 = nz(vec3(u.x * 230.0, u.y * 34.0, 3.7 + z), max(0.0, l0 + 7.8));
     vec4 e = nz(vec3(u * 5.0, 8.5 + z), max(0.0, l0 + 2.3)), k = nz(vec3(u * 30.0, 5.5 + z), max(0.0, l0 + 4.9));
-    c1 *= 1.0 - m.c3.a; c2 *= 1.0 - m.c3.a;                 // x3：0 皺紗、1 平整的布
+    c1 *= 1.0 - m.c3.a; c2 *= 1.0 - m.c3.a; k.yzw *= 1.0 - 0.8 * m.c3.a;      // x3：0 皺紗、1 平整的布（真的皺褶在形狀裡；這裡留太多會像橘子皮）
     vec4 wa = nz(vec3(u.x * 1100.0, u.y * 60.0, 1.7), max(0.0, l0 + 10.1)), wb = nz(vec3(u.x * 60.0, u.y * 1100.0, 5.1), max(0.0, l0 + 10.1));
     vec3 bs = mix(m.base.rgb, m.base2.rgb, sat(0.5 + e.x * 0.45 + k.x * 0.16));
     if (m.b.w > 0.0) {                                       // 條紋：x2 寬度（公尺，沿布面直向），x1＝1 變成格子；顏色是 color3
@@ -130,13 +130,17 @@ void mCloth(inout Surf s, Mat m, vec4 vc, vec4 aux, uint seed, float fp, vec3 Tu
     s.trans = col * mix(vec3(0.8), sqrt(max(col, vec3(0.02))) * 1.25, 0.6) * tr;
     s.rough = m.base.a; s.F0 = vec3(0.03); s.sheen = m.b.x; s.sheenCol = sqrt(col);
 }
+// 皮膚。aux：油光、嘴唇、濕的（眼頭、眼皮的邊、嘴巴裡）。細紋只給反光用，漫射看平滑的面（s.T，見 shade.glsl）
 void mSkin(inout Surf s, Mat m, vec3 po, vec4 vc, vec4 aux, uint seed, float fp, mat3 nm) {
-    float l0 = log2(max(fp * 16.0, 1e-6));
-    vec4 n0 = nz(po * 23.0, max(0.0, l0 + 4.5)), n1 = nz(po * 90.0, max(0.0, l0 + 6.5)), w = wz(po * 620.0, max(0.0, l0 + 9.3)), n2 = nz(po * 260.0, max(0.0, l0 + 8.0));
-    vec3 col = vc.rgb * (1.0 + vec3(0.035, 0.055, 0.06) * n0.x + vec3(0.03, 0.05, 0.05) * n1.x);
-    s.N = bumpN(s.N, nm * (w.yzw * 0.5 + n2.yzw * 0.6), m.a.x * 0.030 * (1.0 - 0.7 * aux.x));
+    float l0 = log2(max(fp * 16.0, 1e-6)), oil = aux.x, lip = aux.y, wet = aux.z;
+    vec4 n0 = nz(po * 23.0, max(0.0, l0 + 4.5)), n1 = nz(po * 90.0, max(0.0, l0 + 6.5)), n2 = nz(po * 330.0, max(0.0, l0 + 8.4)), w = wz(po * 700.0, max(0.0, l0 + 9.5)), c = wz(po * 1300.0, max(0.0, l0 + 10.3));
+    float dry = (1.0 - lip) * (1.0 - wet), q = smoothstep(0.42, 0.10, w.x), pore = q * dry * mix(0.45, 1.0, oil) * smoothstep(-0.5, 0.3, n1.x + n0.x);      // 毛孔：一點四公釐一個，鼻子、額頭明顯，臉頰外側淡
+    vec3 g = w.yzw * (4.0 * q * (1.0 - q) * 0.30 * pore) + c.yzw * (0.17 * dry) + n2.yzw * 0.012;      // 反光裡一粒一粒的小亮點：0.8 公釐一格的細紋
+    if (lip > 0.01) { vec4 r = nz(vec3(po.x * 640.0, po.y * 90.0, po.z * 90.0), max(0.0, l0 + 9.3)), r2 = nz(vec3(po.x * 260.0, po.y * 60.0, po.z * 60.0) + 3.0, max(0.0, l0 + 8.0)); g += (vec3(r.y, r.z * 0.14, r.w * 0.14) * 0.13 + vec3(r2.y, r2.z * 0.2, r2.w * 0.2) * 0.11) * lip; vc.rgb *= 1.0 + (r.x * 0.08 + r2.x * 0.08) * lip; }      // 嘴唇的直紋
+    vec3 col = vc.rgb * (1.0 + vec3(0.040, 0.065, 0.070) * n0.x + vec3(0.040, 0.070, 0.070) * n1.x + vec3(0.030, 0.045, 0.045) * n2.x) * (1.0 - vec3(0.14, 0.19, 0.20) * pore) * (1.0 + 0.10 * (c.x - 0.52) * dry);
+    s.T = s.N; s.N = bumpN(s.N, nm * g, m.a.x);
     float bare = smoothstep(0.03, 0.16, luma(vc.rgb));              // 塗成深色的地方（髮線以內的頭皮、鼻孔、睫毛根）不反光，不然頂上的藍天會映成紫色
-    s.diff = col; s.rough = clamp(m.base.a - aux.x * 0.14 + n1.x * 0.03, 0.25, 1.0); s.F0 = vec3(0.028) * m.b.y * mix(0.15, 1.0, bare); s.sheen = 0.10 * bare; s.sheenCol = vec3(1.0, 0.85, 0.75);
+    s.diff = col; s.rough = clamp(mix(m.base.a - oil * 0.15 - lip * 0.12 + n1.x * 0.03, 0.16, wet), 0.14, 1.0); s.rough = sqrt(sqrt(s.rough * s.rough * s.rough * s.rough + 0.030 * dry * smoothstep(8.8, 12.6, l0 + 10.3 + 8.0)));      /* 離得遠、細紋小到看不見的時候，反光要跟著散開 */ s.F0 = vec3(0.034 + 0.006 * lip) * m.b.y * mix(0.15, 1.0, max(bare, wet)); s.sheen = 0.10 * bare * dry; s.sheenCol = vec3(1.0, 0.85, 0.75);
 }
 void mCoat(inout Surf s, Mat m, vec3 po, vec4 vc, vec4 aux, uint seed, float fp, mat3 nm) {
     // 馬的短毛：把細噪聲沿著順毛方向抹開（線積分），得到一絲一絲的紋路；高光也跟著毛向散開
@@ -161,15 +165,16 @@ void mLeather(inout Surf s, Mat m, vec3 po, vec4 vc, vec4 aux, uint seed, float 
     s.rough = clamp(m.base.a + wear * 0.15 + n0.x * 0.08, 0.15, 1.0); s.F0 = vec3(0.045) * m.b.y;
 }
 void mEye(inout Surf s, Mat m, vec3 po, vec4 vc, vec4 aux) {
-    // uv.x：離瞳孔中心的角度（弧度）；uv.y：繞一圈 0..1
-    float r = s.uv.x, a = s.uv.y;
-    float iris = m.b.z, pup = m.b.w;
-    float fib = nz(vec3(a * 64.0, r * 9.0, 0.3), 0.0).x * 0.5 + nz(vec3(a * 160.0, r * 5.0, 2.3), 0.0).x * 0.35;
-    vec3 ic = mix(m.base.rgb, m.base2.rgb, sat(0.5 + fib + (0.55 - r / iris) * 0.9));
-    ic *= 1.0 - 0.75 * smoothstep(0.78, 1.0, r / iris);                                    // 虹膜外圈的深色環
-    vec3 col = mix(m.c3.rgb, ic, 1.0 - smoothstep(iris * 0.95, iris * 1.06, r));
-    col = mix(col, vec3(0.004), 1.0 - smoothstep(pup * 0.9, pup * 1.1, r));
-    s.diff = col * vc.rgb; s.rough = 0.05; s.F0 = vec3(0.03);
+    // uv.x：離瞳孔中心的角度（弧度）；uv.y：繞一圈 0..1（接縫在正上方，0.5 在正下方）。aux.x：眼皮和睫毛在這裡擋掉多少光
+    float r = s.uv.x, a = s.uv.y, iris = m.b.z, pup = m.b.w, t = r / iris, down = 0.5 - 0.5 * cos(a * 2.0 * PI);
+    float f1 = nz(vec3(a * 56.0, t * 2.2, 0.3), 0.0).x, f2 = nz(vec3(a * 136.0, t * 3.0, 2.3), 0.0).x, f3 = nz(vec3(a * 16.0, t * 1.0, 5.1), 0.0).x, edge = 0.60 + 0.10 * f3 + 0.05 * f1;      // 虹膜：一絲一絲放射狀的纖維；edge：離瞳孔六成的地方那一圈皺褶，裡外顏色不同
+    vec3 ic = mix(m.base2.rgb, m.base.rgb, sat(0.50 + 0.55 * f1 + 0.50 * f2 + 0.30 * smoothstep(0.35, 0.85, t))); ic *= 1.0 + 0.40 * exp(-sq1((t - edge) * 9.0)) + 0.30 * f2; ic = mix(ic, ic * vec3(1.25, 0.95, 0.70), smoothstep(edge, edge - 0.12, t) * 0.7);
+    ic *= mix(0.60, 1.45, down * smoothstep(0.35, 0.9, t) + 0.35 * (1.0 - smoothstep(0.35, 0.9, t)));                                                    // 光從上面進來，被角膜折到對面：虹膜下半邊比較亮
+    ic *= 1.0 - 0.80 * smoothstep(0.74, 1.0, t);                                          // 外圈的深色環
+    float vein = smoothstep(0.86, 1.0, 1.0 - abs(nz(po * vec3(230.0, 420.0, 230.0), 0.0).x + 0.35 * nz(po * 700.0, 0.0).x)) * smoothstep(1.35, 2.6, r / iris);      // 眼白的血絲：靠眼角才有
+    vec3 white = m.c3.rgb * mix(vec3(1.0), vec3(1.0, 0.62, 0.55), 0.45 * vein), col = mix(white, ic, 1.0 - smoothstep(0.90, 1.09, t));
+    col = mix(col, vec3(0.004), 1.0 - smoothstep(pup * 0.90, pup * 1.10, r));
+    s.diff = col * vc.rgb * (1.0 - 0.72 * aux.x); s.rough = 0.05; s.F0 = vec3(0.03) * (1.0 - 0.75 * aux.x);
 }
 
 // 木頭：年輪拉長成木紋＋順紋的細纖維。x1：紋路方向（0 跟著每根木料的長邊、1 x、2 y、3 z）；x2：拼板的寬度（公尺，0＝整塊）
@@ -197,7 +202,7 @@ void mTile(inout Surf s, Mat m, vec3 po, vec3 nw, vec4 vc, uint seed, float fp, 
 
 void mStrand(inout Surf s, Mat m, vec4 vc, vec4 aux) {                        // 髮絲。aux：根→梢、每根的亂數、反光散開（鬍子）
     float r = aux.y, t = aux.x;
-    s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y * (1.0 - 0.86 * aux.z), (fract(r * 7.31) - 0.5) * 0.30, 0.0);
+    s.diff = mix(m.base.rgb, m.base2.rgb, sat(t * m.b.z + (r - 0.5) * m.b.w)) * vc.rgb * (0.78 + 0.44 * r); s.rough = m.base.a; s.F0 = vec3(m.b.y * (1.0 - 0.86 * aux.z) * (0.35 + 1.5 * sq1(fract(r * 13.7))), (fract(r * 7.31) - 0.5) * 0.20, 0.0);
 }
 void mMetal(inout Surf s, Mat m, vec3 po, vec4 vc, float fp, mat3 nm) {
     float l0 = log2(max(fp * 16.0, 1e-6)); vec4 n0 = nz(po * 40.0, max(0.0, l0 + 5.3)), n1 = nz(po * 170.0, max(0.0, l0 + 7.4));

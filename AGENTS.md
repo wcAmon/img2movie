@@ -37,7 +37,7 @@ img2movie look film.json --set sky.elevation=20          # 試參數，不改檔
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
 img2movie model film.json 名稱 --views 4                 # 單獨看一個模型
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
-img2movie list                                           # 所有生成器、角色、材質、內建動作與參數
+img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數
 img2movie play film.json                                 # 在瀏覽器裡即時看影片品質的畫面、擺鏡頭
 img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算
 img2movie pack film.json                                 # 做成可以走進去的網頁版（walk 打開它）
@@ -97,7 +97,9 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   { "box": [0.05, 0.72, 0.05], "at": [0.55, 0.36, 0.3], "mirror": "xz" } ] }
 ```
 
-`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面，`tube` 做管線。
+`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面（`holes` 挖洞），`tube` 做管線，`text` 做立體的字（`{ "text": "電影院", "size": 0.8 }`，字型自己找）。
+
+海報、價目表、照片：`{ "make": "picture", "image": "海報.jpg", "size": 0.6 }`。字和海報的欄位在 [`pieces.md`](docs/skills/scene/pieces.md)〈招牌和文字〉〈海報和印刷品〉。
 
 ### 擺放
 
@@ -111,14 +113,16 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 > **要做人，先讀 [`docs/skills/person/SKILL.md`](docs/skills/person/SKILL.md)**：怎麼從照片量尺寸、每個尺寸的一般範圍、臉和衣服怎麼改、常見毛病。這裡只列欄位。
 
 ```jsonc
-{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "seed": 7, "height": 1.75,          // seed：換一個數字就換一張臉
-  "body": { "sex": "male", "weight": 0.2, "shoulders": 43 }, "face": { "jaw": 12.6 },            // 公分；沒寫的自動補成自然的比例
+{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "seed": 7, "height": 1.75,          // seed：換一個數字就換一個人
+  "body": { "sex": "male", "weight": 0.2, "shoulders": 43 }, "face": { "from": "man-1", "jaw": 12.6 },   // from：16 張預設臉挑一張；公分數沒寫的照它的
   "skinTone": "#c99a78", "hairStyle": "short", "hairColor": "#2a1c14", "beard": 0.004,
   "wear": [ { "kind": "shirt", "color": "#b03030", "check": 0.05 }, "jeans", "sneakers" ],
   "expression": [ { "t": 0, "smile": 0.2 }, { "t": 2, "talk": 0.7 } ],
   "pose": "stand", "gaze": "小美.head", "hands": { "right": { "grip": "point" } } }
 ```
 
+- `face.from`：內建的 16 張臉（`list faces`；`person … --show faces` 看樣子）、混合 `{ "woman-1": 0.6, "woman-3": 0.4 }`，或照臉模貼出來的 `.face` 檔。沒寫就照性別、年紀、`seed` 挑兩張混合。
+- 手上有一個臉的 3D 模型（`.glb`、`.obj`）：`face measure 臉模` 印出最接近的預設臉和公分數；`face fit 臉模 --out faces/阿明.face` 整張貼合。**只用生成的虛構人物或有授權的，不拿真人的照片、掃描做臉。**
 - `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`、`examples/outfits`。
 - `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`；全部的欄位在 [`clothes.md`](docs/skills/person/clothes.md)。沒寫就穿素色衣褲。
 - `dress: true` 是參考片那套會飄的多層洋裝（布料模擬）；`wear` 的衣服跟著身體動，不做模擬。

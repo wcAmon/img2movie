@@ -59,25 +59,30 @@ struct LiveQuality {
     f32 bladePx = 1.3f, blade2 = 22, blade4 = 60;                             // 草葉至少幾個像素寬；多高才分兩節、四節
     f32 stemPx = 0.35f, stemTol = 0.6f, minPx = 3;                            // 莖的半徑小於這麼多像素就不畫；換粗的走線容許差幾個像素；整件小於幾個像素就不畫
     f32 soft = 0;                                                             // 影子圖用：離地每一公尺，影子邊緣糊掉多少公尺（那麼小的葉子不必一片片畫）
+    f32 open = 0.8f, veil = 5, win = 1.2f;                                    // 前面的東西擋住它，只剩幾成看得穿：這麼多以上照常畫，越少畫得越粗，最多粗幾倍；是一整個開口（窗、拱門）而不是零星的小洞時，最多粗幾倍
 };
 struct LiveView {
     f32 pl[6][4]; Vec3 eye; f32 ppm = 1000;                                   // 六個面（朝內）；眼睛；一公尺外的一公尺是幾個像素（影子圖：一公尺幾格）
-    u32 ortho = 0, bit = 1, np = 6, turn = 0; LiveQuality q;                 // bit：這種視角看得到哪一類（1 鏡頭、2 會擋光）
-    f32 ovp[16] = {}, px = 1, py = 1, move = 0; u32 occ = 0;                  // 遮擋：讀回來的那一格深度是用哪個矩陣畫的、投影的兩個係數、鏡頭從那時起挪了多遠；turn：有沒有轉頭；occ：要不要用
+    u32 ortho = 0, bit = 1, np = 6; LiveQuality q;                           // bit：這種視角看得到哪一類（1 鏡頭、2 會擋光）
+    f32 ovp[16] = {}, px = 1, py = 1, move = 0, slack = 0, side[4] = {}; u32 occ = 0;      // 遮擋：讀回來的那一格深度是用哪個矩陣畫的、投影的兩個係數、鏡頭從那時起挪了多遠、結果還要沿用到再挪多遠；side：轉頭之後左、右、下、上多看到多寬（裁切空間）；occ：要不要用
 };
 struct LiveInst { u32 first, item, base, mn; Vec3 o; f32 s; };                // 顯示卡的一叢：第一筆 | (這一叢有幾筆 - 1) << 24、哪一件（位置在另一張不變的貼圖裡）、樣式起點 | 枝起點 << 16、材質起點 | 畫幾筆 × 256 << 16；位置的起點、放大多少
 static_assert(sizeof(LiveInst) == 32);
-struct LiveDraw { u32 shape, per, first, count, idx, cnt, matKind; f32 d; };    // 一次繪製：每件幾筆（16 的倍數）、從第幾件開始、幾件；固定網格另外有索引範圍
+struct LiveDraw { u32 shape, per, first, count, idx, cnt, matKind; f32 d; };    // 一次繪製：每件幾筆（8 的倍數）、從第幾件開始、幾件；固定網格另外有索引範圍
 const int LIVE_WIND = 32;                                                     // 風的小貼圖：這麼多格，鋪滿整個場景
 void liveWind(Vec3 dir, f32 strength, f32 gust, f32 speed, Vec2 lo, f32 step, f32 t, f32* out);      // 和電影版同一個公式（World::windAt）；out：LIVE_WIND² 個 (x, z)
 struct LiveCull {
     std::vector<LiveInst> inst; std::vector<LiveDraw> draws;
     f64 tris = 0; u32 seen = 0;
-    void depth(const u8* rgb, u32 w, u32 h, f32 zn, f32 zf);                  // 前一兩格的深度，縮成一小格一個「最遠」（24 位元放在 RGB）：整個躲在別的東西後面的就不必畫
+    void depth(const u8* q, u32 w, u32 h);                                    // 前一兩格的深度，一小格四個數（web/live/glsl/far.frag.glsl）：整個躲在別的東西後面的不必畫，只從幾個小洞露出來的畫粗一點
     void run(const LiveScene& s, const LiveView& v);                          // 鏡頭沒動就不必重算
+    bool hidden(const LiveView& v, Vec3 c, f32 r) const { return holes(v, c, r, true).open <= 0; }      // 這顆球是不是整個躲在別的東西後面（只看 v 裡「遮擋」那幾項）
 private:
-    struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][4]; std::vector<u32> ord_; struct Most { f32 v[LK_COUNT][14] = {}; }; std::vector<Most> most_;      // most_：每個模型、每種、每層裡最大的 size（整層都太小就一次跳過）
-    struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_;
+    typedef f32 F4 __attribute__((vector_size(16))); typedef i32 I4 __attribute__((vector_size(16))); struct Q4 { F4 v; }; struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][8]; std::vector<u32> ord_;
+    struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_; std::vector<Q4> far_;      // far_：每一小格四個距離，由遠到近；lev_：最遠的那個，一層一層縮小
+    struct Pack { F4 x, y, z, r, size; }; struct Layer { u32 at, a, e; u8 kind; f32 most, hi, lo; }; std::vector<Pack> pack_; std::vector<Layer> layer_; std::vector<u32> model_; const LiveScene* of_ = nullptr; size_t clusters_ = 0;      // 每個模型從第幾層開始；most：這一層最大的；hi、lo：要畫的比例降到多少，這一層開始變少、全部不見
+    struct Hole { f32 open; bool win; };                                      // 看得穿幾成；win：有哪一小格一半以上看得穿（一整個開口，不是零星的小洞）
+    void prep(const LiveScene& s); Hole look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1, f32 zn, bool whole) const; Hole holes(const LiveView& V, Vec3 c, f32 r, bool whole) const;
 };
 
 }  // namespace i2m

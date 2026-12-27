@@ -30,7 +30,7 @@ struct PointCache {
 };
 struct HairSimOpt { f32 gravity = 9.8f, damp = 2.5f, wind = 1.0f, bend = 0.15f; int sub = 6; f32 preroll = 1.2f; f32 shape = 0; int shapeN = 6; };      // shape：剛離開頭皮的那幾段有多想維持梳好的形狀
 // 引導髮：一串質點，根部釘在骨頭上。collide 把點推出身體
-void simHair(const HairSet& h, const Skeleton& sk, const World& w, const std::function<void(f32, Pose&)>& poseAt, const std::function<void(const Pose&, Vec3&)>& collide, const HairSimOpt& o, PointCache& out, const std::function<void(const Pose&, f32, Vec3&)>& cover = {});      // cover：和會動的東西（衣服）碰撞，多給時間
+void simHair(const HairSet& h, const Skeleton& sk, const World& w, const std::function<void(f32, Pose&)>& poseAt, const std::function<void(const Pose&, const HairRoot&, Vec3&)>& collide, const HairSimOpt& o, PointCache& out, const std::function<void(const Pose&, const HairRoot&, f32, Vec3&)>& cover = {});      // cover：和會動的東西（衣服）碰撞，多給時間
 size_t badHair(const PointCache& c, int pts);                                 // 有幾條引導髮算壞了（NaN）
 Mesh hairMesh(const HairSet& h);                                              // 拓樸與不變的屬性
 void writeHair(const HairSet& h, const std::vector<Vec3>& guides, const Skeleton& sk, const Pose& pose, SkinOut out);
