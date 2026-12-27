@@ -102,6 +102,18 @@ TEST(w_brim, "引擎 從牆頭、牆角露出一點點的樹叢：放大的葉�
     f32 most = 0; L.front([&](int, int) { return std::array<u8, 4>{255, near, near, near}; }); L.run(); for (auto& i : L.c.inst) most = mmax(most, i.s); CHECK(most > 2, "到處都是小洞的照舊畫粗：最多只放大 %.1f 倍", most);
 }
 
+TEST(w_mix, "引擎 同一叢裡有小花瓣也有大葉子：遠看時花瓣放大，葉子不會跟著變成一大片") {
+    // 傘形花：三百片六公釐的花瓣、十二片五公分的葉子。以前照整叢的平均一起放大，幾株站得遠的就變成一片片大三角形
+    Leaves L; L.s = LiveScene(); Foliage f; Rng r(5); auto leaf = [&](f32 l, f32 y0) { LeafRec q; q.p = Vec3(r.range(-0.1f, 0.1f), r.range(y0, 0.6f), r.range(-0.1f, 0.1f)); q.q = Quat(); q.L = l; q.W = l * 0.6f; f.leaf.push_back(q); }; for (int i = 0; i < 300; i++) leaf(0.006f, 0.5f); for (int i = 0; i < 12; i++) leaf(0.05f, 0);
+    const u32 m = L.s.add(f, nullptr, {}, 0, {0}, {0}, {Vec4()}, 0); const f32 at[5] = {2, 5, 10, 16, 25}; for (int i = 0; i < 5; i++) { Mat34 M; M.m[0][3] = at[i] * (f32)(i - 2) * 0.12f; M.m[1][3] = -0.3f; M.m[2][3] = -at[i]; L.s.place(M, m, Vec3(1), 1, 0, 0, 3); } L.s.finish(); L.run(false);
+    std::map<u32, const LiveCluster*> of; for (auto& q : L.s.cl) of[q.first[0]] = &q; const f32 ppm = (f32)(720 / (2 * tan(L.FOV / 2))); f64 area[5] = {}, full = 0; for (auto& q : f.leaf) full += (f64)q.L * q.L; f32 most = 0;
+    for (auto& i : L.c.inst) {
+        const LiveCluster& C = *of[i.first & 0xffffff]; const f32 d = -L.s.items[i.item].m[11]; const f64 n = (f64)(i.mn >> 16) / 256; f32 big = 0; f64 sq = 0; for (u32 k = 0; k < C.n[0]; k++) { const f32 l = 0.002f * exp2f((f32)(L.s.leaf[C.first[0] + k].w[1] >> 16 & 255) / 28); big = mmax(big, l); sq += l * l * mclamp((n - k) / mmax(1.0, 0.2 * n), 0.0, 1.0); }      // 最後兩成慢慢縮掉，和 plant.vert.glsl 的 keep 一樣
+        const f32 was = big * ppm / d, now = was * i.s; if (i.s > 1.01f) most = mmax(most, now); CHECK(i.s <= 1.01f || now < L.q.leafPx * 3, "%.0f 公尺外：原本 %.1f 個像素的葉子，放大 %.1f 倍變成 %.1f 個像素", d, was, i.s, now); for (int k = 0; k < 5; k++) if (fabsf(at[k] - d) < 0.1f) area[k] += i.s * i.s * sq;
+    }
+    for (int k = 0; k < 5; k++) CHECK(area[k] > full * 0.7 && area[k] < full * 2, "%.0f 公尺外：蓋住的面積是原本的 %.2f 倍（十二片葉子只抽幾片，差一點是運氣；以前是 18 倍）", at[k], area[k] / full); LOG("    放大過的葉子最長 %.1f 個像素；蓋住的面積 %.2f、%.2f、%.2f、%.2f、%.2f 倍", most, area[0] / full, area[1] / full, area[2] / full, area[3] / full, area[4] / full);
+}
+
 TEST(w_comb, "引擎 頭髮 分成幾束、只留露得出來的，留下的次序不變") {
     // 半顆頭，兩百根引導髮，兩萬根髮絲
     CastHair h; h.pts = 4; h.segs = 6; h.count = 20000; Rng r(3); for (int i = 0; i < 200; i++) { const f32 y = r.f(), a = r.range(0, TAU), q = sqrtf(1 - y * y); const Vec3 n(q * cosf(a), y, q * sinf(a)); h.n.push_back(n); h.len.push_back(0.1f); for (int k = 0; k < 4; k++) h.rest.push_back(n * (0.1f + 0.03f * (f32)k)); } for (u32 i = 0; i < 200; i++) { u32 b = 0, c = 0; f32 d1 = 9, d2 = 9; for (u32 k = 0; k < 200; k++) { const f32 d = dist(h.rest[i * 4], h.rest[k * 4]); if (k == i) continue; if (d < d1) { d2 = d1; c = b; d1 = d; b = k; } else if (d < d2) { d2 = d; c = k; } } h.tuft.push_back({{i, b, c}, 100, false}); }

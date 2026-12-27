@@ -63,6 +63,13 @@ static void thin(const StemRec& s, f32 tol, std::vector<u32>& keep) {
     while (!st.empty()) { auto [a, b] = st.back(); st.pop_back(); f32 best = tol; u32 at = 0; const Vec3 d = s.p[b] - s.p[a]; const f32 l2 = len2(d); for (u32 i = a + 1; i < b; i++) { const f32 t = l2 > 0 ? msat(dot(s.p[i] - s.p[a], d) / l2) : 0, e = dist(s.p[i], s.p[a] + d * t) + fabsf(s.r[i] - mlerp(s.r[a], s.r[b], t)) * 2; if (e > best) { best = e; at = i; } } if (at) { on[at] = 1; st.push_back({a, at}); st.push_back({at, b}); } }
     for (u32 i = 0; i < n; i++) if (on[i]) keep.push_back(i);
 }
+// 一叢要少畫幾片、放大幾倍，是照整叢的平均大小算的。大小差太多的（六公釐的花瓣旁邊有六公分的葉子）另外一叢，不然遠看時花瓣放大九倍，葉子也跟著變成半公尺的三角形
+static void bySize(std::vector<std::vector<u32>>& C, const std::vector<LeafRec>& L) {
+    for (size_t i = 0, n = C.size(); i < n; i++) {
+        f64 s = 0; for (u32 k : C[i]) s += L[k].L; const f32 top = (f32)(s / (f64)C[i].size()) * 3; const auto at = std::stable_partition(C[i].begin(), C[i].end(), [&](u32 k) { return L[k].L <= top; });
+        if (at != C[i].end()) { std::vector<u32> big(at, C[i].end()); C[i].erase(at, C[i].end()); C.push_back(std::move(big)); }
+    }
+}
 static void ball(LiveCluster& c, const Box3& b) { c.c = c.o = b.center(); c.r = len(b.hi - b.lo) * 0.5f; }
 
 u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back) {
@@ -71,7 +78,7 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& s
     // 葉子：三種拓撲各自分層。樣式（形狀、材質、寬長比、摺）種類不多，放在另一張表
     std::vector<LeafRec> G[3]; for (auto& l : f.leaf) G[l.shape == 1 ? 1 : l.shape == 4 ? 2 : 0].push_back(l); const LeafShade sh(f.leaf, bb); std::vector<u32> keys;
     for (int g = 0; g < 3; g++) {
-        auto Ls = layers(G[g], bb); M.classes[g] = (u8)Ls.size();
+        auto Ls = layers(G[g], bb); for (auto& C : Ls) bySize(C, G[g]); M.classes[g] = (u8)Ls.size();
         for (size_t c = 0; c < Ls.size(); c++) { M.at[g][c] = (u32)cl.size(); for (auto& ids : Ls[c]) {
             LiveCluster q; q.kind = (u8)g; q.cls = (u8)c; q.first[0] = (u32)leaf.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 sl = 0; for (u32 i : ids) { const LeafRec& l = G[g][i]; b.add(l.p); b.add(l.p + rot(l.q, Vec3(0, l.L, 0))); sl += l.L; } ball(q, b); q.size = (f32)(sl / (f64)ids.size()); q.r += q.size * 0.3f;
             for (u32 i : ids) {
