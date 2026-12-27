@@ -39,7 +39,7 @@ img2movie model film.json 名稱 --views 4                 # 單獨看一個模�
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
 img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數；list expressions、faces、fonts、materials 只看一類
 img2movie play film.json                                 # 在瀏覽器裡即時看影片品質的畫面、擺鏡頭
-img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算
+img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算。--from 3 --to 5 只算一段
 img2movie pack film.json                                 # 做成可以走進去的網頁版（walk 打開它）
 img2movie export scene film.json                         # 裝成一個檔；export site 是網站、export nomen 是房間
 ```
