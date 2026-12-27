@@ -35,7 +35,7 @@
   { "scatter": ["樹"], "on": ["lawn"], "in": { "box": [-30, -8, -14.5, 14] }, "count": 16, "minDist": 3, "scale": [1, 1.6], "align": 0 }, { "scatter": ["樹"], "on": ["lawn"], "in": { "box": [14.5, -8, 30, 14] }, "count": 16, "minDist": 3, "scale": [1, 1.6], "align": 0, "seed": 2 } ],
  "actors": [
   {
-   "id": "man",
+   "id": "man", "name": "白毛衣的人",
    "make": "human", "face": { "from": "man-2" },
    "at": [
     -1.35,
@@ -66,7 +66,7 @@
    ]
   },
   {
-   "id": "girl",
+   "id": "girl", "name": "條紋上衣的人",
    "make": "human", "face": { "from": "woman-3" },
    "at": [
     -0.45,
@@ -99,7 +99,7 @@
    "eyeColor": "#2a1a10"
   },
   {
-   "id": "farmer",
+   "id": "farmer", "name": "戴草帽的人",
    "make": "human", "face": { "from": "man-4" },
    "at": [
     0.5,
@@ -140,7 +140,7 @@
    "skinTone": "#b97f58"
   },
   {
-   "id": "sitter",
+   "id": "sitter", "name": "坐著的人",
    "make": "human", "face": { "from": { "woman-4": 0.5, "oldwoman-1": 0.5 } },
    "at": [
     1.5,
@@ -164,7 +164,7 @@
    "hairColor": "#b0a89c"
   },
   {
-   "id": "boss",
+   "id": "boss", "name": "穿西裝的人",
    "make": "human", "face": { "from": "man-1" },
    "at": [
     -2.25,
@@ -200,7 +200,7 @@
    ]
   },
   {
-   "id": "coat",
+   "id": "coat", "name": "穿大衣的人",
    "make": "human", "face": { "from": "woman-2" },
    "at": [
     2.35,
