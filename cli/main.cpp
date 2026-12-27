@@ -126,7 +126,7 @@ static const Cmd CMDS[] = {
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},
     {"walk", cmdWalk, "dir port host tailnet allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
-    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）"},
+    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）、export nomen（Nomen Land 的房間）"},
     {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
     {"export-glb", cmdExportGlb, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
 };

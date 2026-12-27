@@ -1,0 +1,45 @@
+// 和房間說話：連線、限速、一問一答。
+//   平台的規矩：任何 5 秒內最多 20 則（照帳號算，重新載入也不歸零），超過就永久斷線。它算的是「收到的時間」，網路卡一下，幾則會擠在一起到；
+//   所以每一則要等到伺服器回答之後再過 5 秒，才把名額還回來：這樣不管網路怎麼卡，任何 5 秒內到達的都不會超過。
+import { room } from "nomen/room";
+const SPAN = 5000, MOST = 19, LATE = 12000, BYTES = 4096;
+
+export const N = { online: false, up: false, hi: null, scenes: null, state: "", get me() { return room.me; } };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
+const subs = new Map(); export const on = (t, f) => { if (!subs.has(t)) subs.set(t, new Set()); subs.get(t).add(f); return () => subs.get(t).delete(f); }; const tell = (t, x) => { for (const f of [...(subs.get(t) || [])]) f(x); };
+const slots = [], line = [], flying = new Map(), sources = []; let n = 0, timer = 0, cat = [];
+const wide = new TextEncoder(); export const sizeOfMessage = (m) => wide.encode(JSON.stringify(m)).length;
+
+// 問一件事：回傳最後那一則回答；each 會先收到前面的每一則。斷線、逾時會自己再問一次（每一種要求重複做都沒關係）
+export const ask = (msg, each = null, first = false) => new Promise((ok, no) => { line[first ? "unshift" : "push"]({ msg, each, ok, no, tries: 0 }); pump(); });
+// 大批的東西（下載、上傳）：有名額的時候才來要下一則，make() 沒有要送的就回 null。輕重：數字小的先
+export const source = (rank, make, most) => { const s = { rank, make, most, busy: 0 }; sources.push(s); sources.sort((a, b) => a.rank - b.rank); return s; };
+export const poke = () => pump();
+
+const free = () => { const now = performance.now(); let k = 0; for (let i = slots.length; i--;) if (slots[i].until <= now) slots.splice(i, 1); else k++; return MOST - k; };
+function send(j) {
+  j.q = j.msg.q = ++n; j.at = performance.now(); if (sizeOfMessage(j.msg) > BYTES) { j.no(new Error("要送的內容太大")); return; } slots.push({ q: j.q, until: Infinity }); flying.set(j.q, j); if (j.from) j.from.busy++; room.send(j.msg);
+}
+function pump() {
+  if (!N.online) return; clearTimeout(timer); timer = 0; let k = free();
+  while (k > 0) { let j = line.shift(); if (!j) for (const s of sources) { if (s.busy >= s.most) continue; const m = s.make(); if (m) { j = { ...m, from: s, tries: 0 }; break; } } if (!j) break; send(j); k--; }
+  const now = performance.now(); let next = Infinity; if (k <= 0) for (const s of slots) next = Math.min(next, s.until); for (const j of flying.values()) next = Math.min(next, j.at + LATE); if (next < Infinity) timer = setTimeout(late, Math.max(20, next - now + 5));
+}
+function late() { const now = performance.now(); for (const j of [...flying.values()]) if (now - j.at >= LATE) { land(j); for (const s of slots) if (s.q === j.q) s.until = now + SPAN; back(j, "等不到房間回答"); } pump(); }
+const land = (j) => { flying.delete(j.q); if (j.from) j.from.busy--; };
+function back(j, why) { if (j.from || j.tries++ >= 3) { j.no(new Error(why)); return; } line.unshift(j); }      // 大批的不重問同一則：讓來源重新決定要什麼
+
+function heard(m) {
+  const now = performance.now(); if (m.q) { for (const s of slots) if (s.q <= m.q && s.until === Infinity) s.until = now + SPAN + 60; }      // 一條連線裡的訊息照順序到：收到第 q 則的回答，q 以前的都到了
+  if (m.t === "hi") return join(m); if (m.t === "cat") { if (!m.k) cat = []; cat[m.k] = m.s; if (m.k + 1 === m.of) { N.scenes = cat.flat(); tell("scenes", N.scenes); } return; }
+  if (m.f) { tell("free", m); return; }      // 伺服器主動送的（進場時的封面）
+  const j = flying.get(m.q); if (!j) return; if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); pump(); }
+}
+function join(m) {                                                            // 進場、重新連上、房間換了版本，都會收到這一則
+  const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first) for (const a of m.sent || []) slots.push({ q: 0, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到
+  N.online = true; N.state = ""; const again = [...flying.values()]; flying.clear(); for (const s of sources) s.busy = 0; for (const j of again.reverse()) { j.from ? j.no(new Error("斷線")) : line.unshift(j); } tell("state", ""); tell("hi", m); pump();
+}
+function gone(why) { N.online = false; if (N.state !== why) { N.state = why; tell("state", why); } }
+
+room.on("message", (e) => { if (e.from === null && e.data && typeof e.data === "object") heard(e.data); });
+room.on("close", (e) => gone(e.reconnecting ? "lost" : e.reason || "CLOSED")); room.on("server", (e) => { if (e.state === "down") gone("DOWN"); }); room.on("updated", () => tell("updated"));
+export async function connect() { for (let k = 0; ; k++) { try { await room.ready(); return; } catch (e) { if (e.code !== "TIMEOUT" || k > 5) { gone(e.code || "CLOSED"); return; } } } }
