@@ -30,6 +30,8 @@ int cmdMotion(const Args& a);
 int cmdPack(const Args& a);
 int cmdWalk(const Args& a);
 int cmdExport(const Args& a);                                                 // export scene、export site
+int exportSite(const Args& a);
+int exportWebFiles(const Args& a);
 int exportNomen(const Args& a);
 struct Parcel;
 bool makeScene(const std::string& film, const Args& a, const std::string& out, Parcel& p, std::string* err);      // 打包好的影片 → 一個 .i2m（export scene 和 export site 共用）

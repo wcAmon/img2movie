@@ -42,9 +42,9 @@ bool writeApp(const std::string& web, const std::string& out, std::string* err) 
     for (auto& f : v) if (f.size() > 4 && f.substr(f.size() - 4) == ".bin") { if (!readFile(joinPath(out, f), s) || !writeFile(joinPath(out, f.substr(0, f.size() - 4) + ".js"), "export default \"" + base64((const u8*)s.data(), s.size()) + "\";\n")) { *err = "寫不了 " + f; return false; } unlink(joinPath(out, f).c_str()); n++; }
     if (!n) { *err = "引擎的檔案裡沒有 WASM"; return false; } return true;
 }
-// 原始碼裝成一個 tar：放進房間時只要傳一個檔，下一個 agent 解開就能重做這一包
+// 原始碼裝成一個 tar：放進房間時只要傳一個檔，下一個 agent 解開就能重做這一包（不帶自架網站的伺服器和引擎的測試，房間用不到）
 bool writeTar(const std::string& root, const std::string& to, size_t* count, std::string* err) {
-    std::vector<std::string> v; for (const char* f : {"CMakeLists.txt", "README.md", "AGENTS.md"}) if (fileExists(joinPath(root, f))) v.push_back(f); for (const char* d : {"cli", "engine", "tests", "tools", "web"}) walkFiles(root, d, v); std::string t; *count = v.size();
+    std::vector<std::string> v; for (const char* f : {"CMakeLists.txt", "README.md", "AGENTS.md"}) if (fileExists(joinPath(root, f))) v.push_back(f); for (const char* d : {"cli", "engine", "tools", "web"}) walkFiles(root, d, v); std::string t; *count = v.size();
     for (auto& f : v) {
         std::string s; if (!readFile(joinPath(root, f), s)) { *err = "讀不到 " + f; return false; } std::string name = "img2movie/" + f, dir; if (name.size() > 100) { const size_t k = name.rfind('/', 155); if (k == std::string::npos || name.size() - k - 1 > 100) { *err = "檔名太長：" + f; return false; } dir = name.substr(0, k); name = name.substr(k + 1); }
         char h[512] = {}; memcpy(h, name.data(), name.size()); memcpy(h + 345, dir.data(), dir.size()); const bool run = access(joinPath(root, f).c_str(), X_OK) == 0; snprintf(h + 100, 8, "%07o", run ? 0755 : 0644); snprintf(h + 108, 8, "%07o", 0); snprintf(h + 116, 8, "%07o", 0); snprintf(h + 124, 12, "%011o", (unsigned)s.size()); snprintf(h + 136, 12, "%011o", 1767225600u);      // 時間固定：內容沒改，檔案就一個位元都不變，不必重傳

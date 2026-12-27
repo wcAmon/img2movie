@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Mac 登入後自動啟動。把下面兩個「/Users/你/img2movie-site」改成網站放的地方，然後：
+       cp deploy/com.img2movie.site.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.img2movie.site.plist
+     停掉：launchctl bootout gui/$(id -u)/com.img2movie.site -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.img2movie.site</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/你/img2movie-site/img2movie-site</string>
+    <string>--port</string><string>8097</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/Users/你/img2movie-site/site.log</string>
+</dict>
+</plist>

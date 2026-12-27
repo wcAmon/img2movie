@@ -1,7 +1,6 @@
 // export：把做好的場景送出去。
 //   export scene：一個場景一個檔（.i2m），拿去自己架的網站或 Nomen Land 的房間上傳
 //   export site： 一個可以搬到任何主機的完整網站（伺服器、網頁、資料庫、說明）
-//   export nomen：Nomen Land 一間 living room 的套件（cli/nomen.cpp）
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -29,11 +28,6 @@ bool drawCover(const std::string& film, f32 t, int spp, Image& im, std::string* 
 }
 std::string sizeText(f64 n) { return n < 1e6 ? strf("%.0f KB", n / 1e3) : strf("%.1f MB", n / 1e6); }
 
-int exportScene(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie export scene 影片.json [--out 檔.i2m] [--about 說明] [--title 名稱] [--id 代號] [--cover 圖片 | --no-cover]\n把打包好的場景（先執行 pack）裝成一個檔，拿去自己架的網站或 Nomen Land 的房間上傳。\n  --id     出現在網址裡：小寫英文、數字、減號（預設用影片資料夾的名字）；同一個代號再上傳一次就是更新\n  --cover  封面圖片（會裁成 16:9）。沒寫就算一張：影片裡和參考圖對應的那一刻"); return 2; }
-    Parcel p; std::string err, out = a.str("out"); if (out.empty()) out = "out/" + a.str("id", makeId(folderName(a.pos[0]))) + ".i2m"; if (!makeScene(a.pos[0], a, out, p, &err)) { LOG("✗ %s", err.c_str()); return 1; } LOG("→ %s（%s：%s，%zu 包%s）", out.c_str(), p.title.c_str(), sizeText((f64)p.bytes()).c_str(), p.pieces.size(), p.cover.empty() ? "，沒有封面" : ""); return 0;
-}
-
 }  // namespace
 
 // 影片旁邊的 walk/（pack 的結果）→ 一個 .i2m
@@ -49,10 +43,17 @@ bool makeScene(const std::string& film, const Args& a, const std::string& out, P
     return writeParcel(out, p, [&](const std::string& h, std::string& d) { if (h == p.cover) { d = cover; return true; } return readFile(joinPath(dir, "data/p/" + h + ".bin"), d); }, err);
 }
 
+static int exportScene(const Args& a) {
+    if (a.pos.empty() || a.has("help")) { LOG("用法：img2movie export scene 影片.json [--out 檔.i2m] [--about 說明] [--title 名稱] [--id 代號] [--cover 圖片 | --no-cover]\n把打包好的場景（先執行 pack）裝成一個檔，拿去自己架的網站或 Nomen Land 的房間上傳。\n  --id     出現在網址裡：小寫英文、數字、減號（預設用影片資料夾的名字）；同一個代號再上傳一次就是更新\n  --cover  封面圖片（會裁成 16:9）。沒寫就算一張：影片裡和參考圖對應的那一刻"); return 2; }
+    Parcel p; std::string err, out = a.str("out"); if (out.empty()) out = "out/" + a.str("id", makeId(folderName(a.pos[0]))) + ".i2m"; if (!makeScene(a.pos[0], a, out, p, &err)) { LOG("✗ %s", err.c_str()); return 1; } LOG("→ %s（%s：%s，%zu 包%s）", out.c_str(), p.title.c_str(), sizeText((f64)p.bytes()).c_str(), p.pieces.size(), p.cover.empty() ? "，沒有封面" : ""); return 0;
+}
+
 int cmdExport(const Args& a) {
     const std::string what = a.pos.empty() ? "" : a.pos[0]; Args b = a; if (!b.pos.empty()) b.pos.erase(b.pos.begin());
     if (what == "scene") return exportScene(b);
+    if (what == "site") return exportSite(b);
     if (what == "nomen") return exportNomen(b);
+    if (what == "webfiles") return exportWebFiles(b);                         // 建置伺服器時用的：把網頁和引擎變成 C++ 的清單
     LOG("用法：\n  img2movie export scene 影片.json      一個場景裝成一個檔（.i2m），拿去上傳\n  img2movie export site [影片.json …] --out 資料夾      可以自己架的完整網站\n  img2movie export nomen [影片.json …] --out 資料夾     Nomen Land 房間的套件（場景在大廳上傳）\n每一個後面加 --help 看細節"); return 2;
 }
 
