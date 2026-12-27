@@ -37,7 +37,7 @@ void main() {
     f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
 #endif
     float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2)), spec = vec3(0.0);
-    Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, 0.0);
+    Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, false);
 #ifdef LAMPS
     for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); if (S.r > 1e-5) spec += E * S * lampVis(k, P, n, dl, rnd); }
 #endif

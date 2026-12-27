@@ -6,7 +6,7 @@
 
 namespace i2m {
 
-struct CastVtx { Vec3 p; i16 n[2]; u32 c, aux; Vec2 uv; u16 j[4]; u8 w[4]; u8 pad[4]; }; static_assert(sizeof(CastVtx) == 48);      // pad[0]：離髮根多近
+struct CastVtx { Vec3 p; i16 n[2]; u32 c, aux; Vec2 uv; u16 j[4]; u8 w[4]; }; static_assert(sizeof(CastVtx) == 44);
 struct People {
     struct Run { u32 kind, at, n; bool shut; };                               // 同一種材質的三角形；shut：是包起來的面（布的裡面要另外畫一次）
     struct Part { u32 first, moving, move, mat; int cloth, actor; f64 back; std::vector<Run> runs; };
@@ -33,7 +33,7 @@ struct People {
     void strands(Prog* p);                                                    // 畫面
     void body(Prog* p, int actor);                                            // 一個人的身體，不要衣服（會飄開的不能算擋住）
     void every(Prog* p, const Hair& h);                                       // 一叢的每一根，不分遠近
-    void shade(Prog* p, int most, f64 minW);                                  // 影子圖
+    void shade(Prog* p, int most, f64 minW, f64 wide = 0);                    // 影子圖：畫 most 根，每根至少 minW 寬。wide：疊「擋掉多少」的那一張，一根攤開多寬
     void box(const D3 ax[3], f64 o[6]) const;                                 // 這一格的人物在三個方向上各佔多寬
     void span(size_t hair, D3 X, D3 Y, f64 o[4]) const;                       // 一叢頭髮在兩個方向上各佔多寬
     f64 seconds() const { return C.frames > 1 ? (C.frames - 1) / (f64)C.fps : 0; }

@@ -4,9 +4,6 @@
 #ifdef LAMPS
 #include "lamps.glsl"
 #endif
-#ifndef THIN
-#define THIN 0.0
-#endif
 #ifndef DBG
 #define DBG 0
 #endif
@@ -16,8 +13,14 @@ void castPut(vec3 D, vec3 S, vec3 diff, vec3 N, float rough, float rnd, vec4 pre
 }
 // n：沒有細部凹凸的法線；e0：空間光點說這個方向有多亮；E1、E2：看著的這一面、另一面實際照到的天空光和反彈光
 void litOut(Surf s, vec3 V, vec3 n, Lv l, vec3 e0, vec3 E1, vec3 E2, float rnd, vec4 prev) {
-    vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; vec3 off = dot(s.Ng, L) > 0.0 ? s.Ng : -s.Ng;
-    if (max(max(D.r, D.g), D.b) + max(max(S.r, S.g), S.b) > 1e-5) { vis = castVis(s.P, off, rnd, 5, 8, THIN); if (vis > 0.0) vis *= sunVis(s.P, off, rnd, 6, 8); }
+    vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; bool skin = s.kind == K_SKIN; vec3 off = skin ? n : s.Ng; if (dot(off, L) < 0.0) off = -off;
+    if (max(max(D.r, D.g), D.b) + max(max(S.r, S.g), S.b) > 1e-5) {
+        vis = castVis(s.P, skin ? n : off, rnd, 5, 8, skin);
+#ifdef VEIL
+        vis *= veil(s.P);
+#endif
+        if (vis > 0.004) vis *= sunVis(s.P, off, rnd, 6, 8);
+    }
     // 細部凹凸偏向亮的一邊就亮一點：偏多少從空間光點看；反光也要跟著暗（occ）
     float nv = max(0.02, dot(s.N, V)); float a0 = max(1e-4, luma(e0)), occ = clamp(luma(E1) / a0, 0.0, 1.25); E1 *= pow(clamp(luma(lirr(l, s.N)) / a0, 0.3, 2.0), 0.45); vec3 Fr = s.kind == K_HAIR ? vec3(0.03) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough), al = s.diff + (s.sheen > 0.0 ? s.sheenCol * s.sheen * pow(1.0 - nv, 3.0) * 0.6 : vec3(0.0)), Da = al * E1 * (1.0 - Fr), Sa;      // 斜斜看的地方漫射光讓給反光（同 path.glsl），少了這一步，輪廓會有一圈白邊
     if (s.kind == K_HAIR) Da *= hairTint(s.diff);

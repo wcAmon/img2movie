@@ -7,10 +7,10 @@ namespace {
 struct Now { u32 prog = 0, vao = 0, fbo = ~0u, arr = 0, active = ~0u, unit[32] = {}, st = 0, src = 0, dst = 0; int vw = -1, vh = -1; } N; bool gFloat = true;
 struct FmtRow { u32 in, fmt, type; };
 FmtRow row(Fmt f) {
-    static const FmtRow T[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE}, {GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV}, {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT}, {GL_RGB9_E5, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV}, {GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT}, {GL_RG16F, GL_RG, GL_HALF_FLOAT}, {GL_R8, GL_RED, GL_UNSIGNED_BYTE}, {GL_RGBA32F, GL_RGBA, GL_FLOAT}, {GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT}, {GL_RGBA16I, GL_RGBA_INTEGER, GL_SHORT}, {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT}};
+    static const FmtRow T[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE}, {GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV}, {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT}, {GL_RGB9_E5, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV}, {GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT}, {GL_RG16F, GL_RG, GL_HALF_FLOAT}, {GL_R16F, GL_RED, GL_HALF_FLOAT}, {GL_R8, GL_RED, GL_UNSIGNED_BYTE}, {GL_RGBA32F, GL_RGBA, GL_FLOAT}, {GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT}, {GL_RGBA16I, GL_RGBA_INTEGER, GL_SHORT}, {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT}};
     return T[f == F_R11F && !gFloat ? F_RGBA16F : f];
 }
-u32 texel(Fmt f, u32 type) { switch (f) { case F_RGBA16F: return type == GL_FLOAT ? 16 : 8; case F_RG16F: return type == GL_FLOAT ? 8 : 4; case F_RGBA32F: case F_RGBA32UI: return 16; case F_RGBA16I: return 8; case F_R8: return 1; default: return 4; } }
+u32 texel(Fmt f, u32 type) { switch (f) { case F_RGBA16F: return type == GL_FLOAT ? 16 : 8; case F_RG16F: return type == GL_FLOAT ? 8 : 4; case F_RGBA32F: case F_RGBA32UI: return 16; case F_RGBA16I: return 8; case F_R16F: return type == GL_FLOAT ? 4 : 2; case F_R8: return 1; default: return 4; } }
 void unit(u32 u) { if (N.active != u) { N.active = u; gl_activeTexture(GL_TEXTURE0 + u); } }
 void hold(const Tex& t) { unit(UNIT_SPARE); if (N.unit[UNIT_SPARE] != t.id) { N.unit[UNIT_SPARE] = t.id; gl_bindTexture(t.target, t.id); } }      // 搬資料時接在備用的那一格，不動別人的
 }  // namespace
@@ -42,7 +42,7 @@ void drop(Fbo& f) { if (!f.id) return; if (N.fbo == f.id) N.fbo = 0; gl_deleteFr
 static void view(int w, int h) { if (w != N.vw || h != N.vh) gl_viewport(0, 0, N.vw = w, N.vh = h); }
 void to(const Fbo& f) { if (N.fbo != f.id) gl_bindFramebuffer(GL_FRAMEBUFFER, N.fbo = f.id); view(f.w, f.h); }
 void toScreen(int w, int h) { if (N.fbo) gl_bindFramebuffer(GL_FRAMEBUFFER, N.fbo = 0); view(w, h); }
-void copy(const Fbo& a, const Fbo& b) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, a.w, a.h, GL_COLOR_BUFFER_BIT, GL_NEAREST); }
+void copy(const Fbo& a, const Fbo& b, bool deep) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, a.w, a.h, deep ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, GL_NEAREST); }
 void viewAt(int x, int y, int w, int h) { N.vw = N.vh = -1; gl_viewport(x, y, w, h); }
 void full() { static u32 none = gl_createVertexArray(); bindArray(none); gl_drawArrays(GL_TRIANGLES, 0, 3); gCalls++; }
 
