@@ -31,9 +31,9 @@
 2121386828 1746 engine/live/walk.h
 1477902464 12567 engine/web/crate.cpp
 3969212068 3635 engine/web/crate.h
-1546795083 10024 engine/web/gl.cpp
-3798499247 10636 engine/web/gl.h
-1926844273 13339 engine/web/main.cpp
+2047685370 11302 engine/web/gl.cpp
+3096011136 10627 engine/web/gl.h
+1980965609 15164 engine/web/main.cpp
 1438105231 5127 engine/web/mat.h
 700043418 1834 engine/web/names.h
 267020802 434 engine/web/page.h
@@ -41,8 +41,8 @@
 3240296992 6078 engine/web/people.h
 1271140138 26598 engine/web/player.cpp
 2638857026 7874 engine/web/player.h
-4130706544 38311 engine/web/render.cpp
-552660741 6654 engine/web/render.h
+2672308275 38944 engine/web/render.cpp
+356826698 6915 engine/web/render.h
 1391456581 10693 engine/web/stage.cpp
 1900403444 3149 engine/web/stage.h
 980741377 459 web/live/glsl/acc.frag.glsl

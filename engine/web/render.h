@@ -13,10 +13,10 @@ struct Renderer {
     Knobs k; const Quality& Q; World W; People* K = nullptr; View* view = nullptr;
     Renderer(bool low, int debug, const Uses& u);
     void people();                                                            // 目錄裡有人物才編他們的程式
-    std::vector<Prog*> programs(bool castToo) const;
+    enum Want { DARK, FIRST, CAST, REST }; std::vector<Prog*> programs(Want w, const Stage* s = nullptr) const;      // 畫影子的、第一眼的、人物的、其餘的。s：只要這份場景用得到的（一般的場景只有幾種植物的形狀）
     void scene(Stage* s);                                                     // 換上一份場景：先把它的太陽影子圖畫在背後，畫完才整份換過去
     f64 shadowStep(f64 most);                                                 // 畫這麼多個三角形；回傳完成幾成，1 就是已經換過去了
-    f64 prepStep();                                                           // 燈的影子、環境圖：每叫一次畫一張；回傳完成幾成
+    f64 prepStep(bool env = true);                                            // 燈的影子、環境圖：每叫一次畫一張；回傳完成幾成。env：環境圖也要（要等全部的程式編好）
     bool comb(People& p);                                                      // 人物搬上去之後、cast 之前：挑出看得到的髮絲。做一點，還有就回 true
     void cast(People* p);
     void resize(int w, int h); int w() const { return W_; } int h() const { return H_; }
