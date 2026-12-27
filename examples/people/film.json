@@ -1,84 +1,38 @@
+// 六個人，一人一種衣服和臉：長褲、裙子、工作服、長袍、西裝、大衣。
+// 後面是一棟長房子（在陰影裡，人才跳得出來），對面一排曬到太陽的房子，兩側是樹、長椅、矮牆：轉一圈都是一個小廣場
 {
- "title": "人的測試",
- "size": [
-  1280,
-  720
- ],
- "fps": 24,
- "duration": 4,
- "sky": {
-  "azimuth": 330,
-  "elevation": 40,
-  "sunPower": 1.0,
-  "skyPower": 5
- },
- "grade": {
-  "exposure": 0.6
+ "title": "廣場上的六個人", "size": [1280, 720], "fps": 24, "duration": 4,
+ "explore": { "area": [-10.6, -5.7, 10.6, 11.9] },
+ "sky": { "azimuth": 330, "elevation": 40, "sunPower": 1.0, "skyPower": 5, "clouds": 0.4, "puffy": 1 },
+ "fog": { "density": 0.0015, "maxDist": 250, "height": 40, "color": [0.80, 0.87, 0.93], "forward": 0.3 },
+ "grade": { "exposure": 0.6 },
+ "materials": {
+  "鋪石": { "from": "brick", "color": "#b8ab95", "color2": "#a2967f", "color3": "#7a705c", "x1": 0.6, "x2": 0.3, "rough": 0.8 }, "草地": { "from": "soil", "color": "#5c6b34", "color2": "#3f4f22", "color3": "#4d6428", "moss": 0.6 },
+  "米牆": { "from": "plaster", "color": "#d9c7a4", "color2": "#b8a582" }, "屋瓦": { "from": "brick", "color": "#a85f44", "color2": "#8f4d38", "color3": "#6b3a2c", "x1": 0.3, "x2": 0.24 }, "窗": { "from": "paint", "color": "#3c525e", "rough": 0.12 }
  },
  "models": {
-  "floor": {
-   "make": "shape",
-   "material": "concrete",
-   "parts": [
-    {
-     "box": [
-      12,
-      0.1,
-      8
-     ],
-     "at": [
-      0,
-      -0.05,
-      0
-     ],
-     "round": 0
-    }
-   ]
-  },
-  "stool": {
-   "make": "shape",
-   "material": "wood",
-   "parts": [
-    {
-     "cylinder": [
-      0.17,
-      0.04
-     ],
-     "at": [
-      0,
-      0.43,
-      0
-     ]
-    },
-    {
-     "box": [
-      0.035,
-      0.42,
-      0.035
-     ],
-     "at": [
-      0.11,
-      0.21,
-      0.11
-     ],
-     "mirror": "xz"
-    }
-   ]
-  }
+  "floor": { "make": "shape", "material": "鋪石", "parts": [ { "box": [24, 0.1, 20], "at": [0, -0.05, 4], "round": 0 } ] },
+  "lawn": { "make": "shape", "material": "草地", "parts": [ { "box": [240, 0.1, 240], "at": [0, -0.08, 0], "round": 0 } ] },
+  "stool": { "make": "shape", "material": "wood", "parts": [ { "cylinder": [0.17, 0.04], "at": [0, 0.43, 0] }, { "box": [0.035, 0.42, 0.035], "at": [0.11, 0.21, 0.11], "mirror": "xz" } ] },
+  "長房子": { "make": "shape", "material": "米牆", "parts": [
+   { "box": [24, 4.6, 6], "at": [0, 2.2, 3], "round": 0 }, { "box": [24.1, 0.8, 6.1], "at": [0, 0.3, 3], "round": 0, "material": "concrete" }, { "box": [24.5, 0.22, 6.5], "at": [0, 4.45, 3], "round": 0, "material": "concrete" }, { "extrude": [[-3.4, 0], [3.4, 0], [0, 1.8]], "depth": 24.4, "at": [0, 4.55, 3], "turn": [0, 90, 0], "material": "屋瓦" },
+   { "box": [1.3, 2.0, 0.08], "at": [-10.2, 2.1, -0.02], "round": 0, "color": "#efe6d4", "repeat": { "count": 7, "step": [3.4, 0, 0] } }, { "box": [0.5, 1.8, 0.04], "at": [-10.47, 2.1, -0.05], "round": 0, "material": "窗", "repeat": { "count": 7, "step": [3.4, 0, 0] } }, { "box": [0.5, 1.8, 0.04], "at": [-9.93, 2.1, -0.05], "round": 0, "material": "窗", "repeat": { "count": 7, "step": [3.4, 0, 0] } }, { "box": [1.5, 0.1, 0.24], "at": [-10.2, 1.05, -0.08], "round": 0, "material": "concrete", "repeat": { "count": 7, "step": [3.4, 0, 0] } } ] },
+  "房子": { "make": "shape", "material": "米牆", "parts": [
+   { "box": [6, 6.2, 6], "at": [0, 3.0, 3], "round": 0 }, { "box": [5.98, 0.6, 6.04], "at": [0, 0.2, 3], "round": 0, "material": "concrete" }, { "extrude": [[-3.3, 0], [3.3, 0], [0, 2.2]], "depth": 6, "at": [0, 6.05, 3], "turn": [0, 90, 0], "material": "屋瓦" }, { "box": [1.1, 2.3, 0.08], "at": [-1.8, 1.15, -0.02], "round": 0, "material": "planks", "color": "#8fae9c" }, { "box": [1.7, 0.16, 0.5], "at": [-1.8, 0.04, -0.2], "round": 0, "material": "concrete" },
+   { "box": [1.2, 1.5, 0.08], "at": [-1.8, 4.5, -0.02], "round": 0, "color": "#efe6d4", "repeat": { "count": 3, "step": [1.8, 0, 0] } }, { "box": [1.0, 1.3, 0.04], "at": [-1.8, 4.5, -0.05], "round": 0, "material": "窗", "repeat": { "count": 3, "step": [1.8, 0, 0] } }, { "box": [2.6, 1.7, 0.08], "at": [1.1, 1.65, -0.02], "round": 0, "color": "#efe6d4" }, { "box": [1.16, 1.5, 0.04], "at": [0.5, 1.65, -0.05], "round": 0, "material": "窗", "repeat": { "count": 2, "step": [1.2, 0, 0] } } ] },
+  "矮牆": { "make": "shape", "material": "concrete", "parts": [ { "box": [0.3, 1.0, 18.6], "at": [0, 0.4, 0], "round": 0, "color": "#d8cfbf" }, { "box": [0.42, 0.08, 18.6], "at": [0, 0.92, 0], "round": 0 } ] },
+  "長椅": { "make": "shape", "material": "planks", "parts": [ { "box": [1.7, 0.035, 0.09], "at": [0, 0.45, -0.17], "repeat": { "count": 4, "step": [0, 0, 0.115] } }, { "box": [1.7, 0.09, 0.03], "at": [0, 0.62, 0.235], "turn": [-10, 0, 0], "repeat": { "count": 2, "step": [0, 0.15, 0.026] } }, { "box": [0.05, 0.44, 0.42], "at": [0.68, 0.215, 0], "material": "iron", "mirror": "x" }, { "box": [0.05, 0.48, 0.04], "at": [0.68, 0.64, 0.255], "turn": [-10, 0, 0], "material": "iron", "mirror": "x" } ] },
+  "樹穴": { "make": "shape", "material": "concrete", "parts": [ { "box": [1.6, 0.18, 0.14], "at": [0, 0.05, 0.73], "mirror": "z" }, { "box": [0.14, 0.18, 1.6], "at": [0.73, 0.05, 0], "mirror": "x" }, { "box": [1.4, 0.12, 1.4], "at": [0, 0.02, 0], "material": "soil", "round": 0 } ] },
+  "路燈": { "make": "shape", "material": "iron", "parts": [ { "cylinder": [0.045, 3.1], "at": [0, 1.55, 0] }, { "cone": [0.13, 0.05, 0.4], "at": [0, 0.2, 0] }, { "ball": 0.15, "at": [0, 3.22, 0], "material": "ceramic" } ] },
+  "樹": { "make": "tree", "height": 5.6, "spread": 2.2 }, "灌木": { "make": "bush", "height": 1.2, "width": 1.3, "stems": 20 }
  },
  "place": [
-  {
-   "model": "floor"
-  },
-  {
-   "model": "stool",
-   "at": [
-    1.5,
-    0,
-    0.02
-   ]
-  }
- ],
+  { "model": "floor", "floor": true }, { "id": "lawn", "model": "lawn" }, { "model": "stool", "at": [1.5, 0, 0.02] },
+  { "model": "長房子", "at": [0, 0, -6], "turn": 180 }, { "model": "房子", "at": [-9, 0, 12.3], "tint": "#f0e2cc", "repeat": { "count": 4, "step": [6, 0, 0] } }, { "model": "矮牆", "at": [-11, 0, 3.2] }, { "model": "矮牆", "at": [11, 0, 3.2] },
+  { "model": "樹穴", "at": [-7.6, 0, -1.5], "repeat": { "count": 2, "step": [15.2, 0, 0], "rows": 3, "rowStep": [0, 0, 4.6] } }, { "model": "樹", "at": [-7.6, 0, -1.5], "repeat": { "count": 2, "step": [15.2, 0, 0], "rows": 3, "rowStep": [0, 0, 4.6] } },
+  { "model": "長椅", "at": [-7.6, 0, 0.8], "turn": -90, "repeat": { "count": 1, "rows": 2, "rowStep": [0, 0, 4.6] } }, { "model": "長椅", "at": [7.6, 0, 0.8], "turn": 90, "repeat": { "count": 1, "rows": 2, "rowStep": [0, 0, 4.6] } }, { "model": "長椅", "at": [0, 0, 10.6] }, { "model": "路燈", "at": [-4.6, 0, 9.6], "repeat": { "count": 2, "step": [9.2, 0, 0] } },
+  { "scatter": ["灌木"], "on": ["lawn"], "in": { "box": [-13.4, -5.5, -11.7, 11.5] }, "count": 30, "minDist": 0.8, "scale": [1.1, 1.7], "align": 0 }, { "scatter": ["灌木"], "on": ["lawn"], "in": { "box": [11.7, -5.5, 13.4, 11.5] }, "count": 30, "minDist": 0.8, "scale": [1.1, 1.7], "align": 0, "seed": 2 },
+  { "scatter": ["樹"], "on": ["lawn"], "in": { "box": [-30, -8, -14.5, 14] }, "count": 16, "minDist": 3, "scale": [1, 1.6], "align": 0 }, { "scatter": ["樹"], "on": ["lawn"], "in": { "box": [14.5, -8, 30, 14] }, "count": 16, "minDist": 3, "scale": [1, 1.6], "align": 0, "seed": 2 } ],
  "actors": [
   {
    "id": "man",
@@ -278,21 +232,5 @@
    "eyeColor": "#4a6a58"
   }
  ],
- "shots": [
-  {
-   "from": 0,
-   "to": 4,
-   "at": [
-    0,
-    1.2,
-    6.2
-   ],
-   "look": [
-    0,
-    0.9,
-    0
-   ],
-   "fov": 29
-  }
- ]
+ "shots": [ { "from": 0, "to": 4, "at": [0, 1.2, 6.2], "look": [0, 0.9, 0], "fov": 29 } ]
 }
