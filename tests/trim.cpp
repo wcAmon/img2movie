@@ -5,6 +5,7 @@
 #include "../engine/core/os.h"
 #include "../engine/live/castbake.h"
 #include "../engine/live/dark.h"
+#include "../engine/live/foliage.h"
 #include "../engine/scene/film.h"
 #include "test.h"
 
@@ -50,4 +51,12 @@ TEST(trim_batch, "顯示卡 打包 量光分成幾批、建加速結構的暫存
     }
     size_t bad = 0; f64 e = 0, all = 0; for (size_t i = 0; i < L[0].size(); i++) { bad += memcmp(&L[0][i], &L[2][i], sizeof(BakeLight)) != 0; e += len(L[0][i].c[0] - L[1][i].c[0]); all += len(L[0][i].c[0]); }
     CHECK(L[0].size() > 2000 && L[2].size() == L[0].size() && bad == 0, "分成幾批：%zu 個點裡 %zu 個不一樣", L[0].size(), bad); CHECK(all > 0 && e < all * 0.005, "共用暫存：光差了 %.2f%%", 100 * e / all); CHECK(used[1] < used[0] - 30, "顯示卡的記憶體 %.0f → %.0f MB", used[0], used[1]); LOG("    %zu 個點；顯示卡的記憶體 %.0f → %.0f MB，光差 %.3f%%", L[0].size(), used[0], used[1], 100 * e / all);
+}
+
+TEST(trim_rope, "打包 繩子、欄杆是管子做的，不是植物的莖：照一般的東西減面、烘光，不可以抽稀") {
+    std::string e; auto make = [&](const std::string& t, Model& m) { GenCtx c; c.materials = stdMaterials(); const bool ok = generate(c, Json::parse(t, &e), m, "m"); CHECK(ok && e.empty(), "做不出來：%s", c.errors.empty() ? e.c_str() : c.errors[0].c_str()); return ok; };
+    std::string way[3]; for (int s = 0; s < 3; s++) for (int k = 0; k <= 60; k++) { const f32 u = (f32)k / 60, a = u * 40 + (f32)s * TAU / 3; way[s] += strf("%s[%.4f,%.4f,%.4f]", k ? "," : "", u * 1.1f - 0.55f, 0.8f - 0.4f * 4 * u * (1 - u) + 0.012f * cosf(a), 0.012f * sinf(a)); }
+    std::string t = R"({"make":"shape","parts":[)"; for (auto& w : way) t += "{\"tube\":[" + w + R"(],"r":0.02,"smooth":false,"sides":14},)"; t += R"({"capsule":[[-0.6,0.85,0],[-0.5,0.75,0]],"r":0.034}]})"; Model m; if (!make(t, m)) return;
+    const Foliage f = findFoliage(m); CHECK(f.count() == 0, "絞繩被當成 %zu 段植物的莖", f.stem.size()); size_t n = 0; for (auto& r : f.rest) n += r.tris(); CHECK(n == m.mesh.tris(), "少了三角形：%zu 剩 %zu", m.mesh.tris(), n);
+    Model tree; if (!make(R"({"make":"tree","seed":2,"height":5})", tree)) return; { Foliage g = findFoliage(tree); CHECK(g.stem.size() > 100 && !g.leaf.empty()); int thin = 99; for (auto& q : g.stem) thin = mmin(thin, (int)q.side); CHECK(thin < 6, "樹最細的枝有 %d 邊：和繩子分不出來了", thin); }
 }
