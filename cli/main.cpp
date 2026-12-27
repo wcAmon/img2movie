@@ -55,15 +55,17 @@ static std::string whatIs(Film& F, Vec3 w, f32 t) {
     return s.empty() ? "地面，或附近沒有東西" : s;
 }
 static int cmdLook(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie look 影片.json [--t 秒] [--size 1280x720] [--spp 64] [--cam x,y,z,看x,看y,看z,視角] [--on 角色.點 --dist 公尺 --turn 度] [--out 檔案]"); return 2; }
+    if (a.pos.empty()) { LOG("用法：img2movie look 影片.json [--t 秒] [--size 1280x720] [--spp 64] [--cam x,y,z,看x,看y,看z,視角（可以寫好幾次）] [--on 角色.點 --dist 公尺 --turn 度] [--sheet 好幾張拼成一張] [--out 檔案]"); return 2; }
     Film F; if (a.has("quick")) { auto q = nums(a.str("t", "0")); f32 lo = 1e9f, hi = 0; for (f32 v : q) { lo = mmin(lo, v); hi = mmax(hi, v); } F.world.simFrom = lo - 0.05f; F.world.simTo = hi + 0.1f; }      // 只模擬要看的那一段
     if (!openFilm(a, F)) return 1;
     Renderer R; std::string err; if (!R.init(&err)) { LOG("%s", err.c_str()); return 1; }
     Stage S; if (!S.attach(R, F, &err)) { LOG("%s", err.c_str()); return 1; }
     RenderJob j; auto sz = nums(a.str("size", strf("%d %d", F.width * 2 / 3, F.height * 2 / 3))); j.w = (int)sz[0] & ~1; j.h = sz.size() > 1 ? (int)sz[1] & ~1 : j.w * 9 / 16; j.spp = (int)a.num("spp", 64); j.slices = (int)a.num("slices", 1); j.debug = (int)a.num("debug", 0); j.batch = (int)a.num("batch", 4);
     if (a.has("exposure")) { GradeDesc g = F.grade; g.exposure = a.num("exposure", g.exposure); R.setGrade(g); }
-    auto ts = nums(a.str("t", "0")); auto cv = nums(a.str("cam")); const std::string on = a.str("on"); Image im; std::string out = a.str("out", "out/look.png");
-    for (size_t i = 0; i < ts.size(); i++) {
+    auto ts = nums(a.str("t", "0")); const std::string on = a.str("on"); Image im; std::string out = a.str("out", "out/look.png"); std::vector<Image> all;
+    std::vector<std::vector<f32>> cams; for (auto& o : a.opt) if (o.first == "cam") { cams.push_back(nums(o.second)); if (cams.back().size() < 6) { LOG("--cam 要寫 x,y,z,看x,看y,看z[,視角]"); return 2; } } if (cams.empty()) cams.push_back({}); const size_t nc = cams.size();      // --cam 可以寫好幾次：同一個時刻從好幾個地方看
+    for (size_t e = 0; e < ts.size() * nc; e++) {
+        const size_t i = e / nc; const std::vector<f32>& cv = cams[e % nc];
         Camera c; if (cv.size() >= 6) { c.pos = {cv[0], cv[1], cv[2]}; c.q = qlook(Vec3(cv[3], cv[4], cv[5]) - c.pos); c.fovy = cv.size() > 6 ? cv[6] : 40; }
         // --on 女人.hand.R：鏡頭對準身上的點。turn 是從那個角色的正面往旁邊繞幾度（正的＝繞到他的左手邊），dist 幾公尺外，pitch 往上抬幾度
         if (!on.empty()) { Vec3 p; if (!F.point(Json(on), ts[i], &p)) { LOG("✗ --on：沒有「%s」這個點；寫成 角色.點，例如 女人.hand.R、女人.face", on.c_str()); return 1; } const f32 u = a.num("turn", 0) * DEG, e = a.num("pitch", 5) * DEG; const Vec3 d = F.actorRoot(on.substr(0, on.find('.')), ts[i]).dir(Vec3(-sinf(u) * cosf(e), sinf(e), -cosf(u) * cosf(e))); c.pos = p + d * a.num("dist", 1); c.q = qlook(-d); c.fovy = a.num("fov", 30); }
@@ -73,10 +75,12 @@ static int cmdLook(const Args& a) {
         if (a.has("compare") && !F.refImage.empty()) {                       // 和參考圖並排（上：參考、下：算出來的）
             Image ref; if (loadImage(joinPath(F.dir, F.refImage), ref, &err)) { Image q = resize(ref, j.w, j.h), sh(j.w, j.h * 2); compareStats(q, im); blit(sh, q, 0, 0); blit(sh, im, 0, j.h); im = sh; } else LOG("%s", err.c_str());
         }
-        std::string o = out; if (ts.size() > 1) { size_t d = o.rfind('.'); o = o.substr(0, d) + strf("_%05.2f", ts[i]) + o.substr(d); }
+        if (a.has("sheet")) { all.push_back(im); LOG("第 %zu 張：t=%.2f%s", all.size(), ts[i], nc > 1 ? strf("、第 %zu 個機位", e % nc + 1).c_str() : ""); continue; }      // --sheet：拼成一張，由左到右、由上到下
+        std::string o = out; { size_t d = o.rfind('.'); o = o.substr(0, d) + (ts.size() > 1 ? strf("_%05.2f", ts[i]) : "") + (nc > 1 ? strf("_cam%zu", e % nc + 1) : "") + o.substr(d); }
         if (!save(o, im)) return 1;
         LOG("t=%.2f → %s（%d×%d、%d 次取樣、%.0f ms；每批 %d 次 %.1f ms）", ts[i], o.c_str(), im.w, im.h, j.spp, (nowSec() - t0) * 1e3, j.batch, R.stats.msTrace);
     }
+    if (!all.empty()) { const int n = (int)all.size(), w = all[0].w, h = all[0].h, cols = nc > 1 && ts.size() > 1 ? (int)nc : [&] { int b = 1; f32 best = 1e9f; for (int c = 1; c <= n; c++) { const int r = (n + c - 1) / c; const f32 e = fabsf(logf((f32)(c * w) / (f32)(r * h) / 1.6f)) + (f32)(c * r - n) / (f32)n; if (e < best) best = e, b = c; } return b; }(), rows = (n + cols - 1) / cols; Image sh(cols * w, rows * h); for (int k = 0; k < n; k++) blit(sh, all[(size_t)k], k % cols * w, k / cols * h); if (!save(out, sh)) return 1; LOG("→ %s（%d 張、一排 %d 張，%d×%d）", out.c_str(), n, cols, sh.w, sh.h); }
     LOG("顯存用了 %.2f GB", R.vk.allocated / 1e9);
     return 0;
 }
@@ -111,22 +115,24 @@ static int cmdExportGlb(const Args& a) {
     std::string out = a.str("out", "out/scene.glb"), err, sum; if (!exportGlb(F, out, o, &err, &sum)) { LOG("%s", err.c_str()); return 1; } LOG("→ %s（%s）", out.c_str(), sum.c_str()); return 0;
 }
 static int cmdCheck(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--motion 一格一格量每個人的動作：跳一下、打滑、懸空、穿過去] [--full 連布料模擬一起跑]"); return 2; }
+    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--motion 一格一格量每個人的動作：跳一下、打滑、懸空、穿過去] [--at \"2 4.5\" 第幾秒每個角色在哪裡] [--full 連布料模擬一起跑]"); return 2; }
     gVerbose = true; Film F; if (!a.has("full")) { F.world.simFrom = 0; F.world.simTo = 0.1f; }      /* 只檢查，不跑整段模擬 */
     F.load(a.pos[0]); int r = report(F);
-    if (!r && a.has("motion")) { int n = 0; auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
+    if (!r) for (f32 t : nums(a.str("at"))) { LOG("第 %.2f 秒：", t); for (auto& x : whereAt(F, t)) LOG("  %s", x.c_str()); }
+    if (!r && a.has("motion")) { int n = 0; for (auto& x : walksOf(F)) LOG("  %s", x.c_str()); auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
     LOG(r ? "有錯" : "可以拍"); return r;
 }
 struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
+    {"camera", cmdCamera, "tall square rect ground horizon fov height out", "從參考圖反推鏡頭：camera 圖 --tall \"x,腳底y,頂端y,公尺; …\""},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
     {"list", cmdList, "", "列出能用的東西：list [make|actors|faces|materials|motion]"},
-    {"check", cmdCheck, "full motion", "檢查影片檔，不算圖：check 影片.json [--motion]"},
+    {"check", cmdCheck, "full motion at", "檢查影片檔，不算圖：check 影片.json [--motion] [--at 秒]"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
     {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic,faces] [--ref 參考圖]"},
     {"face", cmdFace, "out up turn marks px plain hair asym steps sex age name zh sheet size lines tall most fresh hue", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
-    {"look", cmdLook, "t size spp slices shutter cam on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
+    {"look", cmdLook, "t size spp slices shutter cam sheet on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
     {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},

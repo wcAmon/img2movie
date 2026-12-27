@@ -26,6 +26,7 @@ int cmdRender(const Args& a);
 int cmdPlay(const Args& a);
 int cmdNew(const Args& a);
 int cmdPalette(const Args& a);
+int cmdCamera(const Args& a);
 int cmdMotion(const Args& a);
 int cmdPack(const Args& a);
 int cmdWalk(const Args& a);

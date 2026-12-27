@@ -98,10 +98,30 @@
 
 最後那片看不見的平板是給腳踩的：石頭一塊塊高高低低，直接踩上去膝蓋會一直彎著。
 
+**招牌、霓虹燈、海報**：沒有字型，字要自己拼。看得清楚的一兩個字，一筆一個 `box`，浮在底板前面 1 公分；霓虹字用 `tube` 沿筆畫走；遠處的字用幾條短的深色長方塊就像了。會發光的面用 `light` 材質，`x1` 是多亮（燈箱 1.5–3、霓虹 4–8）。
+
+```jsonc
+"materials": { "燈箱": { "from": "light", "color": "#fff0d2", "x1": 1.5 }, "霓虹": { "from": "light", "color": "#ff4632", "x1": 5 } },
+"models": {
+  "招牌": { "make": "shape", "material": "paint", "color": "#3a2420", "parts": [
+    { "box": [1.5, 0.62, 0.14] }, { "box": [1.4, 0.52, 0.02], "at": [0, 0, 0.07], "round": 0, "material": "燈箱", "color": "#ffffff" },
+    { "box": [0.035, 0.34, 0.012], "at": [-0.36, 0.01, 0.086] }, { "box": [0.15, 0.035, 0.012], "at": [-0.28, 0.05, 0.086] }, { "box": [0.38, 0.035, 0.012], "at": [-0.35, -0.17, 0.086] } ] },      // 「上」：三筆
+  "霓虹箭頭": { "make": "shape", "material": "霓虹", "parts": [ { "tube": [[0, 0.5, 0], [0, 0, 0]], "r": 0.012 }, { "tube": [[-0.14, 0.16, 0], [0, 0, 0], [0.14, 0.16, 0]], "r": 0.012, "smooth": false } ] },
+  "海報": { "make": "shape", "material": "paint", "color": "#e9dfc8", "parts": [                                              // 外框、紙、幾塊顏色、幾行字
+    { "box": [0.66, 0.96, 0.03], "color": "#2b2320" }, { "box": [0.60, 0.90, 0.01], "at": [0, 0, 0.016], "round": 0 },
+    { "box": [0.60, 0.42, 0.004], "at": [0, 0.24, 0.022], "round": 0, "color": "#c2543a" }, { "ellipsoid": [0.13, 0.17, 0.003], "at": [0.06, 0.16, 0.025], "color": "#f0c890" },
+    { "box": [0.44, 0.03, 0.004], "at": [0, -0.12, 0.022], "round": 0, "color": "#2b2320", "repeat": { "count": 3, "step": [0, -0.08, 0] } } ] }
+}
+```
+
+- 有字的東西**朝 +Z 做**（字放在 z 比較大的那一面）：x 往右就是看到的右邊，掛在面向鏡頭的牆上不用轉。照平常朝 −Z 做的話，字會左右相反。
+- 整個模型寫了 `color`，每個零件都會用它；燈箱那一片要自己寫 `"color": "#ffffff"`，不然發出來的光是底板的顏色。
+- 牆有厚度：`at` 的 z 是中心，招牌要再往鏡頭移牆厚的一半，不然會埋在牆裡。
+
 ## 現成的
 
 - **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
-- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（`kind`：clover、nettle、dock、buttercup、umbel）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`。
+- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（小草花，`kind`：clover 三葉、nettle 直立、dock 大葉、buttercup 黃花、umbel 小白花；花的顏色用 `"petal": "自己的材質"`）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`，或用 `"leaf": "自己的材質"` 只改這一棵；`leafShape` 0 尖的、1 五裂、2 長的、3 圓的。
 - **長在別的東西上**：`ivy`（藤蔓）、`moss`（青苔絨毛）用 `on` 寫長在哪些 `id` 上；`paving` 沿 `paths` 的一條路鋪石板（要有 `ground`）；`litter` 撒落葉和細枝。這四種在 `place` 裡只寫 `{ "model": 名稱 }`，不寫 `at`。完整的例子都在 `films/ruins`。
 
 ## 材質
@@ -133,7 +153,7 @@
 ```
 
 - `floor: true`：台階、樓梯、平台、木板、橋、人行道。沒寫的話，走路線的人會從裡面穿過去。
-- 同一個模型擺很多個很省：一個模型擺 200 次，資料只有一份。所以窗戶、樹、石頭都做 2–3 種，用 `seed`、`scale`、`turn` 變化。
+- 同一個模型擺很多個很省：一個模型擺 200 次，資料只有一份。所以窗戶、樹、石頭都做 2–3 種，用 `seed`、`turn`、`scale`（可以寫三個數字 `[寬, 高, 深]`：一塊石板拉成各種大小）、`tint`（整件再乘一個顏色：`"#d8d0c0"`，同一種石頭有深有淺）變化。
 - `repeat` 排整齊的：一排 `{ "count", "step" }`，一片再加 `{ "rows", "rowStep" }`，一圈 `{ "ring": 8, "radius": 1.2 }`（正面朝外）；每一份多轉幾度寫 `turn`。`step` 是世界的方向和公尺，不會跟著 `turn`、`scale` 變。
 
 **大量撒**（草、樹、石頭、落葉）：
@@ -157,6 +177,9 @@
 | `minDist` | 彼此至少離多遠：樹、大石頭一定要寫 |
 | `avoid`、`avoidPath` | 不要長的地方：`[[x, z, 半徑]]`、`{ 路線: 公尺 }`。**鏡頭經過的地方一定要避開** |
 | `on`、`height` | 長在別的東西上（牆頭的草）：`"on": ["石牆"], "height": [2, 4]` |
+| `gaps` | 只長在這些東西的縫裡（石板縫的草）：`"gaps": ["石板路"]` |
+| `clear` | 上方 3 公尺內有這些東西的地方不長（椅子、屋簷底下）：`"clear": ["長椅"]` |
+| `scale`、`tint` | 隨機的大小、深淺，各寫一個範圍：`"scale": [0.7, 1.3], "tint": [0.8, 1]` |
 | `align`、`tilt`、`sink` | 跟著坡度歪多少（樹寫 0）、隨機歪幾度、埋進去多深 |
 | `seed` | 換一種排法 |
 
