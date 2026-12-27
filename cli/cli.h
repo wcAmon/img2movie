@@ -29,6 +29,7 @@ int cmdPalette(const Args& a);
 int cmdMotion(const Args& a);
 int cmdPack(const Args& a);
 int cmdWalk(const Args& a);
+int cmdExport(const Args& a);                                                 // export scene、export site
 int cmdPerson(const Args& a);
 int cmdList(const Args& a);
 
