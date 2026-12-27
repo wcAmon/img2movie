@@ -69,7 +69,7 @@ struct Film {
     Vec4 explore{0, 0, 0, 0};                                                 // 走得進去的版本：人可以走的範圍（x 起、z 起、x 到、z 到）；全是 0＝從鏡頭和路線猜
     std::vector<Shot> shots; std::vector<LampDef> lamps;
     GenCtx ctx; Ground ground; bool hasGround = false; World world;
-    std::map<std::string, std::unique_ptr<Model>> models;
+    std::map<std::string, std::unique_ptr<Model>> models; std::vector<std::pair<std::string, std::string>> made;      // made：這次新做、剛放進快取的模型（寫在檔案的哪裡、快取檔）
     struct Item { const Model* model; std::string id; Mat34 xf; u32 seed; Vec3 tint; f32 wind; u8 mask; };
     std::vector<Item> items;
     std::vector<std::unique_ptr<Actor>> actors;
