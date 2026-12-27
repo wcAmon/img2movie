@@ -1,0 +1,26 @@
+// 遠處的房子也會擋住自己：影子圖只畫得到走得到的地方外面十六公尺，更遠的以前一律當成曬得到，背光的房子窗框上就有幾條很亮的直線。
+// 東邊三十公尺外一棟背光的樓，牆上一排直條；西邊一樣遠的一棟曬得到太陽。背光的那一面不可以有亮線，曬得到的那一面要一樣亮、不可以有一塊一塊的影子。
+//   node web/live/test/far.mjs img2movie執行檔 [chromium|webkit …]      沒寫就是兩種瀏覽器都試，每一種都看高、省兩種畫質
+// 需要 Playwright（npm i playwright && npx playwright install chromium webkit）；裝在別的資料夾就用環境變數 PLAYWRIGHT_DIR 指過去。截圖放 SHOTS 指的資料夾（沒設就不存）。
+import { execFileSync } from "node:child_process"; import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { pathToFileURL } from "node:url";
+const [exe, ...named] = process.argv.slice(2); if (!exe) { console.log("用法：node web/live/test/far.mjs img2movie執行檔 [chromium|webkit …]"); process.exit(2); }
+const PW = createRequire(pathToFileURL(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), "x.js")))("playwright"), browsers = named.length ? named : ["chromium", "webkit"], SHOTS = process.env.SHOTS, W = 1280, H = 720;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "i2m-far-")), TYPE = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript", ".json": "application/json" }; let bad = 0;
+const srv = http.createServer((q, r) => { const p = decodeURIComponent(new URL(q.url, "http://x").pathname), f = path.join(dir, p); if (p.includes("..") || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r); }); await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+const box = (size, at) => ({ box: size, at, round: 0 }), bars = []; for (let i = -8; i <= 8; i++) bars.push(box([0.4, 2.2, 0.14], [-4.2, 2, i]));
+const film = path.join(dir, "f.json"); fs.writeFileSync(film, JSON.stringify({ title: "背光的樓", size: [W, H], fps: 24, duration: 1, sky: { azimuth: 115, elevation: 26 }, ground: { size: 90, noise: 0, hillHeight: 0, material: "concrete" }, materials: { 牆: { from: "paint", color: "#cfc6b4", rough: 0.9 } },
+  models: { 背光: { make: "shape", material: "牆", parts: [box([8, 11, 20], [0, 5.5, 0]), ...bars] }, 向光: { make: "shape", material: "牆", parts: [box([8, 11, 20], [0, 5.5, 0])] } },
+  place: [{ model: "背光", at: [32, 0, 0] }, { model: "向光", at: [-32, 0, 0] }], explore: { area: [-3, -3, 3, 3] }, shots: [{ name: "a", from: 0, to: 1, at: [0, 1.6, 0], look: [28, 2, 0], fov: 40 }] }));
+execFileSync(exe, ["pack", film, "--quick", "--out", path.join(dir, "w")], { stdio: ["ignore", "ignore", "pipe"] });
+for (const kind of browsers) for (const q of ["high", "low"]) {
+  const b = await PW[kind].launch(kind === "chromium" ? { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] } : {}), p = await b.newPage({ viewport: { width: W, height: H } }), noise = []; p.on("pageerror", (e) => noise.push(String(e.message).slice(0, 300)));
+  try {
+    await p.goto(`http://127.0.0.1:${srv.address().port}/w/index.html?play=0&q=${q}`); await p.waitForFunction("window.scene||!document.querySelector('#fail').hidden", null, { timeout: 60000 }); if (await p.evaluate("!window.scene")) throw new Error("打不開：" + (await p.textContent("#fail")).trim().slice(0, 200)); await p.evaluate("scene.E.done"); await p.waitForTimeout(600);
+    // 轉到 yaw，等畫面細修好，量一塊（畫面的 -1..1）：中間的亮度、比中間亮 18 以上的點有幾個、整塊的標準差（0..255）
+    const see = async (yaw, box, name) => { const o = await p.evaluate(async ([yaw, box]) => { scene.S.play = false; scene.go("walk"); scene.me.footX = 0; scene.me.footZ = 0; scene.me.yaw = yaw; scene.me.pitch = 0; await new Promise((r) => setTimeout(r, 2500)); const { E } = scene, gl = E.gl, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; E.X.again(); const x0 = Math.round((box[0] + 1) / 2 * w), x1 = Math.round((box[2] + 1) / 2 * w), y0 = Math.round((box[1] + 1) / 2 * h), y1 = Math.round((box[3] + 1) / 2 * h), a = new Uint8Array((x1 - x0) * (y1 - y0) * 4); gl.readPixels(x0, y0, x1 - x0, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, a); const v = []; for (let k = 0; k < a.length; k += 4) v.push(0.2126 * a[k] + 0.7152 * a[k + 1] + 0.0722 * a[k + 2]); v.sort((x, y) => x - y); const mid = v[v.length >> 1], mean = v.reduce((s, x) => s + x, 0) / v.length; return { mid, top: v[v.length - 1], lit: v.filter((x) => x > mid + 18).length, dev: Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / v.length) }; }, [yaw, box]); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `far-${kind}-${q}-${name}.png`) }); return o; };
+    const back = await see(-Math.PI / 2, [-0.3, -0.02, 0.3, 0.1], "back"), sun = await see(Math.PI / 2, [-0.3, 0.02, 0.3, 0.3], "sun"); if (noise.length) throw new Error(noise.join("；"));
+    const say = `背光的牆亮度 ${back.mid.toFixed(0)}、最亮 ${back.top.toFixed(0)}、亮線 ${back.lit} 點；曬得到的牆亮度 ${sun.mid.toFixed(0)}、起伏 ${sun.dev.toFixed(1)}`; if (back.lit > 4) throw new Error(`背光的牆上有亮線：${say}`); if (sun.mid < back.mid * 1.3 || sun.dev > 6) throw new Error(`曬得到的牆不對：${say}`); console.log(`✓ ${kind} ${q}：${say}`);
+  } catch (e) { bad++; console.log(`✗ ${kind} ${q}：${e.message}`); }
+  await b.close();
+}
+srv.close(); fs.rmSync(dir, { recursive: true, force: true }); console.log(bad ? `${bad} 項失敗` : "✓ 全部通過"); process.exit(bad ? 1 : 0);
