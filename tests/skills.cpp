@@ -59,6 +59,7 @@ Json whole(const std::vector<Entry>& g, std::string* err) {
     // 這一段提到、但沒有寫出來的人、馬、東西、路線：補上配角
     if (mentions(all, "阿明") && !has("阿明")) add(R"({ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "hairStyle": "none" })");
     if (mentions(all, "小美") && !has("小美")) add(R"({ "id": "小美", "make": "human", "at": [0.4, 1.3], "hairStyle": "none" })");
+    if (mentions(all, "紳士") && !has("紳士")) add(R"({ "id": "紳士", "make": "human", "at": [0, 0], "turn": 180, "hairStyle": "none" })");      // 教學那一篇的主角
     if (mentions(all, "horse") && !has("horse")) add(R"({ "id": "horse", "make": "horse", "path": "馬站的地方", "start": 4.95, "speed": 0 })"), paths.set("馬站的地方", parse("[[0.35, -6], [0.35, 6]]"));      // 站在阿明的左手邊，頭和他並排
     for (auto n : {"杯子", "車"}) if (mentions(all, n) && !has(n) && all.find("\"at\":\"" + std::string(n)) != std::string::npos) add(strf(R"({ "id": "%s", "make": "prop", "model": "%s", "at": [0.3, 1.0, 0.5] })", n, n).c_str());
     std::string now; for (auto& a : actors.a) now += a.dump(); for (auto& a : place.a) now += a.dump(); if (d.has("scatter")) now += d["scatter"].dump();
