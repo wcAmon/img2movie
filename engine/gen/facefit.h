@@ -46,7 +46,7 @@ struct FaceFitResult {
 bool fitFace(FaceScan& s, const FaceFitOpt& o, FaceFitResult& r, std::string* err);
 std::vector<std::pair<std::string, f32>> faceSizes(const std::vector<Vec3>& head, f32 headHeight);      // 頭部頂點 → film.json 的 face 欄位（公尺）；headHeight：頭頂到下巴要當成多高
 bool saveHead(const std::string& path, const FaceData& f);                    // 一張臉存成帶顏色的 OBJ：拿去別的軟體改形狀，再用 fitFace 貼回來
-// 最接近的預設臉的組合：比例加起來是 1，最多 most 張
-std::vector<std::pair<const FaceData*, f32>> nearestFaces(const std::vector<Vec3>& d, int most, f32* left);
+// 最接近的預設臉的組合：比例加起來是 1，最多 most 張。只在同一個性別、年齡層（小孩、大人、老人）裡混，不然皺紋和膚色會混進來；male、age 沒給（負的）就跟最像的那一張同一類
+std::vector<std::pair<const FaceData*, f32>> nearestFaces(const std::vector<Vec3>& d, int most, f32* left, f32 male = -1, f32 age = -1);
 
 }  // namespace i2m

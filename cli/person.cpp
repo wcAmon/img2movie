@@ -3,8 +3,12 @@
 //   face   臉的近照：前、斜、側、仰角、眼睛、嘴
 //   mood   常用的表情和口型各一格
 //   basic  68 個基本表情各一格
+//   faces  16 張預設臉（face.from）排在一起
 // 有參考圖的話（--ref、--box）把圖裡的那個人並排在旁邊；--marks 寫出參考圖上眼角、嘴角…的像素位置，會換算成公分，直接給出該寫的尺寸。
+#include <set>
+
 #include "../engine/gen/face.h"
+#include "../engine/gen/facelib.h"
 #include "cli.h"
 
 namespace i2m {
@@ -60,7 +64,7 @@ int cmdPerson(const Args& a) {
     GenCtx gc; gc.materials = stdMaterials(); HumanShape hs; hs.build(gc, *who, who->str("id", "person")); for (auto& e : gc.errors) LOG("✗ %s", e.c_str()); for (auto& e : gc.notes) LOG("· %s", e.c_str()); if (!gc.errors.empty()) return 1; const BodyShape& me = hs.me; const BodyBase& base = *me.b;
     auto list = [&](const char* t, const std::vector<BodyBase::Measure>& M, const Json& want) { std::string s; int n = 0; for (auto& m : M) { const f32 v = me.size(m) * 100; const Json& w = want.k.empty() ? Json() : want[m.name]; s += strf("%s%s %.1f%s", n++ % 6 ? "　" : "\n  ", m.name.c_str(), v, w.isNum() && fabsf(w.f() - v) > 0.15f ? strf("（要 %.1f）", w.f()).c_str() : ""); } LOG("%s（公分）%s", t, s.c_str()); };
     list("身體", base.sizes, (*who)["body"]); list("臉", base.faceSizes, (*who)["face"]); if (a.has("marks")) fromMarks(a.str("marks"), me, a.num("turn", 0));
-    { static const char* K = ",body,face,mood,basic,ref,none,"; std::string s = a.str("show"); if (s.empty() && a.has("show")) s = "?"; for (size_t i = 0; i < s.size();) { const size_t e = mmin(s.find(',', i), s.size()); const std::string q = s.substr(i, e - i); i = e + 1; if (!strstr(K, ("," + q + ",").c_str())) { LOG("✗ --show 沒有「%s」；可以寫 body、face、mood、basic、ref、none，用逗號分開", q.c_str()); return 2; } } }
+    { static const char* K = ",body,face,mood,basic,faces,ref,none,"; std::string s = a.str("show"); if (s.empty() && a.has("show")) s = "?"; for (size_t i = 0; i < s.size();) { const size_t e = mmin(s.find(',', i), s.size()); const std::string q = s.substr(i, e - i); i = e + 1; if (!strstr(K, ("," + q + ",").c_str())) { LOG("✗ --show 沒有「%s」；可以寫 body、face、mood、basic、faces（16 張預設臉）、ref、none，用逗號分開", q.c_str()); return 2; } } }
     const std::string show = "," + a.str("show", a.has("ref") ? "ref" : "body,face,mood") + (a.has("ref") ? ",ref," : ","), out = a.str("out", "out/person.png"); bool bad = false; const int px = ((int)a.num("px", 420) + 7) & ~7, spp = (int)a.num("spp", 48); auto on = [&](const char* n) { return show.find(std::string(",") + n + ",") != std::string::npos; };
     auto sheet = [&](Studio& st, const std::string& name, std::vector<Cell>& C, int cols, int p) {
         const int rows = ((int)C.size() + cols - 1) / cols; Image sh(cols * p, rows * p), im; RenderJob j; j.w = j.h = p; j.spp = spp;
@@ -89,6 +93,14 @@ int cmdPerson(const Args& a) {
         Studio st; if (!st.open(*who, doc, path, 0.5f * N.size() + 0.5f, k, a.has("bare"), &err)) { LOG("%s", err.c_str()); return false; } for (size_t i = 0; i < N.size(); i++) { const f32 t = 0.5f * i + 0.35f; const Vec3 e = (st.mark("eye.R", t) + st.mark("eye.L", t)) * 0.5f + Vec3(0, -0.028f * hk, -0.02f); C.push_back({N[i].first.empty() ? "neutral" : N[i].first, t, camAt(e, -12, 0, 0.122f * hk), 0}); } sheet(st, file, C, cols, p); return true; };
     if (on("mood")) { std::vector<std::pair<std::string, f32>> N = {{"", 0}}; for (auto& m : FaceState::mixes()) N.push_back({m.first, 1}); N.push_back({"eyes_look_left", 1}); N.push_back({"eyes_look_down", 1}); if (!moods("mood", N, 5, px)) return 1; }
     if (on("basic")) { std::vector<std::pair<std::string, f32>> N = {{"", 0}}; for (auto& n : FaceState::basic()) N.push_back({n, 1}); if (!moods("basic", N, 10, (px * 2 / 3 + 7) & ~7)) return 1; }
+    if (on("faces")) {                                                        // 16 張預設臉排在一起，每張正面和斜面：挑臉用。其他欄位（衣服、髮型…）照這個角色寫的
+        const FaceLib* L = FaceLib::get(&err); if (!L) { LOG("✗ %s", err.c_str()); return 1; } const int p = (px * 2 / 3 + 7) & ~7, cols = 8; Image sh(cols * p, ((int)L->face.size() * 2 + cols - 1) / cols * p), im; RenderJob j; j.w = j.h = p; j.spp = spp; int n = 0;
+        for (auto& f : L->face) {
+            Json q = Json::obj(), from = Json::obj(); for (size_t k = 0; k < who->k.size(); k++) { static const std::set<std::string> SKIP = {"face", "body", "height", "edit", "seed", "skinTone", "lips", "eyeColor", "browColor"}; if (!SKIP.count(who->k[k])) q.set(who->k[k], who->a[k]); } from.set("from", Json(f.name)); q.set("face", from); if (!who->has("hairStyle")) q.set("hairStyle", Json(f.male > 0.5f ? "short" : f.age < 13 ? "bob" : "bun")); if (!who->has("hairColor") && f.age > 60) q.set("hairColor", Json("#b9b5ae"));
+            Studio st; if (!st.open(q, doc, path, 1.2f, mood, a.has("bare"), &err)) { LOG("%s", err.c_str()); return 1; } const Vec3 e = (st.mark("eye.R", 1) + st.mark("eye.L", 1)) * 0.5f; const f32 h = dist(st.mark("eye.R", 1), st.mark("eye.L", 1)) / 0.0625f;
+            for (int k = 0; k < 2; k++, n++) { const Camera cam = camAt(e + Vec3(0, -0.012f * h, -0.03f), k ? -38 : 0, 0, 0.150f * h); renderFrame(st.S, 1.0f, j, im, &cam); frameText(im, k ? "" : f.name, p); blit(sh, im, n % cols * p, n / cols * p); } }
+        const size_t d = out.rfind('.'); const std::string o = out.substr(0, d) + "-faces" + (d == std::string::npos ? ".png" : out.substr(d)); if (save(o, sh)) LOG("→ %s（%d×%d）", o.c_str(), sh.w, sh.h); else bad = true;
+    }
     return bad;
 }
 }  // namespace i2m

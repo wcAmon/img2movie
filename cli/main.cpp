@@ -118,7 +118,7 @@ struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const c
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
-    {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
+    {"list", cmdList, "", "列出能用的東西：list [make|actors|faces|materials|motion]"},
     {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
     {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
