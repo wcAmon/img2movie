@@ -55,7 +55,7 @@ const Model* Film::model(const Json& ref, const std::string& where, std::string*
     h += outside(*def, ref.isStr() ? "models." + key : where);
     std::string cp = strf("%s/%s-%08x%08x.mdl", world.cacheDir.c_str(), kind.c_str(), hashStr(h + strf("%08x", GEN_HASH)), hashStr("x" + h));
     if (world.useCache && m->load(cp)) { touchFile(cp); def->markAll(); if (kind == "group") { std::vector<std::string> todo, seen; auto refs = [&](const Json& g) { for (auto& q : g["items"].a) if (q["model"].isStr()) todo.push_back(q["model"].str()); }; refs(*def); while (!todo.empty()) { std::string n = todo.back(); todo.pop_back(); if (std::find(seen.begin(), seen.end(), n) != seen.end()) continue; seen.push_back(n); const Json& d = doc["models"][n]; refs(d); d.markAll(); } } }
-    else { *m = Model(); if (generate(ctx, *def, *m, ref.isStr() ? "models." + key : where) && world.useCache) m->save(cp); }
+    else { *m = Model(); const std::string at = ref.isStr() ? "models." + key : where; if (generate(ctx, *def, *m, at) && world.useCache) { m->save(cp); made.push_back({at + ".", cp}); } }
     splitClear(*m); size_t nt = m->mesh.tris(); for (auto& p : m->parts) nt += p.mesh.tris();
     f64 dt = nowSec() - t0; if (dt > 0.25) VLOG("  %s（%s）：%.2f M 三角形，%.2f 秒", key.c_str(), kind.c_str(), nt / 1e6, dt);
     return (models[key] = std::move(m)).get();
@@ -187,7 +187,8 @@ bool Film::open(const Json& d, const std::string& p) {
     if (shots.empty()) { Shot s; s.to = duration; s.name = "預設"; CamKey k; k.at = Json::vec(Vec3(0, 1.6f, 6)); k.look = Json::vec(Vec3(0, 1, 0)); s.keys.push_back(k); shots.push_back(s); }
     for (auto& n : ctx.notes) warnings.push_back(n);
     for (const char* k : {"models", "materials", "paths", "place", "actors", "lights"}) doc[k];      // 寫成空的不算多餘
-    std::vector<std::string> un; doc["shots"].markAll(); doc.unused("", un); if (ctx.errors.empty()) { for (auto& u : un) if (only.empty() || (u.compare(0, 7, "models.") && u.compare(0, 10, "materials."))) warnings.push_back("沒有用到的欄位：" + u); un.clear(); doc.wrong("", un); for (auto& u : un) warnings.push_back(u); }      // 有錯的時候讀到一半就停了，沒讀到的欄位不算多餘
+    std::vector<std::string> un; doc["shots"].markAll(); doc.unused("", un); if (ctx.errors.empty()) { for (auto& u : un) if (only.empty() || (u.compare(0, 7, "models.") && u.compare(0, 10, "materials."))) warnings.push_back("沒有用到的欄位：" + u); std::vector<std::string> odd; doc.wrong("", odd); for (auto& u : odd) { warnings.push_back(u); un.push_back(u); } }      // 有錯的時候讀到一半就停了，沒讀到的欄位不算多餘
+    bool any = false; for (int group = 0; group < 2; group++) for (auto& q : made) { bool drop = group && any && q.second.find("/group-") != std::string::npos; for (auto& u : un) drop |= u.compare(0, q.first.size(), q.first) == 0; if (drop) { any = true; remove(q.second.c_str()); } } made.clear();      // 有話要說的模型不留在快取裡：從快取讀回來就不會再看它的欄位，下次就不說了（用到它的 group 也一樣）
     if (world.useCache) { const char* g = getenv("I2M_CACHE_GB"); size_t n = trimCache(world.cacheDir, {".mdl", ".pts"}, (u64)((g ? atof(g) : 2.0) * 1e9)); if (n) VLOG("清掉 %zu 個很久沒用的快取檔", n); }
     size_t nt = 0; for (auto& i : items) { nt += i.model->mesh.tris(); for (auto& q : i.model->parts) nt += q.mesh.tris(); }
     VLOG("載入 %s：%zu 個模型、%zu 個東西（畫面上共 %.1f M 三角形）、%zu 個角色、%zu 個鏡頭，%.1f 秒", p.c_str(), models.size(), items.size(), nt / 1e6, actors.size(), shots.size(), nowSec() - t0);
