@@ -92,7 +92,8 @@ VkResult mCreateComputePipelines(VkDevice dev, VkPipelineCache, u32 n, const VkC
     @autoreleasepool {
         MDev* D = dv(dev);
         for (u32 i = 0; i < n; i++) {
-            const std::string& s = as<MMod>(ci[i].stage.module)->src; unsigned lx = 8, ly = 1; sscanf(s.c_str(), "//LOCAL %u %u", &lx, &ly);
+            std::string& s = as<MMod>(ci[i].stage.module)->src; unsigned lx = 8, ly = 1; char nm[32] = ""; sscanf(s.c_str(), "//LOCAL %u %u %31s", &lx, &ly, nm);
+            if (const char* dir = getenv("I2M_MSL")) if (std::string f; readFile(std::string(dir) + "/" + nm + ".msl", f)) s = f;      // 調著色器用：改讀這個資料夾裡的，不必重編
             MTLCompileOptions* o = [MTLCompileOptions new]; o.languageVersion = MTLLanguageVersion3_1; o.mathMode = MTLMathModeRelaxed;      // relaxed：可以重排運算，但著色器裡「是不是壞掉的數字」的檢查還要有效
             NSError* e = nil; id<MTLLibrary> lib = [D->d newLibraryWithSource:[NSString stringWithUTF8String:s.c_str()] options:o error:&e];
             if (!lib) { LOG("著色器編不過：%s", e.localizedDescription.UTF8String); return VK_ERROR_UNKNOWN; }
