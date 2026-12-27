@@ -109,10 +109,10 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     Tones T; T.skin = j.color("skinTone", srgb(0xcf9d7f)); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male)); T.lid = mlerp(0.75f, 0.35f, S.male); for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lashUp.R" : "lashUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.rim[s].push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
     const bool general = j.has("wear") || !j.boolean("dress", false), shawl = j.boolean("shawl", true) && !general;      // general：一般衣著（不是那一套洋裝）
     if (general) planWear(c, j, B, where);
-    // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來
+    // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來。長裙底下的腿留到膝蓋上面：走路時裙襬掀起來、從開衩看進去都看得到小腿，切在小腿上會露出一條直邊
     std::vector<u8> hid(D.t.size(), 0); parallelFor(hid.size(), [&](size_t i) {
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
-        hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
+        hid[i] = !(a > 0.42f || p.y < 0.62f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
     { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; B.shod |= h[HB_FOOTL] || h[HB_FOOTR]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
     std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
