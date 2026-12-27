@@ -23,6 +23,7 @@ source(1, () => {
   return { msg: { op: "get", r }, each: take, ok: (a) => { const lost = new Set(); if (a.c) load = Math.max(LEAST, load * 0.75); else { load = Math.min(ALL, load * 1.5); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); } undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { load = Math.max(LEAST, load / 2); undo(); poke(); } };      // a.c：伺服器時間不夠，只送了前面的，後面的還有
 }, 8);
 
+on("late", (m) => take(m));                                                    // 等不到、已經再問一次的，後來還是到了：照樣收下
 function take(m) { if (m.t !== "d") return; let at = 0; for (const [h, s, n] of m.r) { const w = want.get(h); if (w) place(w, s, m.d.slice(at, at + n)); at += n; } }
 function place(w, s, d) {
   if (s >= w.rows || w.got[s] === 2 || d.length !== wideOf(sizeOf(w.bytes, s))) return; toBytes(d, w.buf, s * ROW); w.got[s] = 2; w.left--; w.none = 0; got.bytes += sizeOf(w.bytes, s); if (w.left) return;
