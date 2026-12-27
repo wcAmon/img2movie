@@ -1,0 +1,35 @@
+// 背景執行緒解開場景之後，排成一整塊交給畫圖的那一邊。每一段都已經是顯示卡要的樣子，那邊只要搬上去，畫面不會停住。
+// 這個檔不碰顯示卡（測試也用得到）
+#pragma once
+#include "../live/bundle.h"
+#include "mat.h"
+
+namespace i2m {
+
+enum CrateSpan : u32 {
+    CR_LEAF, CR_STEM, CR_BLADE, CR_FUZZ, CR_VTX, CR_IDX, CR_CL, CR_MODELS, CR_ITEMS, CR_GROUPS, CR_LIMB, CR_STYLE, CR_RECS, CR_LIGHT,      // 形狀和擺放：每一份都有
+    CR_VOL_R, CR_VOL_G, CR_VOL_B, CR_VOL_S, CR_VOL_F, CR_FLOOR, CR_AVG, CR_SKY, CR_SKYA, CR_HEAD, CR_EXTRA, CR_COUNT                       // 光、天空、材質：有變才有（細的那一份來的時候不必再搬一次）
+};
+struct Crate {
+    u32 magic = 0x43523132, at[CR_COUNT] = {}, bytes[CR_COUNT] = {};
+    struct Grid { f32 x, z, step, a, b, c; i32 nx, ny, nz; } grid[2] = {};     // 兩層光點（LiveGrid 的那幾個數）；在 3D 貼圖裡上下疊著
+    i32 vw = 0, vh = 0, vz = 0, styleH = 0, skyW = 0, skyH = 0; f32 sunDir[3] = {}, sunE[3] = {}, skyAvg[3] = {}, stars = 0; u32 disc = 0;
+    template <class T> const T* get(CrateSpan k) const { return (const T*)((const u8*)this + at[k]); }
+    template <class T> size_t count(CrateSpan k) const { return bytes[k] / sizeof(T); }
+    bool has(CrateSpan k) const { return bytes[k] > 0; }
+};
+struct Crater {                                                               // 收一包一包的資料；build 排成一塊
+    LiveLoad L; LiveScene O; SkyMap sky; std::string head, extra; bool light = false; std::vector<u8> out;
+    bool take(u32 kind, u32 index, const void* p, size_t n);
+    void build();
+};
+struct Land {                                                                 // 地面多高、附近多亮：鏡頭要問的
+    struct Grid { f64 lo[2], step, up[3]; int n[3]; } grid[2] = {}; std::vector<f32> floor, avg; f64 mean = 0;      // floor：每一格的地面；avg：每一點四面八方來的光平均多亮（紅綠藍）；mean：地面平均多高
+    void take(const Crate& c);
+    f64 ground(f64 x, f64 z) const;
+    f64 dim(D3 p) const;                                                      // 這一點的天空光和反彈光
+};
+u16 toHalf(f32 x);                                                            // 16 位元浮點：四捨六入、剛好一半取偶數（和瀏覽器自己轉的一樣）
+f64 six(f32 x);                                                               // 六位有效數字
+
+}  // namespace i2m

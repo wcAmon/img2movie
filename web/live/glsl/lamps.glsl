@@ -1,6 +1,6 @@
-// 燈。影子圖疊成一疊：四面八方的燈六張、聚光燈一張；最照得到人物的兩盞另外各有一張，只放會動的東西（C 端：render.mjs 的 lamps）
+// 燈。影子圖疊成一疊：四面八方的燈六張、聚光燈一張；最照得到人物的兩盞另外各有一張，只放會動的東西（C++ 那邊是 engine/web/render.h 的 Lights）
 struct LampU { vec4 at, power, dir, map; };                                  // at.w 燈球半徑；power.w、dir.w 聚光燈亮心與外緣的 cos（外緣 -1：四面八方）；map：影子圖從第幾張開始（負的：沒有）、近（負的：有 uLampO）、遠、1/tan(視角的一半)
-layout(std140) uniform Lamps { LampU uLamp[16]; mat4 uLampC[2]; vec4 uLampN; vec4 uLampR[2]; uvec4 uLampO[256]; };      // 順序要和 render.mjs 填的一樣：256、288、292、300。uLampO：貼著燈的東西讓每個方向剩幾成，一盞 16×16 個方向。uLampC、uLampR：人物的那兩張（世界 → 0..1；第幾張、近、遠、1/tan）；uLampN：幾盞、影子圖多大、那兩張是哪兩盞的（負的：沒有）
+layout(std140) uniform Lamps { LampU uLamp[16]; mat4 uLampC[2]; vec4 uLampN; vec4 uLampR[2]; uvec4 uLampO[256]; };      // uLampO：貼著燈的東西讓每個方向剩幾成，一盞 16×16 個方向。uLampC、uLampR：人物的那兩張（世界 → 0..1；第幾張、近、遠、1/tan）；uLampN：幾盞、影子圖多大、那兩張是哪兩盞的（負的：沒有）
 uniform highp sampler2DArray tLampD;
 float lampO1(int k, ivec2 p) { if (p.x < 0 || p.x > 15) p = ivec2(p.x < 0 ? 0 : 15, 15 - p.y); if (p.y < 0 || p.y > 15) p = ivec2(15 - p.x, p.y < 0 ? 0 : 15); return float((uLampO[k * 16 + p.y][p.x >> 2] >> (uint(p.x & 3) * 8u)) & 255u) / 255.0; }
 float lampOpen(int k, vec3 d) { vec2 q = (octEnc(d) * 0.5 + 0.5) * 16.0 - 0.5, f = fract(q); ivec2 p = ivec2(floor(q)); return mix(mix(lampO1(k, p), lampO1(k, p + ivec2(1, 0)), f.x), mix(lampO1(k, p + ivec2(0, 1)), lampO1(k, p + ivec2(1, 1)), f.x), f.y); }
