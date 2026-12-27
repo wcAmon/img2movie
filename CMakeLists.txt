@@ -2,7 +2,7 @@
 #   cmake -S . -B build -G Ninja && cmake --build build
 # 需要：g++ 或 clang（C++20）、glslc（把著色器編成 SPIR-V）、Vulkan 標頭。執行時：支援硬體光追的顯示卡、ffmpeg（讀圖、輸出影片）
 cmake_minimum_required(VERSION 3.20)
-project(img2movie LANGUAGES CXX)
+project(img2movie LANGUAGES C CXX)      # C 只有 SQLite 用到（site/：自己架的網站）
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -60,8 +60,9 @@ target_compile_definitions(i2m PUBLIC I2M_ROOT="${CMAKE_SOURCE_DIR}")      # 找
 file(GLOB CLI CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/cli/*.cpp)
 add_executable(img2movie ${CLI})
 target_link_libraries(img2movie PRIVATE i2m)
+add_subdirectory(site)                                      # 自己架的網站（img2movie-site）
 file(GLOB TESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.cpp)
 if(TESTS)
-  add_executable(img2movie-tests ${TESTS})
+  add_executable(img2movie-tests ${TESTS} $<TARGET_OBJECTS:sitelib>)
   target_link_libraries(img2movie-tests PRIVATE i2m)
 endif()

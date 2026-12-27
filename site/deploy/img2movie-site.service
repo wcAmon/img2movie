@@ -1,0 +1,34 @@
+# Linux 開機自動啟動。照 README 第 3 步放好之後：
+#   sudo cp deploy/img2movie-site.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now img2movie-site
+[Unit]
+Description=走進場景（img2movie 網站）
+After=network.target
+
+[Service]
+User=img2movie
+WorkingDirectory=/opt/img2movie-site
+ExecStart=/opt/img2movie-site/img2movie-site --port 8097
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=8192
+
+# 只准寫自己的資料夾，其他都碰不到
+ProtectSystem=strict
+ReadWritePaths=/opt/img2movie-site
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
