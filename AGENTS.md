@@ -18,6 +18,8 @@
 
 ## 指令
 
+程式是 `./build/img2movie`（下面省略路徑）；還沒有的話，照 [`README.md`](README.md) 的「開始」編譯。
+
 ```sh
 img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：建好資料夾和一份可以拍的 film.json
 img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
@@ -27,7 +29,7 @@ img2movie check film.json --motion                       # 再量每個人的動
 img2movie check film.json --at "2 4.5"                   # 第幾秒每個角色在哪裡、面向哪裡、頭手腳在哪裡（不算圖，很快）
 img2movie look film.json --t 3 --compare                 # 算一格，和參考圖並排，印出 4×3 格的亮度和顏色
 img2movie look film.json --t 3 --quick                   # 只模擬那一刻附近（快；布料樣子和正式的略有不同）
-img2movie look film.json --t 3 --pick "0.5,0.4"          # 畫面這一點在世界哪裡、是什麼東西
+img2movie look film.json --t 3 --pick "0.5,0.4"          # 畫面這一點在世界哪裡、是什麼東西；加 --compare 再印兩張圖這一點的顏色
 img2movie look film.json --t "0 2 4 6" --sheet           # 好幾個時刻拼成一張（不寫 --sheet 就一個時刻一張）
 img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角。--cam 可以寫好幾次，一次看好幾個地方
 img2movie look film.json --t 3 --on 阿明.hand.R --dist 0.7 --fov 25      # 鏡頭對準角色身上的一點（--turn、--pitch 繞著它轉）
@@ -35,7 +37,7 @@ img2movie look film.json --set sky.elevation=20          # 試參數，不改檔
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
 img2movie model film.json 名稱 --views 4                 # 單獨看一個模型
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
-img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數
+img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數；list expressions、faces、fonts、materials 只看一類
 img2movie play film.json                                 # 在瀏覽器裡即時看影片品質的畫面、擺鏡頭
 img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算
 img2movie pack film.json                                 # 做成可以走進去的網頁版（walk 打開它）
@@ -127,8 +129,8 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 - `hairStyle`：long、short、bob、ponytail、bun、none。
 - `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。沒寫會帶一點點笑意，`{}` 是面無表情。眨眼和細微的眼動是自動的。
 - `gaze`：看著誰（`"小美.head"`、`"馬"`、`"杯子"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }, { "t": 3, "at": …, "over": 0.6 }]`（t 是看到的時間，over 是花幾秒轉過去）。繞到背後的看不到。
-- `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
-- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。
+- `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度；每一格會停一下，不要停的加 `"flow": true`）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
+- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。不能和 `pose` 一起寫；內建沒有的動作，做法在 `motion` 的〈自己寫一個片段〉。
 - `on: "車"`：坐在、站在別的角色上，跟著走。
 
 **馬**（`make: horse`）走 `path`。**韁繩**（`make: reins`）連馬嘴和手。

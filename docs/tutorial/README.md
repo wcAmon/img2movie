@@ -88,10 +88,10 @@
 ```jsonc
 "paths": { "人行道上": [[0.27, -14], [0.27, 9]] },
 "actors": [
-  { "id": "紳士", "make": "human", "path": "人行道上", "start": 7.8, "speed": 0.85, "motion": "walk", "seed": 4, "height": 1.74, "body": { "sex": "male" },
-    "beard": 0.014, "beardStyle": "mustache", "hands": { "left": { "at": [-0.14, 1.33, 0.25], "grip": "fist" } },
-    "wear": [ { "kind": "shirt", "color": "#eceae2" }, { "kind": "trousers", "color": "#cfc4be", "material": "wool" }, { "kind": "vest", "color": "#566370", "buttons": 6 },
-              { "kind": "coat", "color": "#3a4046", "material": "wool" }, "shoes", { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416" } ] } ]
+  { "id": "紳士", "make": "human", "path": "人行道上", "start": 7.8, "speed": 0.85, "motion": "walk", "height": 1.78, "face": { "from": "man-2" },
+    "hairStyle": "short", "beard": 0.014, "beardStyle": "mustache", "hands": { "left": { "at": [-0.14, 1.36, 0.25], "grip": "fist" } },
+    "wear": [ { "kind": "shirt", "color": "#eceae2" }, { "kind": "trousers", "color": "#b8ada8", "material": "wool" }, { "kind": "vest", "color": "#454f58", "buttons": 6 },
+              { "kind": "coat", "color": "#2c3034", "material": "wool" }, "shoes", { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416" } ] } ]
 ```
 
 傘是一個物件，寫「握在紳士的左手、保持直立」就會跟著他走。女士的右手寫「搭在紳士的左前臂上」，走路時手會一直搭著。
@@ -104,7 +104,7 @@
 
 ![人物工作台](img/3-person.jpg)
 
-這些臉都是憑空生成的（換 `seed` 就換一張臉），沒有照著畫裡的人做。參考圖是真人的照片時也一樣。
+兩個主角的臉是從 16 張預設臉裡挑的（`face.from`），其他人沒有寫，引擎自己挑兩張混，每個人都不同。這些臉都是虛構的，沒有照著畫裡的人做；參考圖是真人的照片時也一樣。
 
 ## 5. 光和顏色
 
@@ -120,7 +120,7 @@
 這張圖差最多的是傘下的兩張臉：天空被傘擋住，只剩地面反上來的一點光。畫家可以直接畫亮，拍片的人會補一盞燈，這裡也一樣，在兩個人前面放一盞很大很柔的燈，跟著他們走：
 
 ```jsonc
-"lights": [ { "at": { "of": "紳士", "offset": [0.7, 1.5, 2.1] }, "color": "#e4e9f0", "power": 7, "radius": 0.5 } ]
+"lights": [ { "at": { "of": "紳士", "offset": [0.7, 1.5, 2.1] }, "color": "#e4e9f0", "power": 11, "radius": 0.5 } ]
 ```
 
 ## 6. 動和鏡頭
@@ -144,7 +144,7 @@
 
 ## 7. 走進去
 
-影片只拍得到前面。走進去的人會回頭，所以先補背後：鏡頭後面和左右再放幾棟同樣的樓，紅色店面的樓上補三層。這些是猜的，畫裡沒有。
+影片只拍得到前面。走進去的人會回頭，所以先補背後：鏡頭後面和左右再放幾棟同樣的樓，紅色店面往後接三扇亮著的櫥窗和店名，樓上補三層。這些是猜的，畫裡沒有。店名就是一行字：`{ "text": "BOULANGERIE", "size": 0.36 }`。
 
 ```jsonc
 "explore": { "area": [-11.5, -24, 2.1, 7] }      // 人可以走的範圍：公尺，[x 起, z 起, x 到, z 到]
