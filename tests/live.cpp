@@ -314,7 +314,7 @@ TEST(l_pack, "顯示卡 走進去 整包：每一塊都解得開、內容一樣�
     for (auto& q : a.pieces) for (int i = 0; i < 6; i++) { std::string x = q.data; if (x.size() < 9) continue; x[(size_t)(hash3((u32)i, (u32)x.size(), 9) % x.size())] ^= 0x15; LiveLoad M = L; M.take(q.kind, q.index, x.data(), x.size()); } LOG("    %zu 塊、%.0f KB，第一眼 %.0f KB", a.pieces.size(), (f32)a.bytes(0, (u32)a.pieces.size()) / 1e3f, (f32)a.bytes(0, a.first) / 1e3f);      // 壞掉的資料可以解不開，不可以當掉
 }
 
-TEST(l_post, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫進自己那盞燈的影子圖，擋掉的光算進每個方向剩幾成") {
+TEST(l_lamppost, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫進自己那盞燈的影子圖，擋掉的光算進每個方向剩幾成") {
     // 影子圖每個方向只記得最近的一層：貼著燈的細桿佔滿正中間，靠在桿子上的板子就沒有影子。掛著壁燈的牆擋掉半邊，不能這樣拿掉
     Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
       "lights":[{"at":[0,2.75,0],"color":"#ffb36b","power":9,"radius":0.14},{"at":[5,2.3,-0.8],"color":"#ffffff","power":9,"radius":0.1}],

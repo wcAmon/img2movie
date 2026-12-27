@@ -95,7 +95,8 @@ Out path(vec3 ro, vec3 rd, float cone) {
     vec3 med = vec3(0), medCol = vec3(0);                            // 正在水或實心玻璃裡：每公尺吸收多少
     uint maxB = F.opt.x;
     for (uint b = 0u; b <= maxB; b++) {
-        HitI h = trace(ro, rd, 1e4, mask);
+        float nr = b == 0u && !BAKE ? min(0.3, F.camF.w * 0.08) : 0.0;            // 鏡頭前三十公分內的不畫（拍很近的東西時按比例縮短）：一片葉子飄到鏡頭前，會糊掉半個畫面
+        HitI h = trace(ro + rd * nr, rd, 1e4, mask); if (nr > 0.0 && h.ok) h.t += nr;
         mask = 4u;
         float seg = h.ok ? h.t : F.fogB.w;
         if (F.fogA.x > 0.0) {

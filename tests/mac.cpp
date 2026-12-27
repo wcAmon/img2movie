@@ -35,6 +35,13 @@ TEST(gpu_slice, "顯示卡 切成小段算，和一次算完一模一樣") {
     }
 }
 
+TEST(gpu_near, "顯示卡 貼到鏡頭前的東西不畫：一片葉子飄過來，不會糊掉半個畫面；拍很近的東西照樣看得到") {
+    Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }      // 一塊紅板子擋在鏡頭前，後面三公尺是白牆；中間那幾個像素有多紅
+    auto red = [&](f32 off, f32 wall) { Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(strf(R"({"title":"x","fps":24,"duration":1,"size":[64,36],"sky":{"elevation":50},"models":{"牆":{"make":"shape","parts":[{"box":[9,9,0.1],"color":"#d8d8d8"}]},"板":{"make":"shape","parts":[{"box":[%g,%g,0.004],"color":"#c01010"}]}},"place":[{"model":"牆","at":[0,1,%g]},{"model":"板","at":[0,1,%g]}],"shots":[{"from":0,"to":1,"at":[0,1,0],"look":[0,1,-1],"fov":40,"fstop":4,"focus":%g}]})", off, off, -wall, -off, wall), &e); CHECK(e.empty(), "%s", e.c_str());
+        if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return 0.0; } Stage S; if (!S.attach(R, F, &err)) { CHECK(false, "%s", err.c_str()); return 0.0; } RenderJob j; j.w = 64; j.h = 36; j.spp = 16; Image im; renderFrame(S, 0, j, im); f64 r = 0, g = 0; const size_t ch = im.px.size() / (64 * 36); for (int y = 14; y < 22; y++) for (int x = 28; x < 36; x++) { const size_t i = (size_t)(y * 64 + x) * ch; r += im.px[i]; g += im.px[i + 1]; } return r / (r + g + 1); };
+    const f64 leaf = red(0.08f, 3), hand = red(0.6f, 3), macro = red(0.08f, 0.25f); CHECK(leaf < 0.55 && hand > 0.7 && macro > 0.7, "鏡頭前 8 公分 %.2f（要看得到後面的白牆）、60 公分 %.2f、對焦在 25 公分時的 8 公分 %.2f（都要是紅的）", leaf, hand, macro);
+}
+
 TEST(gpu_side, "顯示卡 烘光分得出起點在外面、還是埋在實心的東西裡") {
     Film F; if (!F.load(mex("objects"))) { CHECK(false, "讀不了範例"); return; }
     Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }
