@@ -8,8 +8,8 @@ const u32 VERSION = 1; const f32 TINT = 85;                                    /
 bool soft(u8 m) { return m <= BodyBase::SOCK; }                               // 皮膚、眼窩、口腔內壁：每個頂點自己存。其餘（眼球、牙齒、舌頭）整塊移動、縮放
 int lump(const BodyBase& B, u32 v) { return B.mat[v] >= BodyBase::WHITE ? (B.mean[v].x > 0 ? 0 : 1) : 2; }      // 右眼、左眼、嘴裡的東西
 std::vector<Vec3> lumpCenter(const BodyBase& B) { std::vector<Vec3> c(3); f32 n[3] = {}; for (u32 v : B.head) if (!soft(B.mat[v])) { const int k = lump(B, v); c[(size_t)k] += B.mean[v]; n[k]++; } for (int k = 0; k < 3; k++) c[(size_t)k] = c[(size_t)k] / mmax(1.0f, n[k]); return c; }
-std::string hexOf(Vec3 c) { const u32 p = packRgba(c); return strf("#%02x%02x%02x", p & 255, p >> 8 & 255, p >> 16 & 255); }
 }  // namespace
+std::string hexOf(Vec3 c) { const u32 p = packRgba(c); return strf("#%02x%02x%02x", p & 255, p >> 8 & 255, p >> 16 & 255); }
 
 const HeadFine& HeadFine::get() {
     static const HeadFine H = [] {
@@ -61,6 +61,7 @@ std::string FaceLib::names() const { std::string s; for (auto& f : face) s += (s
 
 // ── 混合 ──
 f32 FaceMix::age() const { f32 a = 0; for (auto& x : of) a += x.first->age * x.second; return a; }
+f32 FaceMix::male() const { f32 a = 0; for (auto& x : of) a += x.first->male * x.second; return a; }
 Vec3 FaceMix::tone(Vec3 FaceData::*what, Vec3 none) const { Vec3 c; f32 w = 0; for (auto& x : of) if (x.first->tones) { c += (*x.first).*what * x.second; w += x.second; } return w > 0 ? c / w : none; }
 template <class T> static std::vector<T> sumOf(const FaceMix& m, std::vector<T> FaceData::*what, T none) {
     std::vector<T> r; for (auto& x : m.of) { const std::vector<T>& a = (*x.first).*what; if (!a.empty() && r.empty()) r.assign(a.size(), T()); } if (r.empty()) return r;
@@ -83,10 +84,12 @@ std::vector<Vec3> FaceMix::onto(const BodyBase& B, const std::vector<Vec3>& v) c
 }
 
 // ── film.json 的 face.from ──
+static bool isFile(const std::string& n) { return n.size() > 5 && n.compare(n.size() - 5, 5, ".face") == 0; }
+std::string faceFiles(const Json& def, const std::string& dir) { const Json& f = def["face"]["from"]; std::string h; auto add = [&](const std::string& n) { if (isFile(n)) h += "|" + fileHash(joinPath(dir, n)); }; if (f.isStr()) add(f.str()); for (auto& k : f.k) add(k); return h; }
 FaceMix pickFace(GenCtx& c, const Json& def, f32 male, f32 age, u32 seed, const std::string& where) {
     FaceMix m; std::string err; const Json& from = def["face"]["from"]; const FaceLib* L = FaceLib::get(&err); auto lib = [&](const FaceData* f) { return std::shared_ptr<const FaceData>(std::shared_ptr<void>(), f); };
     auto one = [&](const std::string& n, const std::string& at) -> std::shared_ptr<const FaceData> {
-        if (n.size() > 5 && n.compare(n.size() - 5, 5, ".face") == 0) { std::vector<FaceData> f; std::string e; if (!loadFaces(joinPath(c.dir, n), f, &e)) { c.error(at, e); return nullptr; } return std::make_shared<FaceData>(std::move(f[0])); }
+        if (isFile(n)) { std::vector<FaceData> f; std::string e; if (!loadFaces(joinPath(c.dir, n), f, &e)) { c.error(at, e); return nullptr; } return std::make_shared<FaceData>(std::move(f[0])); }
         if (!L) { c.error(at, err); return nullptr; } if (auto f = L->find(n)) return lib(f); c.error(at, "沒有叫「" + n + "」的臉；預設臉有 " + L->names() + "；自己貼出來的寫檔名，例如 faces/阿明.face"); return nullptr; };
     if (!from.isNull()) {
         m.given = true; const std::string at = where + ".face.from"; if (from.isStr()) { if (auto f = one(from.str(), at)) m.of.push_back({f, 1}); return m; } if (!from.isObj() || from.size() == 0) { c.error(at, "寫一張臉的名字（\"woman-1\"），或幾張臉的比例（{ \"woman-1\": 0.6, \"woman-3\": 0.4 }）"); return m; }
