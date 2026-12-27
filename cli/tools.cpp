@@ -8,6 +8,7 @@
 #include <filesystem>
 
 #include "../engine/core/image.h"
+#include "../engine/gen/face.h"
 #include "../engine/gen/facelib.h"
 #include "../engine/scene/measure.h"
 #include "../engine/gen/font.h"
@@ -35,11 +36,12 @@ int cmdPalette(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie palette 圖 [--at \"x,y x,y\"（0–1 或像素）] [--count 10] [--grid 8x5]"); return 2; }
     Image im; std::string e; if (!loadImage(a.pos[0], im, &e)) { LOG("%s", e.c_str()); return 1; }
     auto hex = [](Vec3 c) { auto q = [](f32 v) { return (int)lroundf(msat(linToSrgb(v)) * 255); }; return strf("#%02x%02x%02x", q(c.x), q(c.y), q(c.z)); };
-    auto avg = [&](int x0, int y0, int x1, int y1) { x0 = mclamp(x0, 0, im.w - 1); y0 = mclamp(y0, 0, im.h - 1); x1 = mclamp(x1, x0 + 1, im.w); y1 = mclamp(y1, y0 + 1, im.h); Vec3 s; int n = 0; for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { s += im.lin(x, y); n++; } return s / (f32)n; };
+    auto avg = [&](int x0, int y0, int x1, int y1) { x0 = mclamp(x0, 0, im.w - 1); y0 = mclamp(y0, 0, im.h - 1); x1 = mclamp(x1, x0 + 1, im.w); y1 = mclamp(y1, y0 + 1, im.h); Vec3 s; int n = 0; for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (im.alpha(x, y) > 127) { s += im.lin(x, y); n++; } return n * 8 < (x1 - x0) * (y1 - y0) ? std::string("（透明）") : hex(s / (f32)n); };      // 去背的圖：透明的地方不算
     LOG("%s：%d×%d", a.pos[0].c_str(), im.w, im.h);
-    if (a.has("at")) { auto p = nums(a.str("at")); int r = mmax(1, im.w / 200); for (size_t i = 0; i + 1 < p.size(); i += 2) { f32 x = p[i], y = p[i + 1]; if (x <= 1 && y <= 1) { x *= im.w; y *= im.h; } LOG("  (%.0f, %.0f) %s", x, y, hex(avg((int)x - r, (int)y - r, (int)x + r + 1, (int)y + r + 1)).c_str()); } return 0; }
-    auto g = nums(a.str("grid", "8x5")); int gx = mclamp((int)g[0], 1, 40), gy = g.size() > 1 ? mclamp((int)g[1], 1, 40) : gx; for (int y = 0; y < gy; y++) { std::string l = " "; for (int x = 0; x < gx; x++) l += " " + hex(avg(im.w * x / gx, im.h * y / gy, im.w * (x + 1) / gx, im.h * (y + 1) / gy)); LOG("%s", l.c_str()); }
-    std::vector<Vec3> px; size_t N = (size_t)im.w * im.h, st = mmax<size_t>(1, N / 40000); for (size_t i = 0; i < N; i += st) { const u8* q = &im.px[i * 3]; px.push_back(Vec3(q[0], q[1], q[2]) / 255.0f); }
+    if (a.has("at")) { auto p = nums(a.str("at")); int r = mmax(1, im.w / 200); for (size_t i = 0; i + 1 < p.size(); i += 2) { f32 x = p[i], y = p[i + 1]; if (x <= 1 && y <= 1) { x *= im.w; y *= im.h; } LOG("  (%.0f, %.0f) %s", x, y, avg((int)x - r, (int)y - r, (int)x + r + 1, (int)y + r + 1).c_str()); } return 0; }
+    auto g = nums(a.str("grid", "8x5")); int gx = mclamp((int)g[0], 1, 40), gy = g.size() > 1 ? mclamp((int)g[1], 1, 40) : gx; for (int y = 0; y < gy; y++) { std::string l = " "; for (int x = 0; x < gx; x++) l += " " + avg(im.w * x / gx, im.h * y / gy, im.w * (x + 1) / gx, im.h * (y + 1) / gy); LOG("%s", l.c_str()); }
+    std::vector<Vec3> px; size_t N = (size_t)im.w * im.h, st = mmax<size_t>(1, N / 40000); for (size_t i = 0; i < N; i += st) { if (!im.a.empty() && im.a[i] < 128) continue; const u8* q = &im.px[i * 3]; px.push_back(Vec3(q[0], q[1], q[2]) / 255.0f); }
+    if (px.empty()) { LOG("整張都是透明的"); return 1; }
     int K = mclamp((int)a.num("count", 10), 2, 32); std::vector<Vec3> c = {px[px.size() / 2]}; std::vector<f32> d(px.size(), 1e9f);                       // 最遠點起頭的 k-means（結果固定）
     while ((int)c.size() < K) { size_t b = 0; for (size_t i = 0; i < px.size(); i++) { d[i] = mmin(d[i], len2(px[i] - c.back())); if (d[i] > d[b]) b = i; } c.push_back(px[b]); }
     std::vector<size_t> n; for (int it = 0; it < 24; it++) { std::vector<Vec3> s(c.size()); n.assign(c.size(), 0); for (auto& p : px) { size_t b = 0; for (size_t k = 1; k < c.size(); k++) if (len2(p - c[k]) < len2(p - c[b])) b = k; s[b] += p; n[b]++; } for (size_t k = 0; k < c.size(); k++) if (n[k]) c[k] = s[k] / (f32)n[k]; }
@@ -80,10 +82,15 @@ int cmdMotion(const Args& a) {
 }
 
 int cmdList(const Args& a) {
-    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion" && w != "faces" && w != "fonts") { LOG("可以列：make、actors、faces、materials、motion、fonts"); return 2; }
+    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion" && w != "faces" && w != "expressions" && w != "fonts") { LOG("可以列：make、actors、faces、expressions、materials、motion、fonts"); return 2; }
     if (w.empty() || w == "make") { LOG("── 模型（models 的 make）"); for (auto& g : generators()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
     if (w.empty() || w == "actors") { LOG("── 角色（actors 的 make）"); for (auto& g : actorKinds()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
     if (w.empty() || w == "faces") { std::string e; const FaceLib* L = FaceLib::get(&e); LOG("── 預設臉（\"face\": { \"from\": 名字 }，中英文都可以；或 { 名字: 比例 }；看樣子：img2movie person '{\"make\":\"human\"}' --show faces）"); if (!L) LOG("✗ %s", e.c_str()); else for (auto& f : L->face) LOG("  %-12s %s　%.0f 歲　膚色 %s　眼睛 %s", f.name.c_str(), f.zh.c_str(), f.age, hexOf(f.skin).c_str(), hexOf(f.iris).c_str()); }
+    if (w.empty() || w == "expressions") {
+        LOG("── 表情（actors 的 expression，0–1，可以一次寫好幾個；看樣子：img2movie person 影片.json 角色 --show mood）"); std::string l; for (auto& m : FaceState::mixes()) l += (l.empty() ? "  " : "、") + m.first + "（" + m.second + "）"; LOG("%s", l.c_str());
+        if (w.empty()) LOG("  另外有 %zu 個基本表情，左右眼、嘴角、舌頭分開動：img2movie list expressions", FaceState::basic().size());
+        else { LOG("── 基本表情（_l、_r 是他自己的左邊、右邊；看樣子：--show basic）"); l.clear(); int n = 0; for (auto& b : FaceState::basic()) { l += (l.empty() ? "  " : "、") + b; if (++n % 6 == 0) { LOG("%s", l.c_str()); l.clear(); } } if (!l.empty()) LOG("%s", l.c_str()); }
+    }
     if (w.empty() || w == "materials") { std::string l; for (auto& m : stdMaterials()) l += (l.empty() ? "  " : "、") + m.first; LOG("── 材質\n%s", l.c_str()); }
     if (w.empty() || w == "motion") { LOG("── 內建動作（motion 直接寫名字）"); std::vector<std::string> v; std::error_code ec; for (auto& e : std::filesystem::directory_iterator(joinPath(I2M_ROOT, "assets/motion"), ec)) if (e.is_directory()) v.push_back(e.path().filename().string()); std::sort(v.begin(), v.end()); for (auto& n : v) { std::string t; readFile(joinPath(I2M_ROOT, "assets/motion/" + n + "/prompt.txt"), t); LOG("  %-12s %s", n.c_str(), t.c_str()); } }
     if (w.empty()) LOG("── 字型（shape 的 text）\n  通稱：黑體、明體、楷體、圓體；全部的名字：img2movie list fonts");

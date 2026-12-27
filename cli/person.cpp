@@ -31,7 +31,7 @@ struct Studio {                                                               //
         F.evalActors(t); f32 y = 0; for (auto& a : F.actors) { auto ps = a->parts(); for (size_t k = 0; k < ps.size(); k++) { if (!ps[k].rest || ps[k].hair) continue; std::vector<Vec3> P(ps[k].rest->p.size()); std::vector<Renderer::DynMap::A> A(P.size()); a->write((int)k, {P.data(), A.data()}); for (auto& p : P) y = mmax(y, p.y); } auto rs = a->rigids(); for (size_t k = 0; k < rs.size(); k++) for (auto& p : rs[k].model->mesh.p) y = mmax(y, a->rigid((int)k).pt(p).y); } return y; }
     Vec3 mark(const std::string& n, f32 t) { Vec3 p; F.point(Json(id + "." + n), t, &p); return p; }
 };
-void frameText(Image& im, const std::string& s, int px) { fillRect(im, 0, 0, px, 20, Vec3(0.02f), 0.55f); drawText(im, 6, 3, s, Vec3(1), 2); }
+void frameText(Image& im, const std::string& s, int px) { const int k = (int)s.size() * 12 + 10 > px ? 1 : 2; fillRect(im, 0, 0, px, 20, Vec3(0.02f), 0.55f); drawText(im, k == 1 ? 3 : 6, k == 1 ? 7 : 3, s, Vec3(1), k); }      // 小格子放不下長的名字就用小字，不要切掉
 // 框可以超出圖片（例如腳在畫面外）：外面補灰色，比例才不會跑掉
 Image crop(const Image& a, const std::vector<f32>& b) { const int x0 = (int)b[0], y0 = (int)b[1], w = mclamp((int)b[2], 1, 8192), h = mclamp((int)b[3], 1, 8192), l = mclamp(-x0, 0, w), n = mclamp(a.w - x0, 0, w) - l; Image r(w, h); memset(r.at(0, 0), 96, (size_t)w * (size_t)h * 3); if (n > 0) for (int y = mmax(0, -y0); y < h && y0 + y < a.h; y++) memcpy(r.at(l, y), a.at(x0 + l, y0 + y), (size_t)n * 3); return r; }
 
