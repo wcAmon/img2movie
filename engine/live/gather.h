@@ -7,6 +7,7 @@
 namespace i2m {
 
 struct LiveGather {
+    size_t split = 220000;                                                    // 大片的平面切細來存光，全場景最多幾個頂點：超過就整體切粗一點
     f32 rate = 1e-4f, rough = 4.8e-3f, paint = 0.35f;                         // 減面的交換率（越大越省）：細的那份、先送的粗的那份；粗的那份顏色和法線的細節打幾折
     int rays = 512;                                                           // 每個點追幾條光線
     bool verbose = false;

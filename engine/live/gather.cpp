@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <unordered_set>
 
 #include "../gfx/render.h"
 #include "foliage.h"
@@ -149,21 +150,31 @@ static void calm(BakeLight* b, int n) { int m = 0; f32 a = -1, s = 0; for (int i
 // 切細過的平面烘好光之後，照「光的變化」把面收回來：影子的邊緣、牆角留得密，均勻的地方只剩幾個頂點
 // 大片的平面只有角落有頂點，存不下光的變化：切細。離別的東西越近光變得越快，所以看四周的東西平均多遠（和輻照度快取同一個道理），越近切得越細；小場景連桌子椅子的長邊也切
 static void splitNear(LiveSrc& S, const LiveGather& o) {
-    std::vector<size_t> L; for (size_t m = 0; m < S.models.size(); m++) { LiveSrcModel& M = S.models[m]; if (M.lit && M.limbs.size() < 2 && (M.sparse || S.fine)) { M.sparse = true; L.push_back(m); } } if (L.empty()) return;
+    std::vector<size_t> L; std::vector<u8> flat; for (size_t m = 0; m < S.models.size(); m++) { LiveSrcModel& M = S.models[m]; if (M.lit && M.limbs.size() < 2 && (M.sparse || S.fine)) { flat.push_back(M.sparse); M.sparse = true; L.push_back(m); } } if (L.empty()) return;
     std::vector<Vec3> wp; std::vector<u32> wi; worldTris(S, wp, wi, nullptr); Bvh B; B.build(wp, wi); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& t : S.items) of[t.model].push_back(&t);
     struct Keep { Mesh m; std::vector<f32> imp; std::vector<u8> hid; }; std::vector<Keep> was; for (size_t m : L) was.push_back({S.models[m].solid, S.models[m].imp, S.models[m].hid});
     const int K = 32; const f32 FAR = 3; std::vector<Vec3> dir; for (int i = 0; i < K; i++) { const f32 u = ((f32)i + 0.5f) / K, a = (f32)i * 2.39996323f, r = sqrtf(u); dir.push_back(Vec3(r * cosf(a), r * sinf(a), sqrtf(mmax(0.02f, 1 - u)))); }
+    // 這一點往外看一圈：in 幾條是從實心的東西裡面打到的、close 幾條跑不出八公分。離牆兩公分以內的板子後面，從哪裡都看不到
+    struct Look { int in = 0, close = 0, n = 0; f32 inv = 0; bool shut() const { return in * 2 > n || close * 10 >= n * 9; } };
+    auto around = [&](Vec3 p, Vec3 z, int step) { Look l; const Vec3 x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(z, x); for (int i = step / 2; i < K; i += step) { const Vec3 &e = dir[(size_t)i], d = x * e.x + y * e.y + z * e.z; const Hit h = B.ray(p + z * 0.003f, d, FAR); l.n++; if (!h.ok()) { l.inv += 1 / FAR; continue; } const Vec3* T = &B.tv[h.tri * 3]; l.in += dot(cross(T[1] - T[0], T[2] - T[0]), d) > 0; l.close += h.t < 0.08f; l.inv += 1 / mmax(h.t, 0.02f); } return l; };
     for (f32 k = 0.3f, lo = 0.02f;; k *= 1.5f, lo *= 1.5f) {
-        size_t n = 0; for (size_t q = 0; q < L.size(); q++) {
-            LiveSrcModel& M = S.models[L[q]]; M.solid = was[q].m; M.imp = was[q].imp; M.hid = was[q].hid; std::vector<f32> lim; const auto& I = of[L[q]];
+        std::vector<std::vector<f32>> lims(L.size()); auto one = [&](size_t q, bool gaps) {
+            LiveSrcModel& M = S.models[L[q]]; std::vector<f32>& lim = lims[q]; const auto& I = of[L[q]];
             auto ask = [&](u32 from) { lim.resize(M.solid.verts()); parallelFor(lim.size() - from, [&](size_t i) { const size_t v = from + i; f32 best = 1e9f; for (auto* t : I) {
-                const f32 sc = len(t->xf.col(0)); const Vec3 p = t->xf.pt(M.solid.p[v]), z = norm(t->xf.nrm(M.solid.n[v])), x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(z, x); f32 inv = 0; int in = 0, close = 0;
-                for (const Vec3& e : dir) { const Vec3 d = x * e.x + y * e.y + z * e.z; const Hit h = B.ray(p + z * 0.003f, d, FAR); if (!h.ok()) { inv += 1 / FAR; continue; } const Vec3* T = &B.tv[h.tri * 3]; in += dot(cross(T[1] - T[0], T[2] - T[0]), d) > 0; close += h.t < 0.05f; inv += 1 / mmax(h.t, 0.02f); }
-                if (in * 2 > K || close == K) continue; best = mmin(best, mclamp(k * (f32)K / inv, lo, 1.0f) / sc); }
-                if (best > 1e8f) best = COVER; else if (!M.imp.empty()) best /= sqrtf(mclamp(M.imp[v], 0.05f, 1.0f)); lim[v] = best; }, 256); };
-            ask(0); splitLong(M.solid, lim, M.imp, M.hid, 200000, ask); n += M.solid.verts();
-        }
-        if (n > 220000 && k < 2) continue; size_t t = 0; for (size_t m : L) t += S.models[m].solid.tris(); if (o.verbose) printf("切細才存得下光：%zu 種東西，最細 %.0f 公分，一共 %zu 個三角形\n", L.size(), lo * 100, t); return;
+                const f32 sc = len(t->xf.col(0)); const Look l = around(t->xf.pt(M.solid.p[v]), norm(t->xf.nrm(M.solid.n[v])), 1); if (!l.shut()) best = mmin(best, mclamp(k * (f32)K / l.inv, lo, 1.0f) / sc); }
+                if (best > 1e8f) best = COVER; else if (!M.imp.empty()) best /= sqrtf(mclamp(M.imp[v], 0.05f, 1.0f));
+                if (gaps && best < COVER) for (auto* t : I) {                  // 補切的點十公分內就有被蓋住的地方：這裡也切到十公分，露出來的那一條兩側比較暗，才存得下
+                    const Vec3 p = t->xf.pt(M.solid.p[v]), z = norm(t->xf.nrm(M.solid.n[v])), x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(z, x); bool by = false; for (int a = 0; a < 8 && !by; a++) by = around(p + (x * cosf((f32)a * TAU / 8) + y * sinf((f32)a * TAU / 8)) * 0.1f, z, 4).shut(); if (by) best = mmin(best, 0.1f / len(t->xf.col(0))); }
+                lim[v] = best; }, 256); };
+            if (!gaps) { M.solid = was[q].m; M.imp = was[q].imp; M.hid = was[q].hid; ask(0); splitLong(M.solid, lim, M.imp, M.hid, 200000, ask); return M.solid.verts(); }
+            // 大平面上兩端都被蓋住的邊：沿路（固定從編號小的那端走，左右兩個三角形才會得到同一個答案，不會裂開）每兩公分半看一次，中間有沒有窄窄的一條露在外面（七到四十公分；石板之間的細縫不算，寬的地方本來就切得到；離眼睛八公尺以上的看不出來，不補）
+            if (!flat[q]) return M.solid.verts(); std::unordered_set<u64> no; auto bare = [&](u32 a, u32 b) {
+                if (a > b) std::swap(a, b); const u64 id = (u64)a << 32 | b; if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; if (no.count(id)) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
+                for (auto* t : I) { const Vec3 p = t->xf.pt(M.solid.p[a]), d = t->xf.pt(M.solid.p[b]) - p, z = norm(t->xf.nrm(g)); const f32 l = len(d); if (l < 0.1f) continue; const int N = mmin(64, (int)(l / 0.025f)); const f32 step = l / (f32)N; int r = 0; for (int i = 1; i <= N; i++) { if (i < N && !around(p + d * ((f32)i / (f32)N), z, 4).shut()) { r++; continue; } if ((f32)r * step > 0.07f && (f32)r * step < 0.4f) return true; r = 0; } }
+                no.insert(id); return false; };
+            splitLong(M.solid, lim, M.imp, M.hid, 200000, ask, bare); return M.solid.verts(); };
+        size_t n = 0; for (size_t q = 0; q < L.size(); q++) n += one(q, false);
+        if (n > o.split && k < 2) continue; size_t t = 0; for (size_t q = 0; q < L.size(); q++) one(q, true); for (size_t m : L) t += S.models[m].solid.tris(); if (o.verbose) printf("切細才存得下光：%zu 種東西，最細 %.0f 公分，一共 %zu 個三角形\n", L.size(), lo * 100, t); return;
     }
 }
 static void foldLight(LiveSrc& S, f32 expo, const LiveGather& o) {
@@ -223,7 +234,7 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
     }
     std::vector<Vec3> glow(lamps ? nv : 0);
     for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (!M.lit) continue; const Mesh& m = M.solid; const size_t n = m.verts(), at = t.light; S.vert.resize(at + n); std::vector<u8> dark(n, 0);
-        for (size_t v = 0; v < n; v++) { Vec3 s, g; f32 w = 0, all = 0; for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[(at + v) * VERT + q]; const f32 c = vw[(at + v) * VERT + q], k = c * mmax(0.0f, 1 - b.inside * 2) * (M.sparse ? msmooth(0.01f, 0.05f, b.open) : 1.0f) * (lum(b.c[0]) + 1e-4f); s += b.c[0] * k; g += b.glow * k; w += k; all += c * (lum(b.c[0]) + 1e-4f); } S.vert[at + v] = w > 0 ? s / w : C[(at + v) * VERT].c[0]; if (lamps) glow[at + v] = w > 0 ? g / w : Vec3(); dark[v] = M.sparse && w < all * 0.02f; }
+        for (size_t v = 0; v < n; v++) { Vec3 s, g; f32 w = 0, all = 0; for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[(at + v) * VERT + q]; const f32 c = vw[(at + v) * VERT + q], k = c * mmax(0.0f, 1 - b.inside * 2) * (M.sparse ? msmooth(0.07f, 0.2f, b.open) : 1.0f) * (lum(b.c[0]) + 1e-4f); s += b.c[0] * k; g += b.glow * k; w += k; all += c * (lum(b.c[0]) + 1e-4f); } S.vert[at + v] = w > 0 ? s / w : C[(at + v) * VERT].c[0]; if (lamps) glow[at + v] = w > 0 ? g / w : Vec3(); dark[v] = M.sparse && w < all * 0.02f; }
         if (lamps) {                                                          // 反彈來的：和網格上的鄰居一起取中間的那個，亮斑就沒了，漸層還在
             std::vector<u32> of(n + 1, 0), nb(m.idx.size() * 2); for (u32 i : m.idx) of[i + 1] += 2; for (size_t v = 0; v < n; v++) of[v + 1] += of[v]; { std::vector<u32> c(of.begin(), of.end() - 1); for (size_t i = 0; i < m.idx.size(); i++) { const size_t T = i / 3 * 3; nb[c[m.idx[i]]++] = m.idx[T + (i + 1) % 3]; nb[c[m.idx[i]]++] = m.idx[T + (i + 2) % 3]; } }
             std::vector<Vec3> b(n); for (size_t v = 0; v < n; v++) b[v] = vmax(S.vert[at + v] - glow[at + v], Vec3(0)); parallelFor(n, [&](size_t v) { if (dark[v]) return; std::vector<std::pair<f32, u32>> L{{lum(b[v]), (u32)v}}; for (u32 i = of[v]; i < of[v + 1]; i++) if (!dark[nb[i]]) L.push_back({lum(b[nb[i]]), nb[i]}); std::sort(L.begin(), L.end()); L.erase(std::unique(L.begin(), L.end()), L.end()); if (L.size() > 2) S.vert[at + v] = glow[at + v] + b[L[L.size() / 2].second]; }, 512);
