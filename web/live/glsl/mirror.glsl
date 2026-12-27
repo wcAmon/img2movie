@@ -21,13 +21,16 @@ bool envEdge(int k, vec3 d, float r) {                                        //
     for (int i = 0; i < 4; i++) v[i] = textureLod(tEnv, vec3(c + g * (float(i) - 1.5), float(k)), 0.0).a; float s = 0.2 * (v.z - v.y); return abs(v.y - v.x) < s && min(abs(v.w - v.z), abs(v.w - v.x)) < s;
 #endif
 }
+// 這個地方烘好的光（有接空間光點的那一道先填好；w 是 -1：不知道）。室內的玻璃，每一張環境圖都在外面：反射的線一離開看得到的範圍就不知道撞到什麼了，不能當成一路通到天空
+vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    // rgb：往反射的方向看大概多亮；w：那個方向看得到幾成天空；envOut：這個地方幾成露天
+vec3 envDim = vec3(1e9);                                                      // 這裡四面八方照過來的光平均多亮（知道的人先填好）。環境圖看不到的多半就在旁邊，不會比它亮很多：屋簷底下照出來的是自己家的牆，不是遠處那扇亮窗
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
-    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 : 1.0; bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
+    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
     for (int i = 1; i <= ENVN; i++) {
         float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r);      // q > 1：比圖上記的遠
         if (in1 && !was) {
             float lo = a, hi = t; for (int j = 0; j < 6; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if (r * envInv(k, X / r) > 1.02 + 0.015 / r) hi = m; else lo = m; }
-            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4;
+            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
         }
         was = in1; a = t;
     }
@@ -35,7 +38,7 @@ vec4 envOne(int k, vec3 P, vec3 R, float lod) {
 }
 vec3 envSee(vec3 P, vec3 R, float lod) {
     vec3 sky = skyL(R); int n = int(uSkyX.z), near = 0; if (n < 1) return mix(uSkyAvg.rgb * 0.25, sky, smoothstep(-0.05, 0.05, R.y)); float w[4], s = 0.0; for (int k = 0; k < 4; k++) { vec3 e = P - uEnv[k].xyz; w[k] = k < n ? 1.0 / sq(0.3 + dot(e, e)) : 0.0; s += w[k]; if (w[k] > w[near]) near = k; }
-    vec4 c = vec4(mix(envTap(near, R, 4.0).rgb, sky, smoothstep(-0.03, 0.03, R.y)), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); } return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色
+    vec4 c = vec4(envIn.w < 0.0 ? mix(min(envTap(near, R, 4.0).rgb, envDim), sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); } return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色，但是不比 envDim 亮；知道這裡烘好的光（envIn）就用它
 }
 vec3 march(vec3 P, vec3 D, float rnd) {                                      // 回傳：打到的東西在畫面上哪裡、可信幾成
     vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(D, 0.0), q; float far = clamp(a.w * 2.5, 2.0, 40.0), t0 = 0.0; if (b.w < 0.0) far = min(far, (a.w - ZN * 1.5) / -b.w); if (far <= 0.0) return vec3(0.0);
