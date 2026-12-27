@@ -5,6 +5,7 @@
 
 #include "../engine/gen/model.h"
 #include "../engine/gfx/render.h"
+#include "../engine/live/gather.h"
 #include "../engine/scene/film.h"
 #include "../engine/scene/moves.h"
 #include "test.h"
@@ -162,4 +163,14 @@ TEST(bake_front, "顯示卡 烘光 空曠的平地上、箱子裡的光點：知
     auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }; const f32 all = lum(b[0].c[0]), up = lum(b[0].c[2]) / all;      // 上半球是天空（1）、下半球是地面反上來的（反照率 0.5 上下）
     CHECK(b[0].inside < 0.02f && b[2].inside < 0.02f, "空曠的地方：%.0f%%、%.0f%% 的光線以為自己在東西裡面", b[0].inside * 100, b[2].inside * 100); CHECK(b[1].inside > 0.95f, "箱子裡面：只有 %.0f%% 知道", b[1].inside * 100);
     CHECK(all > 0.55f && all < 0.95f && up > 0.1f && up < 1.0f, "空曠的地方平均 %.2f（該在 0.55–0.95）、偏上 %.2f（該在 0.1–1.0）", all, up);
+}
+TEST(bake_paving, "顯示卡 擺很多份的鋪面：看得到的那一面在瀏覽器裡和影片一樣亮，不會被石縫裡的暗處拖下去") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":60,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"石塊":{"make":"shape","material":"灰","parts":[{"box":[0.46,0.16,0.26],"round":0.03}]}},"place":[{"model":"石塊","at":[-2.64,0.05,-2.66],"repeat":{"count":12,"step":[0.48,0,0],"rows":20,"rowStep":[0,0,0.28]}}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,0,0],"fov":40}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    LiveSrc S; LiveGather o; o.rays = 128; std::string e; viewLive(F, S); gatherLive(F, S, o); const WalkMap W = walkLive(F, S); focusLive(F, S, W, o); { Renderer R; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } } CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
+    const LiveSrcItem* t = nullptr; for (auto& i : S.items) if (S.models[i.model].name == "石塊" && len(i.xf.col(3) - Vec3(0.24f, 0.05f, 0.14f)) < 0.2f) t = &i; CHECK(t, "找不到中間那塊石頭"); if (!t) return;
+    Renderer R; Stage St; if (!R.init(&e) || !St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = 3;
+    std::vector<BakePoint> p(1); p[0].p = t->xf.col(3) + Vec3(0, 0.082f, 0); p[0].n = Vec3(0, 1, 0); std::vector<BakeLight> b; R.bake(p, 512, b, ro); auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; };
+    Vec3 l[4]; S.grid[0].sample(p[0].p, l); const f32 film = lum(b[0].c[0]), live = lum(liveIrr(l, p[0].n)) * t->cal; CHECK(live > film * 0.85f && live < film * 1.15f, "石頭朝上的那一面：影片 %.2f，瀏覽器 %.2f（校正 %.2f）", film, live, t->cal);
 }
