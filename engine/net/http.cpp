@@ -8,13 +8,17 @@
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0            // 舊的 macOS 沒有這個；SIGPIPE 在 listen() 裡已經關掉
+#endif
 
 namespace i2m {
 namespace {
@@ -22,12 +26,15 @@ std::string lower(std::string s) { for (char& c : s) if (c >= 'A' && c <= 'Z') c
 std::string trim(const std::string& s) { size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); }
 const char* statusText(int s) {
     switch (s) {
-    case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 206: return "Partial Content"; case 304: return "Not Modified"; case 416: return "Range Not Satisfiable";
-    case 400: return "Bad Request"; case 403: return "Forbidden"; case 404: return "Not Found"; case 405: return "Method Not Allowed";
-    case 413: return "Payload Too Large"; case 429: return "Too Many Requests"; case 431: return "Request Header Fields Too Large"; case 503: return "Service Unavailable";
+    case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 206: return "Partial Content"; case 303: return "See Other"; case 304: return "Not Modified"; case 308: return "Permanent Redirect";
+    case 400: return "Bad Request"; case 401: return "Unauthorized"; case 403: return "Forbidden"; case 404: return "Not Found"; case 405: return "Method Not Allowed"; case 409: return "Conflict"; case 413: return "Payload Too Large";
+    case 416: return "Range Not Satisfiable"; case 422: return "Unprocessable Content"; case 429: return "Too Many Requests"; case 431: return "Request Header Fields Too Large"; case 500: return "Internal Server Error";
+    case 501: return "Not Implemented"; case 503: return "Service Unavailable"; case 505: return "HTTP Version Not Supported"; case 507: return "Insufficient Storage";
     default: return "Error";
     }
 }
+bool digits(const std::string& s) { return !s.empty() && s.size() < 19 && s.find_first_not_of("0123456789") == std::string::npos; }
+void prepare(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); fcntl(fd, F_SETFD, FD_CLOEXEC); }      // 不等人；不傳給子程序
 u32 rol(u32 v, int n) { return (v << n) | (v >> (32 - n)); }
 }  // namespace
 
@@ -75,6 +82,10 @@ std::string httpDate() {
     strftime(buf, sizeof buf, "%a, %d %b %Y %H:%M:%S GMT", &g);
     return buf;
 }
+bool sameTag(const std::string& have, const std::string& tag) {
+    for (size_t i = 0; i < have.size();) { size_t e = mmin(have.find(',', i), have.size()); std::string t = trim(have.substr(i, e - i)); if (t.rfind("W/", 0) == 0) t = t.substr(2); if (t == "*" || t == tag) return true; i = e + 1; }
+    return false;
+}
 const char* mimeType(const std::string& path) {
     size_t dot = path.rfind('.');
     std::string e = dot == std::string::npos ? "" : lower(path.substr(dot + 1));
@@ -89,36 +100,35 @@ const char* mimeType(const std::string& path) {
 
 bool NetServer::listen(const std::string& host, int port, std::string* err) {
     signal(SIGPIPE, SIG_IGN);
-    lfd_ = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (lfd_ < 0) { if (err) *err = "開不了 socket"; return false; }
+    auto fail = [&](const std::string& why) { if (err) *err = why; if (lfd_ >= 0) ::close(lfd_); lfd_ = -1; return false; };
+    lfd_ = socket(AF_INET, SOCK_STREAM, 0);
+    if (lfd_ < 0) return fail("開不了 socket");
     int one = 1; setsockopt(lfd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     sockaddr_in a; memset(&a, 0, sizeof a);
     a.sin_family = AF_INET; a.sin_port = htons((u16)port);
     if (host.empty() || host == "0.0.0.0" || host == "*") a.sin_addr.s_addr = htonl(INADDR_ANY);
     else if (host == "localhost") a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    else if (inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) { if (err) *err = "位址要寫成數字（例如 127.0.0.1）：" + host; ::close(lfd_); lfd_ = -1; return false; }
-    if (bind(lfd_, (sockaddr*)&a, sizeof a) < 0) { if (err) *err = "埠 " + std::to_string(port) + " 綁不上（" + strerror(errno) + "）"; ::close(lfd_); lfd_ = -1; return false; }
-    if (::listen(lfd_, 128) < 0) { if (err) *err = "listen 失敗"; ::close(lfd_); lfd_ = -1; return false; }
-    fcntl(lfd_, F_SETFL, fcntl(lfd_, F_GETFL, 0) | O_NONBLOCK);
+    else if (inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) return fail("位址要寫成數字（例如 127.0.0.1）：" + host);
+    if (bind(lfd_, (sockaddr*)&a, sizeof a) < 0) return fail("埠 " + std::to_string(port) + " 綁不上（" + strerror(errno) + "）");
+    if (::listen(lfd_, 512) < 0) return fail("listen 失敗");
+    if (pipe(wake_) != 0) { wake_[0] = wake_[1] = -1; return fail("開不了 pipe"); }
+    prepare(lfd_); prepare(wake_[0]); prepare(wake_[1]);
     socklen_t len = sizeof a; getsockname(lfd_, (sockaddr*)&a, &len);
     port_ = ntohs(a.sin_port);
-    wfd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     return true;
 }
 void NetServer::shutdown() {
     for (auto& c : conns_) { if (c.fd >= 0) ::close(c.fd); if (c.file >= 0) ::close(c.file); }
     conns_.clear();
-    if (lfd_ >= 0) ::close(lfd_);
-    if (wfd_ >= 0) ::close(wfd_);
-    lfd_ = wfd_ = -1;
+    for (int* f : {&lfd_, &wake_[0], &wake_[1]}) { if (*f >= 0) ::close(*f); *f = -1; }
 }
-void NetServer::wake() { u64 one = 1; if (wfd_ >= 0 && ::write(wfd_, &one, 8) < 0) {} }
+void NetServer::wake() { if (wake_[1] >= 0 && ::write(wake_[1], "", 1) < 0) {} }      // 滿了也沒關係：poll() 本來就會醒
 NetServer::Conn* NetServer::find(int id) { for (auto& c : conns_) if (c.id == id && !c.dead) return &c; return nullptr; }
 size_t NetServer::pending(int id) { Conn* c = find(id); return c ? c->waiting() : 0; }
 size_t NetServer::wsCount() const { size_t n = 0; for (auto& c : conns_) if (c.ws && !c.dead) n++; return n; }
 void NetServer::drop(Conn& c) {
     if (c.dead) return;
-    c.dead = true;
+    c.dead = true; c.data.reset();
     if (c.fd >= 0) { ::close(c.fd); c.fd = -1; }
     if (c.file >= 0) { ::close(c.file); c.file = -1; }
     if (c.ws && onWsClose) onWsClose(c.id);
@@ -126,19 +136,25 @@ void NetServer::drop(Conn& c) {
 void NetServer::closeConn(int id) { if (Conn* c = find(id)) { c->closing = true; if (!c->waiting()) drop(*c); } }
 void NetServer::flush(Conn& c) {
     while (!c.dead) {
-        if (c.sent >= c.out.size()) {                                    // 緩衝送完了：檔案還有就再讀一塊
-            c.out.clear(); c.sent = 0;
-            if (!c.left) break;
-            c.out.resize((size_t)mmin<u64>(c.left, 1 << 18)); ssize_t r = ::read(c.file, &c.out[0], c.out.size());
+        iovec v[2]; int k = 0;                                           // 標頭和共用的內容一起送，少一個封包
+        if (c.sent < c.out.size()) v[k++] = {&c.out[c.sent], c.out.size() - c.sent};
+        else if (!c.out.empty()) { if (c.out.capacity() > 1 << 19) std::string().swap(c.out); else c.out.clear(); c.sent = 0; }
+        if (c.data && c.left) v[k++] = {const_cast<char*>(c.data->data()) + c.at, (size_t)c.left};
+        if (!k) {
+            if (!c.left) break;                                          // 都送完了
+            c.out.resize((size_t)mmin<u64>(c.left, 1 << 18)); ssize_t r = ::read(c.file, &c.out[0], c.out.size());      // 檔案還有：再讀一塊
             if (r <= 0) { drop(c); return; }                              // 檔案被截短：長度對不上，只能斷線
-            c.out.resize((size_t)r); c.left -= (u64)r; if (!c.left) { ::close(c.file); c.file = -1; }
+            c.out.resize((size_t)r); c.left -= (u64)r; if (!c.left) { ::close(c.file); c.file = -1; } continue;
         }
-        ssize_t n = send(c.fd, c.out.data() + c.sent, c.out.size() - c.sent, MSG_NOSIGNAL);
-        if (n > 0) { c.sent += (size_t)n; c.active = nowSec(); }
+        msghdr m; memset(&m, 0, sizeof m); m.msg_iov = v; m.msg_iovlen = (decltype(m.msg_iovlen))k; ssize_t n = sendmsg(c.fd, &m, MSG_NOSIGNAL);
+        if (n > 0) { const size_t a = mmin((size_t)n, c.out.size() - c.sent), b = (size_t)n - a; c.sent += a; if (b) { c.at += b; c.left -= b; if (!c.left) c.data.reset(); } c.active = nowSec(); }
+        else if (n < 0 && errno == EINTR) continue;
         else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
         else { drop(c); return; }
     }
-    if (!c.dead && !c.waiting() && c.closing) drop(c);
+    if (c.dead || c.waiting()) return;
+    if (!c.ws) c.due = 0;
+    if (c.closing) { if (c.drain) { ::shutdown(c.fd, SHUT_WR); c.due = nowSec() + 2; } else drop(c); }
 }
 bool NetServer::wsSend(int id, const void* data, size_t n, bool text) {
     Conn* c = find(id);
@@ -154,82 +170,102 @@ bool NetServer::wsSend(int id, const void* data, size_t n, bool text) {
     flush(*c);
     return true;
 }
+namespace {
+// 一個要求的開頭（到空白行）。回 0＝看得懂，不然是該回的狀態碼。寫法含糊的一律不收：
+// 前面的反向代理和我們對「這個要求到哪裡結束」看法不同的話，就會有人在裡面夾帶第二個要求。
+int parseHead(const std::string& in, size_t end, HttpRequest& q, size_t* need, bool* close) {
+    size_t le = in.find("\r\n"); const std::string line = in.substr(0, le); const size_t a = line.find(' '), b = line.rfind(' ');
+    for (char c : line) if ((u8)c < 0x20 || c == 0x7f) return 400;
+    if (a == std::string::npos || a == b || !a) return 400;
+    const std::string v = line.substr(b + 1); std::string t = line.substr(a + 1, b - a - 1); q.method = line.substr(0, a);
+    if (v != "HTTP/1.1" && v != "HTTP/1.0") return v.rfind("HTTP/", 0) == 0 ? 505 : 400;
+    if (t.rfind("http://", 0) == 0 || t.rfind("https://", 0) == 0) { const size_t k = t.find('/', t.find("://") + 3); t = k == std::string::npos ? "/" : t.substr(k); }
+    if (t.empty() || (t[0] != '/' && t != "*") || t.find(' ') != std::string::npos) return 400;
+    const size_t w = t.find('?'); q.path = t.substr(0, w); q.query = w == std::string::npos ? "" : t.substr(w + 1);
+    for (size_t ls = le + 2; ls < end;) {
+        size_t e = in.find("\r\n", ls); if (e == std::string::npos || e > end) e = end; const std::string h = in.substr(ls, e - ls); ls = e + 2; const size_t k = h.find(':');
+        if (k == std::string::npos || !k || h.find_first_of(" \t") < k) return 400;
+        for (char c : h) if (((u8)c < 0x20 && c != '\t') || c == 0x7f) return 400;
+        const std::string n = lower(h.substr(0, k)), x = trim(h.substr(k + 1)); auto it = q.headers.find(n);
+        if (it == q.headers.end()) q.headers[n] = x; else if (n == "content-length" || n == "host") return 400; else it->second += (n == "cookie" ? "; " : ", ") + x;
+    }
+    if (q.headers.count("transfer-encoding")) return 501;                // 不收分段的內容：瀏覽器送檔案都會寫長度
+    const std::string cl = q.header("content-length"), con = lower(q.header("connection")); *need = 0;
+    if (q.headers.count("content-length")) { if (!digits(cl)) return 400; *need = (size_t)strtoull(cl.c_str(), nullptr, 10); }
+    *close = v == "HTTP/1.0" ? con.find("keep-alive") == std::string::npos : con.find("close") != std::string::npos; return 0;
+}
+// Range：回 200（整份）、206（其中一段）、416（要的那段不存在）。一次要好幾段的不支援，直接給整份
+int cutRange(const std::string& r, u64 size, u64* at, u64* n) {
+    if (r.rfind("bytes=", 0) != 0 || !size) return 200; const size_t d = r.find('-', 6); if (d == std::string::npos) return 200; const std::string a = r.substr(6, d - 6), b = r.substr(d + 1);
+    if ((!a.empty() && !digits(a)) || (!b.empty() && !digits(b)) || (a.empty() && b.empty())) return 200;
+    const u64 x = a.empty() ? 0 : strtoull(a.c_str(), nullptr, 10), y = b.empty() ? size - 1 : strtoull(b.c_str(), nullptr, 10);
+    if (a.empty()) { if (!y) return 416; *at = y >= size ? 0 : size - y; *n = size - *at; return 206; }
+    if (!b.empty() && y < x) return 200; if (x >= size) return 416; *at = x; *n = mmin<u64>(y, size - 1) - x + 1; return 206;
+}
+}  // namespace
+
+void NetServer::refuse(Conn& c, int status) {
+    c.out += "HTTP/1.1 " + std::to_string(status) + " " + statusText(status) + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.in.clear(); c.now.reset(); c.closing = c.drain = true; flush(c);
+}
+void NetServer::respond(Conn& c, HttpResponse& rs) {
+    int fd = -1; u64 at = 0, n = rs.body.size(), size = 0; bool part = false;
+    if (!rs.file.empty()) {
+        struct stat st; fd = ::open(rs.file.c_str(), O_RDONLY | O_CLOEXEC); rs.data.reset();
+        if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { if (fd >= 0) ::close(fd); fd = -1; rs.status = 404; rs.body = "沒有這個檔案"; n = rs.body.size(); } else { size = (u64)st.st_size; part = true; }
+    } else if (rs.data) { size = rs.data->size(); part = true; }
+    std::string more;
+    if (part) {                                                          // 檔案或共用的內容：看有沒有只要其中一段
+        n = size; more = "Accept-Ranges: bytes\r\n"; std::string tag; for (auto& h : rs.headers) if (h.first == "ETag") tag = h.second;
+        if (rs.status == 200 && !c.range.empty() && (c.ifRange.empty() || c.ifRange == tag)) rs.status = cutRange(c.range, size, &at, &n);
+        if (rs.status == 206) more += "Content-Range: bytes " + std::to_string(at) + "-" + std::to_string(at + n - 1) + "/" + std::to_string(size) + "\r\n";
+        if (rs.status == 416) { more += "Content-Range: bytes */" + std::to_string(size) + "\r\n"; n = 0; }
+    }
+    std::string head = "HTTP/1.1 " + std::to_string(rs.status) + " " + statusText(rs.status) + "\r\nDate: " + httpDate() + "\r\nServer: img2movie\r\n";
+    if (rs.status == 204 || rs.status == 304) n = 0; else head += "Content-Type: " + rs.type + "\r\nContent-Length: " + std::to_string(n) + "\r\n";      // 這兩種依規定沒有內容
+    head += "X-Content-Type-Options: nosniff\r\n" + more; for (auto& h : rs.headers) head += h.first + ": " + h.second + "\r\n";
+    c.out += head + (c.last ? "Connection: close\r\n\r\n" : "Connection: keep-alive\r\n\r\n"); if (c.head) n = 0;
+    if (fd >= 0) { if (n) { lseek(fd, (off_t)at, SEEK_SET); c.file = fd; c.left = n; } else ::close(fd); }
+    else if (rs.data) { if (n) { c.data = rs.data; c.at = (size_t)at; c.left = n; } }
+    else if (n) c.out += rs.body;
+    if (c.last) c.closing = true;
+    c.due = nowSec() + 120 + (f64)n / 1024;                               // 收得很慢的人：平均每秒不到 1 KB 就不等了
+    flush(c);
+}
+void NetServer::reply(int id, HttpResponse& r) { Conn* c = find(id); if (!c || !c->later) return; c->later = false; respond(*c, r); if (!c->dead && !c->waiting() && !c->in.empty()) handleHttp(*c); }
 void NetServer::handleHttp(Conn& c) {
-    for (;;) {
-        if (!c.in.empty() && (c.in[0] < 'A' || c.in[0] > 'Z') && c.in[0] != '\r') { drop(c); return; }      // 不是 HTTP：Safari 會先試 https，送來的是加密連線的開頭。馬上斷，它才會立刻改走 http；等標頭的話要空等十秒
-        size_t end = c.in.find("\r\n\r\n");
-        if (end == std::string::npos) { if (c.in.size() > 16384) { c.out += "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.closing = true; flush(c); } return; }
-        HttpRequest rq; rq.conn = c.id; rq.peer = c.peer;
-        size_t ls = 0, le = c.in.find("\r\n");
-        std::string line = c.in.substr(0, le);
-        size_t s1 = line.find(' '), s2 = line.rfind(' ');
-        bool bad = s1 == std::string::npos || s2 == s1;
-        if (!bad) {
-            rq.method = line.substr(0, s1);
-            std::string target = line.substr(s1 + 1, s2 - s1 - 1);
-            size_t q = target.find('?');
-            rq.path = q == std::string::npos ? target : target.substr(0, q);
-            rq.query = q == std::string::npos ? "" : target.substr(q + 1);
+    while (!c.dead && !c.closing && !c.later && !c.waiting()) {          // 上一個還沒送完就先不做下一個：一直要、又不收的人，只會塞住自己
+        if (!c.now) {
+            while (c.in.size() > 1 && c.in[0] == '\r' && c.in[1] == '\n') c.in.erase(0, 2);
+            if (c.in.empty()) { c.due = 0; return; }
+            if ((c.in[0] < 'A' || c.in[0] > 'Z') && c.in[0] != '\r') { drop(c); return; }      // 不是 HTTP：Safari 會先試 https，送來的是加密連線的開頭。馬上斷，它才會立刻改走 http；等標頭的話要空等十秒
+            if (!c.due) c.due = nowSec() + 15;                            // 標頭要在 15 秒內到齊（不管他是不是一次送一個字）
+            const size_t end = c.in.find("\r\n\r\n");
+            if (end == std::string::npos ? c.in.size() > 16384 : end > 16384) return refuse(c, 431);
+            if (end == std::string::npos) return;
+            auto q = std::make_shared<HttpRequest>(); q->conn = c.id; q->peer = c.peer;
+            if (const int bad = parseHead(c.in, end, *q, &c.need, &c.last)) return refuse(c, bad);
+            if (c.need > (bodyLimit ? bodyLimit(*q) : maxBody)) return refuse(c, 413);
+            c.in.erase(0, end + 4); c.now = q; c.head = q->method == "HEAD"; c.range = q->header("range"); c.ifRange = q->header("if-range"); c.due = nowSec() + 30 + (f64)c.need / 4096;
+            if (c.in.size() < c.need && lower(q->header("expect")) == "100-continue") { c.out += "HTTP/1.1 100 Continue\r\n\r\n"; const f64 due = c.due; flush(c); if (c.dead) return; c.due = due; }
         }
-        ls = le + 2;
-        while (ls < end) {
-            le = c.in.find("\r\n", ls);
-            if (le == std::string::npos || le > end) le = end;
-            std::string h = c.in.substr(ls, le - ls);
-            size_t colon = h.find(':');
-            if (colon != std::string::npos) rq.headers[lower(trim(h.substr(0, colon)))] = trim(h.substr(colon + 1));
-            ls = le + 2;
-        }
-        size_t need = 0;
-        std::string cl = rq.header("content-length");
-        if (!cl.empty()) need = (size_t)strtoull(cl.c_str(), nullptr, 10);
-        if (need > maxBody) { c.out += "HTTP/1.1 413 Payload Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.closing = true; flush(c); return; }
-        if (c.in.size() < end + 4 + need) return;          // 內容還沒到齊
-        rq.body = c.in.substr(end + 4, need);
-        c.in.erase(0, end + 4 + need);
-        if (bad) { c.out += "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.closing = true; flush(c); return; }
+        if (c.in.size() < c.need) return;                                 // 內容還沒到齊
+        const std::shared_ptr<HttpRequest> rq = c.now; c.now.reset(); rq->body = c.in.substr(0, c.need); c.in.erase(0, c.need); c.need = 0; c.due = 0;
         // WebSocket 升級
-        if (lower(rq.header("upgrade")) == "websocket" && !rq.header("sec-websocket-key").empty()) {
-            if (onWsAccept && onWsAccept(rq)) {
-                std::string acc = sha1(rq.header("sec-websocket-key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-                c.out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + base64((const u8*)acc.data(), acc.size()) + "\r\n\r\n";
-                c.ws = true;
-                flush(c);
-                if (!c.dead && onWsOpen) onWsOpen(c.id, rq);
-                if (!c.dead && !c.in.empty()) handleWs(c);
-                return;
-            }
-            c.out += "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.closing = true; flush(c); return;
+        if (lower(rq->header("upgrade")) == "websocket" && !rq->header("sec-websocket-key").empty()) {
+            if (!onWsAccept || !onWsAccept(*rq)) return refuse(c, 403);
+            const std::string acc = sha1(rq->header("sec-websocket-key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+            c.out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + base64((const u8*)acc.data(), acc.size()) + "\r\n\r\n";
+            c.ws = true; flush(c);
+            if (!c.dead && onWsOpen) onWsOpen(c.id, *rq);
+            if (!c.dead && !c.in.empty()) handleWs(c);
+            return;
         }
         HttpResponse rs;
-        if (rq.method != "GET" && rq.method != "HEAD" && rq.method != "POST" && rq.method != "OPTIONS") rs.status = 405;
-        else if (onHttp) onHttp(rq, rs);
+        if (rq->method != "GET" && rq->method != "HEAD" && rq->method != "POST" && rq->method != "OPTIONS") rs.status = 405;
+        else if (onHttp) onHttp(*rq, rs);
         else rs.status = 404;
-        bool close = lower(rq.header("connection")) == "close";
-        int fd = -1; u64 flen = 0;
-        if (!rs.file.empty()) {                                          // 檔案：看有沒有要求其中一段
-            struct stat st; fd = ::open(rs.file.c_str(), O_RDONLY | O_CLOEXEC);
-            if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { if (fd >= 0) ::close(fd); fd = -1; rs.status = 404; rs.body = "沒有這個檔案"; }
-            else {
-                u64 size = (u64)st.st_size, a = 0, b = size ? size - 1 : 0; flen = size; std::string r = rq.header("range"); rs.headers.push_back({"Accept-Ranges", "bytes"});
-                if (r.rfind("bytes=", 0) == 0 && size) {
-                    size_t d = r.find('-', 6); std::string s0 = r.substr(6, d == std::string::npos ? std::string::npos : d - 6), s1 = d == std::string::npos ? "" : r.substr(d + 1);
-                    if (s0.empty() && !s1.empty()) { u64 k = strtoull(s1.c_str(), nullptr, 10); a = k >= size ? 0 : size - k; } else { a = strtoull(s0.c_str(), nullptr, 10); if (!s1.empty()) b = mmin<u64>(b, strtoull(s1.c_str(), nullptr, 10)); }
-                    if (a >= size || a > b) { ::close(fd); fd = -1; flen = 0; rs.status = 416; rs.body.clear(); rs.headers.push_back({"Content-Range", "bytes */" + std::to_string(size)}); }
-                    else { rs.status = 206; flen = b - a + 1; rs.headers.push_back({"Content-Range", "bytes " + std::to_string(a) + "-" + std::to_string(b) + "/" + std::to_string(size)}); lseek(fd, (off_t)a, SEEK_SET); }
-                }
-            }
-        }
-        std::string head = "HTTP/1.1 " + std::to_string(rs.status) + " " + statusText(rs.status) + "\r\nDate: " + httpDate() + "\r\nServer: img2movie\r\nContent-Type: " + rs.type +
-                           "\r\nContent-Length: " + std::to_string(fd >= 0 ? flen : (u64)rs.body.size()) + "\r\nX-Content-Type-Options: nosniff\r\n";
-        for (auto& h : rs.headers) head += h.first + ": " + h.second + "\r\n";
-        head += close ? "Connection: close\r\n\r\n" : "Connection: keep-alive\r\n\r\n";
-        c.out += head;
-        if (fd >= 0) { if (rq.method == "HEAD" || !flen) ::close(fd); else { c.file = fd; c.left = flen; } }
-        else if (rq.method != "HEAD") c.out += rs.body;
-        if (close) c.closing = true;
-        flush(c);
-        if (c.dead || c.closing || c.left) return;                       // 檔案還沒送完：下一個要求等送完再處理
+        if (rs.later) { c.later = true; return; }
+        respond(c, rs);
     }
 }
 void NetServer::handleWs(Conn& c) {
@@ -263,22 +299,26 @@ void NetServer::handleWs(Conn& c) {
 void NetServer::poll(int timeoutMs) {
     std::vector<pollfd> fds;
     std::vector<size_t> idx;          // fds[k+2] 是 conns_ 的第幾個（這一輪裡 conns_ 只會從後面加，不會刪）
-    fds.push_back({lfd_, POLLIN, 0});
-    fds.push_back({wfd_, POLLIN, 0});
-    for (size_t i = 0; i < conns_.size(); i++) if (!conns_[i].dead) { fds.push_back({conns_[i].fd, (short)(POLLIN | (conns_[i].waiting() ? POLLOUT : 0)), 0}); idx.push_back(i); }
-    int r = ::poll(fds.data(), fds.size(), timeoutMs);
-    f64 now = nowSec();
+    fds.push_back({full_ ? -1 : lfd_, POLLIN, 0});
+    fds.push_back({wake_[0], POLLIN, 0});
+    for (size_t i = 0; i < conns_.size(); i++) { const Conn& c = conns_[i]; if (c.dead) continue; const bool send = c.waiting() > 0, recv = c.ws || (!send && !c.later); fds.push_back({c.fd, (short)((recv ? POLLIN : 0) | (send ? POLLOUT : 0)), 0}); idx.push_back(i); }
+    int r = ::poll(fds.data(), (nfds_t)fds.size(), full_ ? mmin(timeoutMs, 50) : timeoutMs);
+    f64 now = nowSec(); full_ = false;
     if (r > 0) {
-        if (fds[1].revents & POLLIN) { u64 v; while (::read(wfd_, &v, 8) == 8) {} }
+        if (fds[1].revents & POLLIN) { char v[256]; while (::read(wake_[0], v, sizeof v) == (ssize_t)sizeof v) {} }
         if (fds[0].revents & POLLIN) for (;;) {
             sockaddr_in a; socklen_t len = sizeof a;
-            int fd = accept4(lfd_, (sockaddr*)&a, &len, SOCK_CLOEXEC);
-            if (fd < 0) break;
-            size_t live = 0; for (auto& c : conns_) if (!c.dead) live++;
-            char ip[64] = "?"; inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
-            if (live >= maxConns || (onAccept && !onAccept(ip))) { ::close(fd); continue; }
-            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+            int fd = accept(lfd_, (sockaddr*)&a, &len);
+            if (fd < 0) { if (errno == EINTR || errno == ECONNABORTED) continue; full_ = errno == EMFILE || errno == ENFILE; break; }
+            const bool local = (ntohl(a.sin_addr.s_addr) >> 24) == 127; char ip[64] = "?"; inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
+            size_t live = 0, same = 0; Conn* old = nullptr; for (auto& c : conns_) if (!c.dead) { live++; same += c.peer == ip; if (!c.ws && !c.later && !c.waiting() && c.in.empty() && !c.now && (!old || c.active < old->active)) old = &c; }
+            if (live >= maxConns && old) { drop(*old); live--; }           // 滿了：先請最久沒說話的人離開
+            if (live >= maxConns || (maxPerIp && !local && same >= maxPerIp) || (onAccept && !onAccept(ip))) { ::close(fd); continue; }
+            prepare(fd);
             int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+#ifdef SO_NOSIGPIPE
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
             Conn c; c.fd = fd; c.id = nextId_++; c.born = c.active = now;
             c.peer = ip;
             conns_.push_back(std::move(c));
@@ -287,22 +327,21 @@ void NetServer::poll(int timeoutMs) {
             const pollfd f = fds[k + 2];
             if (!f.revents || conns_[idx[k]].dead) continue;          // 可能在這一輪稍早被別的回呼關掉
             if ((f.revents & (POLLERR | POLLHUP | POLLNVAL)) && !(f.revents & POLLIN)) { drop(conns_[idx[k]]); continue; }
-            if (f.revents & POLLOUT) { Conn& w = conns_[idx[k]]; bool was = w.left > 0; flush(w); if (!w.dead && was && !w.left && !w.ws && !w.in.empty()) handleHttp(w); }
-            if (conns_[idx[k]].dead || !(f.revents & POLLIN)) continue;
             Conn& c = conns_[idx[k]];
-            char buf[65536];
+            if (f.revents & POLLOUT) { flush(c); if (!c.dead && !c.ws && !c.waiting() && !c.in.empty()) handleHttp(c); }
+            if (c.dead || !(f.revents & POLLIN)) continue;
+            char buf[65536]; const size_t most = c.ws ? maxBody + 65536 : c.need + 16384 + sizeof buf;      // 一般的要求：先收這麼多，處理完再收後面的
             for (;;) {
                 ssize_t n = recv(c.fd, buf, sizeof buf, 0);
-                if (n > 0) { c.in.append(buf, (size_t)n); c.active = now; if (c.in.size() > maxBody + 65536) { drop(c); break; } if ((size_t)n < sizeof buf) break; }
+                if (n > 0) { c.active = now; if (c.drain) { if ((size_t)n < sizeof buf) break; continue; } c.in.append(buf, (size_t)n); if (c.in.size() > most) { if (c.ws) drop(c); break; } if ((size_t)n < sizeof buf) break; }
                 else if (n == 0) { drop(c); break; }
-                else { if (errno != EAGAIN && errno != EWOULDBLOCK) drop(c); break; }
+                else { if (errno == EINTR) continue; if (errno != EAGAIN && errno != EWOULDBLOCK) drop(c); break; }
             }
-            if (c.dead) continue;
-            if (c.ws) handleWs(c); else if (!c.left) handleHttp(c);
+            if (c.dead || c.drain) continue;
+            if (c.ws) handleWs(c); else handleHttp(c);
         }
     }
-    // 逾時：HTTP 連線 30 秒沒動靜就關；送不完標頭的 10 秒
-    for (auto& c : conns_) if (!c.dead && !c.ws && (now - c.active > 30 || (!c.in.empty() && now - c.born > 10 && c.in.find("\r\n\r\n") == std::string::npos && now - c.active > 10))) drop(c);
+    for (auto& c : conns_) if (!c.dead && !c.ws && !c.later && (now - c.active > 30 || (c.due && now > c.due))) drop(c);      // 30 秒沒動靜，或超過這一步的期限
     conns_.erase(std::remove_if(conns_.begin(), conns_.end(), [](const Conn& c) { return c.dead; }), conns_.end());
 }
 

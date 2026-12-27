@@ -1,4 +1,4 @@
-// 每一格共用的數值（C 端：render.mjs 的 FRAME）
+// 每一格共用的數值（C++ 那邊是 engine/web/render.h 的 Frame：次序、大小要一樣）
 layout(std140) uniform Frame {
     mat4 uVP, uPrevVP, uInvVP, uSunVP;                                        // uVP 帶著次像素偏移；uSunVP：世界 → 太陽影子圖的 0..1
     vec4 uCam;                                                                // 位置、時間

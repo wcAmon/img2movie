@@ -3,7 +3,9 @@
 #extension GL_EXT_buffer_reference2 : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#ifndef SOFT
 #extension GL_EXT_ray_query : require
+#endif
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_EXT_shader_image_load_formatted : require
 
@@ -33,7 +35,20 @@ layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Mat
 struct Lamp { vec4 p, e, d; };         // 位置與半徑；強度 rgb（照度＝強度 / 距離²）與內錐角的 cos；方向與外錐角的 cos（-1：四面八方）
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer LampBuf { Lamp v[]; };
 
+#ifdef SOFT                                                          // 沒有光追電路：樹放在緩衝區裡（engine/gfx/soft.h）
+const uint S_NONE = 0xffffffffu, S_LEAF = 0x80000000u; const int S_STACK = 128;
+struct SNode { vec4 lx, hx, ly, hy, lz, hz; uvec4 c; };
+struct STri { vec3 a, b, c; uint prim; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer SNodes { SNode v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer STris { STri v[]; };
+struct SInst { vec4 w0, w1, w2, o0, o1, o2; SNodes n; STris t; uint id, mask, pad0, pad1; };
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer SInsts { SInst v[]; };
+#ifdef METAL
+layout(set = 0, binding = 0) uniform SPad { uint x; } sPad;          // 參數緩衝區照宣告的次序排（tools/msl.cmake）：第一格要有東西佔著
+#endif
+#else
 layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
+#endif
 layout(set = 0, binding = 1, scalar) uniform FrameU {
     vec4 camPos, camR, camU, camF;      // pos.w 光圈半徑；R、U 已乘上半個視野的正切；F.w 對焦距離
     vec4 prvPos, prvR, prvU, prvF;
@@ -51,6 +66,9 @@ layout(set = 0, binding = 1, scalar) uniform FrameU {
     vec4 skyAvg;                        // 天空的平均亮度（給霧與遠處反彈的估計）
     LampBuf lamps; uint nLamps, glow0;  // 燈；烘光時從第 glow0 個開始是發亮的東西
     vec4 sky2;                          // 星星的亮度、看不看得到太陽圓盤
+#ifdef SOFT
+    SNodes sTop; SInsts sWho;
+#endif
 } F;
 layout(set = 0, binding = 2) uniform sampler3D tN;      // 梯度噪聲：值、梯度
 layout(set = 0, binding = 3) uniform sampler3D tW;      // 胞狀噪聲：最近距離、梯度

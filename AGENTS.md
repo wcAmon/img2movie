@@ -132,6 +132,8 @@ img2movie list                                           # 所有生成器、角
 ```sh
 img2movie pack films/名字/film.json            # 做出 films/名字/walk/：一個完整的靜態網站
 img2movie walk films/名字/film.json            # 本機打開；在頁面上存的鏡頭會進 films/名字/cameras/
+img2movie export site films/名字/film.json --out 資料夾      # 自己架的網站：清單、播放、分享、上傳管理。怎麼架看裡面的 README.md
+img2movie export scene films/名字/film.json --out 名字.i2m --about "一兩句說明"      # 只要這個場景：一個檔，從網站的管理頁上傳
 ```
 
 - **先把影片做好再打包。** 打包會照影片的鏡頭和角色的路線，決定哪裡留得細、哪裡走得到。改了場景就要重打包。
@@ -142,6 +144,18 @@ img2movie walk films/名字/film.json            # 本機打開；在頁面上�
 - 做完會列出「和影片不一樣的地方」。常見的：會動的燈照得到東西但石頭不會替它擋光；材質超過 680 種放不下。
 - 出現「少了一個零件」就是打包漏了影片裡看得到的東西（每次都會數一遍）：照它說的位置放大看，把那個零件做大一點、或和旁邊的併成一塊再打包。
 - **一定要自己走一遍**：`walk` 打開，按 2 走到每個角落、按 4 繞著每個角色看、暫停等畫面變細，再拿影片同一秒的 `look` 並排比。
+
+## 放進 Nomen Land 的房間
+
+```sh
+img2movie export nomen --out 房間                          # 房間/room/：整包放進 living room（每一間都一樣）
+img2movie export scene films/名字/film.json --out 名字.i2m  # 先 pack 過；進房間後在大廳按「場景管理」上傳
+```
+
+- 引擎和頁面在套件裡，場景在房間的資料庫裡：加場景、改場景只要上傳 `.i2m`，不必換版本。
+- 這個指令只寫檔案，不碰帳號。放進房間由 agent 用自己的 Nomen Land 身分做：先放試播房，主人看過、說可以才公開。
+- 上傳很慢（平台一則訊息只收 4 KiB）：4 MB 大約 5 分半。可以斷，再選同一個檔就接著傳；幾個人一起傳同一個檔會更快。
+- 房間怎麼運作、怎麼改、怎麼測：`web/nomen/dev/README.md`。
 
 ## Blender
 
