@@ -19,7 +19,7 @@ export async function compile(src) {
 // 開一份引擎、收包和排清單。這兩個函式的原始碼也會整段搬進背景執行緒，所以裡面不能用到外面的東西。背景那一份碰不到顯示卡，插座是空的
 async function start(mod, sock = null) {
   let x = null; const imp = { gl: sock ? sock.calls : {}, page: { now: () => performance.now(), fail: (p, n) => { throw new Error(new TextDecoder().decode(new Uint8Array(x.memory.buffer).slice(p, p + n))); } } };
-  for (const { module: m, name: k } of WebAssembly.Module.imports(mod)) { const o = imp[m] = imp[m] || {}; if (!o[k]) o[k] = k === "proc_exit" ? (c) => { throw new Error("引擎停了 " + c); } : () => 0; } x = (await WebAssembly.instantiate(mod, imp)).exports; if (sock) sock.memory = x.memory; x._initialize(); return x;
+  for (const { module: m, name: k } of WebAssembly.Module.imports(mod)) { const o = imp[m] = imp[m] || {}; if (!o[k]) o[k] = k === "proc_exit" ? (c) => { throw new Error("引擎停了 " + c); } : () => 0; } x = (await WebAssembly.instantiate(mod, imp)).exports; if (sock) sock.memory = x.memory; x._initialize(); x.release(x.alloc((sock ? 64 : 96) << 20)); return x;      // 一次先要夠記憶體：一點一點長大，每長一次瀏覽器就可能停下來收垃圾（慢的手機一次一秒）
 }
 function packer(X) {
   return {
