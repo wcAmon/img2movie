@@ -66,6 +66,11 @@ std::vector<std::string> checkMoves(const Film& F, int* people) {
                 if (best > 0.15f) out.push_back(who + sec(at) + "起" + PT[k][1] + "貼著地滑了 " + cm(best) + "。走路要用 path，或讓片段自己走；兩段接起來的地方，前一段先停穩");
                 if (deep > 0) out.push_back(who + sec(din) + PT[k][1] + "陷進地裡 " + cm(deep));
             }
+            // 片段播完會停在最後一格（活著的人會呼吸，不會整個人一動也不動）：停下來的時候有一隻腳還在半空
+            for (int i = 1, c = 0; i < N; i++) {
+                f32 mv = 0; for (int k = 0; k < NPT; k++) mv = mmax(mv, len(t.p(i, k) - t.p(i - 1, k))); c = mv < 0.0003f ? c + 1 : 0; const f32 a = high(i, TOEL), b = high(i, TOER); const Vec3 h = t.p(i, HIPS);
+                if (c == 10 && fabsf(a - b) > 0.06f && h.y - mmin(t.p(i, TOEL).y, t.p(i, TOER).y) > 1.2f * dist(h, t.p(i, HEAD))) { out.push_back(who + sec(i - 10) + "片段播完，整個人停在半路上：" + (a > b ? "左腳" : "右腳") + "還離地 " + cm(mmax(a, b)) + "。後面接一段（idle、另一個片段），或在那之前換鏡頭"); break; }
+            }
             for (int i = 0, c = 0; i < N; i++) {
                 const f32 a = high(i, TOEL), b = high(i, TOER), lo = mmin(a, b); const bool hang = lo > 0.12f && t.p(i, HIPS).y - mmin(t.p(i, TOEL).y, t.p(i, TOER).y) > 0.6f * dist(t.p(i, HIPS), t.p(i, HEAD)) / 0.62f; c = hang ? c + 1 : 0;
                 if (c == 20) { out.push_back(who + sec(i - 19) + "起兩隻腳都懸空 " + cm(lo) + "。站在東西上面的話，那個東西的 place 要寫 \"floor\": true"); break; }

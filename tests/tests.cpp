@@ -20,7 +20,7 @@
 
 static std::string gFilm = "films/ruins/film.json";
 
-static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles", "outfits", "motions", "street"};
+static const char* EX[] = {"objects", "night", "water-glass", "vehicles", "people", "motion-props", "blender", "parts", "styles", "outfits", "motions", "street", "cinema", "runner"};
 static std::string ex(const std::string& n) { return joinPath(I2M_ROOT, "examples/" + n + "/film.json"); }
 
 TEST(json1, "json 註解、結尾逗號、往返") {
