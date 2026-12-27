@@ -17,8 +17,8 @@
 2144080626 2845 engine/live/comb.cpp
 2283560737 1136 engine/live/comb.h
 3083269089 956 engine/live/format.h
-1533730208 35507 engine/live/live.cpp
-2523919112 9336 engine/live/live.h
+3912054213 36644 engine/live/live.cpp
+1646679288 9542 engine/live/live.h
 149436798 14119 engine/live/meshcodec.cpp
 1247943978 1374 engine/live/meshcodec.h
 2733543357 22628 engine/live/pack.cpp
@@ -40,7 +40,7 @@
 267020802 434 engine/web/page.h
 2866531086 16528 engine/web/people.cpp
 3024147004 6609 engine/web/people.h
-1780595293 26455 engine/web/player.cpp
+1196980706 26615 engine/web/player.cpp
 3916937263 8065 engine/web/player.h
 3452816404 43371 engine/web/render.cpp
 3811226601 7829 engine/web/render.h
@@ -52,7 +52,7 @@
 3659444250 5121 web/live/glsl/cast.vert.glsl
 2541826068 6145 web/live/glsl/castlit.glsl
 301547068 815 web/live/glsl/castz.frag.glsl
-195215412 6306 web/live/glsl/clear.frag.glsl
+1140756924 6497 web/live/glsl/clear.frag.glsl
 2741932907 720 web/live/glsl/dofa.frag.glsl
 4031974687 1355 web/live/glsl/dofg.frag.glsl
 3252119983 768 web/live/glsl/doft.frag.glsl
@@ -80,11 +80,11 @@
 2951560555 410 web/live/glsl/lens.glsl
 1421216479 8367 web/live/glsl/light.frag.glsl
 3033844319 1875 web/live/glsl/mats.glsl
-835858676 10714 web/live/glsl/mirror.glsl
+740761730 11110 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl
 870038791 15 web/live/glsl/none.frag.glsl
 1405883488 5591 web/live/glsl/plant.frag.glsl
-166944573 7176 web/live/glsl/plant.vert.glsl
+338585285 7194 web/live/glsl/plant.vert.glsl
 1612965399 2511 web/live/glsl/post.frag.glsl
 4129350665 536 web/live/glsl/probe.frag.glsl
 407282081 142 web/live/glsl/screen.glsl
