@@ -16,8 +16,8 @@ Holes holes(const Mesh& a, const Mesh& b, size_t N = 60000) {
     Bvh A, B; A.build(a.p, a.idx); B.build(b.p, b.idx); const size_t nt = a.tris(); std::vector<f64> sum(nt); f64 s = 0; for (size_t i = 0; i < nt; i++) { const Vec3 p = a.p[a.idx[i * 3]]; s += len(cross(a.p[a.idx[i * 3 + 1]] - p, a.p[a.idx[i * 3 + 2]] - p)); sum[i] = s; }
     struct Sum { size_t n = 0, deep = 0, dark = 0; }; std::vector<Sum> part((N + 1023) / 1024); auto side = [](const Mesh& m, const u32* t) { return m.n[t[0]] + m.n[t[1]] + m.n[t[2]]; };
     parallelFor(part.size(), [&](size_t bl) { Sum& q = part[bl]; for (size_t i = bl * 1024; i < mmin(N, bl * 1024 + 1024); i++) {
-        const u32 h = hash3((u32)i, 7, 31); const size_t t = mmin(nt - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), ((f64)i + hashf(h)) / (f64)N * s) - sum.begin())); const u32* I = &a.idx[t * 3]; f32 u = hashf(h + 1), v = hashf(h + 2); if (u + v > 1) u = 1 - u, v = 1 - v;
-        const Vec3 p0 = a.p[I[0]], e1 = a.p[I[1]] - p0, e2 = a.p[I[2]] - p0, p = p0 + e1 * u + e2 * v; Vec3 g = norm(cross(e1, e2)); if (dot(g, side(a, I)) < 0) g = -g; const Vec3 x = norm(cross(g, fabsf(g.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(g, x); const f32 w = hashf(h + 3) * TAU;
+        const u32 h = hash3((u32)i, 7, 31); const size_t t = mmin(nt - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), ((f64)i + hashf(h)) / (f64)N * s) - sum.begin())); const u32* I = &a.idx[t * 3]; f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v;
+        const Vec3 p0 = a.p[I[0]], e1 = a.p[I[1]] - p0, e2 = a.p[I[2]] - p0, p = p0 + e1 * u + e2 * v; Vec3 g = norm(cross(e1, e2)); if (dot(g, side(a, I)) < 0) g = -g; const Vec3 x = norm(cross(g, fabsf(g.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(g, x); const f32 w = hashf(hash32(h + 3)) * TAU;
         for (f32 tilt : {0.0f, 0.9f}) { const Vec3 d = g * cosf(tilt) + (x * cosf(w) + y * sinf(w)) * sinf(tilt); const Hit h0 = A.ray(p + d * 1.5f, -d, 1.51f); if (!h0.ok() || fabsf(h0.t - 1.5f) > 0.003f) continue;      // 站在一公尺半外，第一眼看到的就是這一點
             q.n++; const Hit h1 = B.ray(p + d * 1.5f, -d, 50); if (!h1.ok() || h1.t > 1.52f) q.deep++; else if (h1.t < 1.51f && dot(side(b, &b.idx[B.order[h1.tri] * 3]), d) < 0) q.dark++; } } });
     Sum all; for (auto& q : part) all.n += q.n, all.deep += q.deep, all.dark += q.dark; return {100.0 * (f64)all.deep / (f64)mmax<size_t>(1, all.n), 100.0 * (f64)all.dark / (f64)mmax<size_t>(1, all.n)};
@@ -59,4 +59,27 @@ TEST(hole_strip, "顯示卡 打包 兩塊板子蓋住大半面牆：中間露出
         f64 film = 0, live = 0, low = 9; for (size_t i = 0; i < at.size(); i++) { const Hit h = B.ray(at[i].p + Vec3(0, 0, 0.003f), Vec3(0, 0, -1), 0.02f); if (!h.ok()) { CHECK(false, "牆不見了"); return; } const u32* I = &w.idx[B.order[h.tri] * 3]; const f32 a = luma(b[i].c[0]), q = luma(S.vert[t->light + I[0]]) * (1 - h.u - h.v) + luma(S.vert[t->light + I[1]]) * h.u + luma(S.vert[t->light + I[2]]) * h.v; film += a; live += q; low = mmin(low, (f64)q / a); }
         LOG("    %s：直接烘 %.3f，打包後 %.3f（%.0f%%），最暗的地方 %.0f%%；牆 %zu 個三角形", gap, film / at.size(), live / at.size(), 100 * live / film, 100 * low, w.tris()); CHECK(live > film * 0.9 && live < film * 1.1, "%s：中間那條牆打包後是直接烘的 %.0f%%", gap, 100 * live / film); CHECK(low > 0.6, "%s：最暗的地方只剩 %.0f%%", gap, 100 * low);
     }
+}
+
+// 打包後的光和直接烘的比：at 是表面上的點（和朝外的方向），name 是那件東西。回傳打包後是直接烘的幾倍，量不到就是負的
+static f64 lightRatio(const std::string& json, const char* name, const std::vector<BakePoint>& at, size_t split) {
+    std::string e; const Json d = Json::parse(json, &e); CHECK(e.empty(), "%s", e.c_str()); Film F; F.world.useCache = false; F.world.simTo = 0.1f; if (!F.open(d, I2M_ROOT)) { CHECK(false, "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來"); return -1; }
+    LiveSrc S; LiveGather o; o.rays = 192; o.split = split; viewLive(F, S); gatherLive(F, S, o); focusLive(F, S, walkLive(F, S), o); CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
+    const LiveSrcItem* t = nullptr; for (auto& i : S.items) if (S.models[i.model].name == name) t = &i; if (!t) { CHECK(false, "找不到%s", name); return -1; } const Mesh& w = S.models[t->model].solid; std::vector<Vec3> p; for (auto& q : w.p) p.push_back(t->xf.pt(q)); Bvh B; B.build(p, w.idx);
+    Renderer R; Stage St; if (!R.init(&e) || !St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return -1; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> b; R.bake(at, 256, b, ro);
+    f64 film = 0, live = 0; for (size_t i = 0; i < at.size(); i++) { const Hit h = B.ray(at[i].p + at[i].n * 0.05f, -at[i].n, 0.1f); if (!h.ok()) continue; const u32* I = &w.idx[B.order[h.tri] * 3]; film += luma(b[i].c[0]); live += luma(S.vert[t->light + I[0]]) * (1 - h.u - h.v) + luma(S.vert[t->light + I[1]]) * h.u + luma(S.vert[t->light + I[2]]) * h.v; }
+    LOG("    %s：直接烘 %.4f，打包後 %.4f（%.0f%%）", name, film / at.size(), live / at.size(), 100 * live / mmax(1e-9, film)); return live / mmax(1e-9, film);
+}
+TEST(hole_cover, "顯示卡 打包 葉子後面的東西不會變亮；貼在牆上的亮窗，旁邊的牆不會亮一圈") {
+    { Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } }
+    // 餐廳門口的灌木：一顆球外面貼滿葉子。葉子貼得再近，縫裡還是看得到球，不能當成「被板子蓋住」、拿外面的光去填
+    std::vector<BakePoint> at; for (int i = 0; i < 800; i++) { const f32 y = 1 - 2 * ((f32)i + 0.5f) / 800, a = (f32)i * 2.39996323f, r = sqrtf(1 - y * y); BakePoint b; b.n = Vec3(r * cosf(a), y, r * sinf(a)); b.p = Vec3(0, 1.02f, 0) + b.n * 0.36f; at.push_back(b); }
+    const f64 leaf = lightRatio(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":12,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},"explore":{"area":[-3,0.5,3,5]},"models":{
+        "球":{"make":"shape","material":"灰","parts":[{"ellipsoid":[0.36,0.36,0.36],"sides":28}]},"葉":{"make":"ivy","on":["球1"],"seed":11,"leafSize":0.06,"leafShape":0,"density":1.5,"hang":0,"strands":[{"at":[0,1.02,0],"box":[0.45,0.45,0.45],"count":260,"length":0.55,"toward":[0,0.2,0],"wander":1.2}]}},
+        "place":[{"id":"球1","model":"球","at":[0,1.02,0]},{"model":"葉"}],"shots":[{"from":0,"to":1,"at":[0,1.2,3],"look":[0,1,0],"fov":40}]})", "球", at, 220000); CHECK(leaf > 0.8 && leaf < 1.9, "葉子後面的球是直接烘的 %.0f%%", 100 * leaf);
+    // 夜裡的亮窗：發光的板子離牆五公釐，四邊有框。板子後面的牆亮得多，漏出來框的外面就會亮一圈
+    at.clear(); for (int i = 0; i < 40; i++) for (f32 out : {0.04f, 0.1f, 0.16f}) for (int s = -1; s <= 1; s += 2) { BakePoint b; b.n = Vec3(0, 0, 1); b.p = Vec3((f32)s * (0.52f + out), 1.1f + 0.025f * (f32)i, 0); at.push_back(b); }
+    const f64 win = lightRatio(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":0.05,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":12,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"},"亮窗":{"from":"light","color":"#ffbf73","x1":1.2}},"explore":{"area":[-3,0.5,3,5]},"models":{
+        "牆":{"make":"shape","material":"灰","parts":[{"box":[4,3,0.3],"round":0},{"box":[0.9,1.1,0.01],"at":[0,0.1,0.155],"round":0,"material":"亮窗"},{"box":[0.07,1.24,0.09],"at":[0.485,0.1,0.17]},{"box":[0.07,1.24,0.09],"at":[-0.485,0.1,0.17]},{"box":[1.04,0.07,0.09],"at":[0,0.685,0.17]},{"box":[1.04,0.07,0.09],"at":[0,-0.485,0.17]}]}},
+        "place":[{"model":"牆","at":[0,1.5,-0.15]}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,1.5,0],"fov":40}]})", "牆", at, 1000); CHECK(win > 0.7 && win < 1.4, "亮窗旁邊的牆是直接烘的 %.0f%%", 100 * win);
 }
