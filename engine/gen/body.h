@@ -37,11 +37,13 @@ struct BodyBase {                                                             //
     const std::vector<f32>& maskOf(const char* n) const { return mask[(size_t)maskId.at(n)]; }
 };
 
+struct FaceMix;                                                               // 臉是哪幾張預設臉混起來的（facelib.h）
 struct BodyShape {
     const BodyBase* b = nullptr; f32 male = 0, height = HUMAN_HEIGHT, k = 1, vary = 0; u32 seed = 0;      // k＝內部座標 / 公尺；seed 0＝平均的人
     std::vector<f32> z;                                                       // 反解出來的係數（身體＋臉）
     std::vector<Vec3> raw; std::vector<Vec3> rawJ;                             // 檔案姿勢，真實的公尺
     std::vector<Vec3> p; std::vector<f32> local;                               // 綁定姿勢，內部座標；local：頭部每個頂點附近比底模放大多少（表情的位移跟著縮放，已含 k）
+    std::shared_ptr<const FaceMix> mix;                                        // 沒有預設臉的檔案時是空的
     Vec3 jb[HB_COUNT], jt[HB_COUNT]; Quat c[HB_COUNT];                         // 綁定、T 字姿勢的關節；c：綁定 → T 字的旋轉（軀幹、腿、頭是單位）
     bool build(GenCtx& ctx, const Json& def, const std::string& where);        // def 裡用到：height、seed、body、face、edit、asymmetry
     void standard();                                                          // 標準身體：關節和原本的 SOMA30 骨架同位置；衣服在它身上裁

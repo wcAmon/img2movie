@@ -1,4 +1,5 @@
 #include "face.h"
+#include "facelib.h"
 #include <set>
 
 #include "../anim/rig.h"
@@ -79,18 +80,22 @@ void HumanShape::wear(Mesh& m, bool pants, f32 hang) const {
 const MeshField& HumanShape::own() const { std::call_once(own_->once, [this] { const Dummy& D = Dummy::get(); own_->f.build(D.neckless(me, me.tpose()), D.cut); own_->f.bake(); }); return own_->f; }
 
 // 皮膚的顏色：在標準頭上決定，再照頂點搬到每個人臉上。底色之外都是「血色」和陰影，跟著膚色走
-struct Tones { Vec3 skin, red, lips, blush, scalp; f32 stubble, lid; std::vector<Vec3> rim[2]; };      // lid：上眼皮邊緣（睫毛根部）多深；rim：那條線在標準臉上的位置
-static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool head, f32 lip, f32 ear, f32* oil) {
+struct Tones { Vec3 skin, red, lips, blush, scalp; f32 stubble, lid; std::vector<Vec3> rim[2]; bool ownLips = false, ownBlush = false; };      // lid：上眼皮邊緣（睫毛根部）多深；rim：那條線在標準臉上的位置
+static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool head, f32 lip, f32 ear, f32* oil, const Vec3* tint = nullptr) {      // tint：這張臉在這一點是膚色的幾倍（預設臉帶來的）；有的話血色、唇色都在裡面了
     if (mat == BodyBase::SOCK) { *oil = 0.9f; return Vec3(0.150f, 0.032f, 0.028f); } if (mat == BodyBase::GUMS) { *oil = 1; return Vec3(0.40f, 0.125f, 0.115f); } if (mat == BodyBase::TONGUE) { *oil = 0.8f; return Vec3(0.42f, 0.135f, 0.125f); }
     Vec3 col = T.skin * (1 + 0.05f * fbm(p * 22, 3, 3)); { f32 n = 0.35f * gnoise(p * 70, 5) + 0.25f * gnoise(p * 160, 6); col = col * (Vec3(1) + Vec3(0.07f, 0.10f, 0.10f) * n); } *oil = 0.25f; auto mix = [&](Vec3 to, f32 k) { col = lerp(col, to, msat(k)); };
     if (!head) { f32 a = fabsf(p.x); mix(T.blush, 0.20f * msmooth(0.790f, 0.815f, a) + 0.10f * gaussf(a - 0.4466f, 0.03f) * msmooth(0.02f, 0.04f, p.z)); return col; }
     const Vec3 q = F.toQ(p); const f32 a = fabsf(q.x); auto blob = [&](Vec3 c, f32 r, f32 k, Vec3 to) { mix(to, k * expf(-len2(Vec3(a, q.y, q.z) - c) / (r * r))); };
     if (mat == BodyBase::SOCKET) { *oil = 0.9f; return T.red * 0.90f; }
+    if (tint) {
+        col = col * *tint; f32 fr = msmooth(0.03f, 0.06f, q.z); *oil += 0.30f * gaussf(a, 0.016f) * msmooth(0.0f, 0.03f, q.y) * fr + 0.35f * expf(-len2(q - Vec3(0, -0.034f, 0.1160f)) / (0.012f * 0.012f)); if (T.ownBlush) blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush);
+    } else {
     blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush); blob({0, -0.0340f, 0.1160f}, 0.012f, 0.40f, T.blush); blob({0.0185f, -0.0022f, 0.0812f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0421f, -0.0035f, 0.0778f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0305f, -0.0125f, 0.0800f}, 0.011f, 0.14f, T.skin * Vec3(0.72f, 0.60f, 0.62f));      // 臉頰、鼻頭、眼角、眼下
     mix(T.red, 0.35f * ear); f32 fr = msmooth(0.03f, 0.06f, q.z); *oil += 0.30f * gaussf(a, 0.016f) * msmooth(0.0f, 0.03f, q.y) * fr + 0.35f * expf(-len2(q - Vec3(0, -0.034f, 0.1160f)) / (0.012f * 0.012f));
+    }
     if (T.stubble > 0) { f32 d = msat((-0.0485f - q.y) / 0.010f) * msat((q.y + 0.142f) / 0.02f) * msat((q.z - 0.012f) / 0.03f) * (1 - lip); mix(T.skin * Vec3(0.42f, 0.44f, 0.50f), T.stubble * d); }
     if (q.z > 0.05f && a > 0.010f && a < 0.056f && fabsf(q.y) < 0.022f) { f32 e = 1e9f; for (const Vec3& r : T.rim[q.x > 0]) e = mmin(e, len2(r - p)); mix(T.skin * Vec3(0.20f, 0.13f, 0.12f), T.lid * expf(-e / sq(0.0011f))); }
-    mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), 0.85f * lip); *oil = mmax(*oil, 0.85f * lip);
+    if (!tint || T.ownLips) mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), 0.85f * lip); *oil = mmax(*oil, 0.85f * lip);
     f32 hl = q.y - F.hairline(atan2f(a, q.z)); mix(T.scalp, 0.90f * msat(hl / 0.007f) * msat(1 - 4 * ear)); return col;
 }
 
@@ -105,8 +110,8 @@ static std::vector<u8> hidden(GenCtx& c, const Json& j, const Skeleton& sk, cons
 bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
     { std::string e; if (!BodyBase::get(&e)) { c.error(where, e); return false; } }
     Model& M = B.m; HumanShape& S = B.shape; S.build(c, j, where); if (S.me.p.empty()) return false; const Dummy& D = Dummy::get(); const BodyBase& BB = *S.me.b; const BodyShape& me = S.me; me.skeleton(M.skel); const FaceShape& F = S.face; const f32 G = HUMAN_SOLE;
-    u32 skin = c.slot(M, j.str("skin", "skin"), where), eyeM = j.has("eyeColor") ? c.slot(M, "eye", j.color("eyeColor", Vec3(0.1f)), where) : c.slot(M, j.str("eyes", "eye"), where), toothM = c.slot(M, "teeth", where);
-    Tones T; T.skin = j.color("skinTone", srgb(0xcf9d7f)); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male)); T.lid = mlerp(0.75f, 0.35f, S.male); for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lashUp.R" : "lashUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.rim[s].push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
+    u32 skin = c.slot(M, j.str("skin", "skin"), where), eyeM = j.has("eyeColor") || (me.mix && me.mix->given && !j.has("eyes")) ? c.slot(M, "eye", j.color("eyeColor", me.mix ? me.mix->tone(&FaceData::iris, Vec3(0.1f)) : Vec3(0.1f)), where) : c.slot(M, j.str("eyes", "eye"), where), toothM = c.slot(M, "teeth", where);
+    const bool set = me.mix && me.mix->given; Tones T; T.skin = j.color("skinTone", set ? me.mix->tone(&FaceData::skin, srgb(0xcf9d7f)) : srgb(0xcf9d7f)); T.ownLips = j.has("lips"); T.ownBlush = j.has("blush"); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male)); T.lid = mlerp(0.75f, 0.35f, S.male); for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lashUp.R" : "lashUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.rim[s].push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
     const bool general = j.has("wear") || !j.boolean("dress", false), shawl = j.boolean("shawl", true) && !general;      // general：一般衣著（不是那一套洋裝）
     if (general) planWear(c, j, B, where);
     // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來
@@ -114,17 +119,19 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
         hid[i] = !(a > 0.42f || p.y < 0.33f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
     { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; B.shod |= h[HB_FOOTL] || h[HB_FOOTR]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
-    std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
+    std::vector<u32> q, qf; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); qf.push_back((u32)(f / 4)); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];
     Mesh m; m.p.resize(N); m.n.assign(N, Vec3(0, 1, 0)); m.uv.resize(N); m.c.resize(N); m.aux.resize(N); m.skin.resize(N); sd.apply(me.p.data(), m.p.data()); for (size_t f = 0; f + 3 < sd.quads.size(); f += 4) m.quad(sd.quads[f], sd.quads[f + 1], sd.quads[f + 2], sd.quads[f + 3]); m.smoothNormals();
+    // 預設臉帶來的顏色（膚色的幾倍）和細紋（沿法線的起伏）
+    std::vector<Vec3> tint; if (me.mix && me.mix->on()) { const std::vector<Vec3> t0 = me.mix->tint(); const std::vector<f32> c0 = me.mix->crease(); std::vector<u32> at; if (!t0.empty() || !c0.empty()) at = HeadFine::get().match(sd, qf); if (!t0.empty()) { tint.assign(N, Vec3(-1)); for (size_t i = 0; i < N; i++) if (at[i] != ~0u) tint[i] = t0[at[i]]; } if (!c0.empty()) { const f32 k = F.k * (0.2086f / 0.2159f); for (size_t i = 0; i < N; i++) if (at[i] != ~0u) m.p[i] += m.n[i] * (c0[at[i]] * k); m.smoothNormals(); } }
     std::vector<Vec3> st(N); sd.apply(D.t.data(), st.data()); auto full = [&](std::initializer_list<const char*> ns) { std::vector<f32> v(D.t.size(), 0), r(N); for (auto n : ns) { auto& a = BB.maskOf(n); for (size_t h = 0; h < a.size(); h++) v[BB.head[h]] = mmin(1.0f, v[BB.head[h]] + a[h]); } sd.apply(v.data(), r.data()); return r; }; const std::vector<f32> lip = full({"lipUp", "lipLow"}), ear = full({"ears"}); FaceShape DF = D.face; DF.swept = F.swept; DF.line = F.line;
     parallelFor(N, [&](size_t i) {
         f32 w[HB_COUNT] = {}, hw = 0; for (u32 e = sd.off[i]; e < sd.off[i + 1]; e++) { const Skin4& s = BB.skin[sd.id[e]]; for (int n = 0; n < 4; n++) w[s.j[n]] += s.w[n] * sd.w[e]; } for (int b = HB_NECK2; b <= HB_EYER; b++) hw += w[b]; m.skin[i] = topWeights(w, HB_COUNT);
         if (mt[i] == BodyBase::CORNEA) {                                      // 眼球：uv.x＝離瞳孔中心的角度（虹膜照真人的大小），uv.y＝繞一圈（接縫在正上方，藏在眼瞼後面）
             const Vec3 e = me.jb[m.p[i].x > 0 ? HB_EYER : HB_EYEL], v = m.p[i] - e; const f32 r = len(v); m.uv[i] = {acosf(mclamp(-v.z / r, -1.0f, 1.0f)) * 1.22f, atan2f(v.x, -v.y) / TAU + 0.5f}; m.c[i] = packRgba(lerp(Vec3(0.86f), Vec3(0.62f, 0.38f, 0.33f), 0.8f * msmooth(0.70f, 1.02f, fabsf(v.x) / r))); m.aux[i] = packAux(eyeM); return; }
         m.uv[i] = {m.p[i].x, m.p[i].y}; if (mt[i] == BodyBase::TEETH) { m.c[i] = packRgba(Vec3(1)); m.aux[i] = packAux(toothM); return; }
-        f32 oil; Vec3 col = paintSkin(T, DF, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &oil); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(oil));
+        f32 oil; Vec3 col = paintSkin(T, DF, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &oil, tint.empty() || tint[i].x < 0 ? nullptr : &tint[i]); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(oil));
     }, 256);
     { std::map<u32, u32> dup; for (size_t t = 0; t < m.idx.size(); t += 3) { if (mt[m.idx[t]] != BodyBase::CORNEA) continue; f32 hi = 0, lo = 1; for (int e = 0; e < 3; e++) { f32 v = m.uv[m.idx[t + (size_t)e]].y; hi = mmax(hi, v); lo = mmin(lo, v); } if (hi - lo < 0.5f) continue;      // 接縫兩側的頂點分開
         for (int e = 0; e < 3; e++) { u32& i = m.idx[t + (size_t)e]; if (i >= N || m.uv[i].y > 0.5f) continue; auto it = dup.find(i); if (it == dup.end()) { u32 k = m.vert(m.p[i], m.n[i], Vec2(m.uv[i].x, m.uv[i].y + 1), m.c[i], m.aux[i]); m.skin.push_back(m.skin[i]); it = dup.emplace(i, k).first; } i = it->second; } } }

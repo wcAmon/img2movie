@@ -1,4 +1,5 @@
 // 穿在身上、跟著骨頭走的東西：上衣、腰帶、頭髮、眉毛、睫毛。會飄的裙子與披肩在 anim/cloth。
+#include "facelib.h"
 #include "human.h"
 
 namespace i2m {
@@ -76,12 +77,14 @@ void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& whe
     if (B.noHead) return;
     Model& M = B.m; const HumanShape& S = B.shape; const BodyShape& me = S.me; const FaceShape& F = S.face; const Dummy& D = Dummy::get(); const SdfFn all = headField(F); Rng r(41);
     const Vec3 hc = j.color("hairColor", Vec3(0.1f)); const f32 hl = dot(hc, Vec3(0.21f, 0.72f, 0.07f));      // 眉毛比頭髮深一點；金髮、白髮深得多，否則看不見
-    u32 brow = j.has("hairColor") || j.has("browColor") ? c.slot(M, "brow", j.color("browColor", hc * mmin(0.75f, 0.17f / mmax(0.01f, hl))), where) : c.slot(M, "brow", where), lashM = c.slot(M, "brow", lerp(j.color("browColor", j.color("hairColor", Vec3(0.1f))) * 0.30f, Vec3(0.012f, 0.008f, 0.006f), mlerp(0.7f, 0.4f, F.male)), where);      // 睫毛比頭髮深；不然金髮、紅髮的人眼睛沒有輪廓
+    u32 brow = j.has("hairColor") || j.has("browColor") ? c.slot(M, "brow", j.color("browColor", hc * mmin(0.75f, 0.17f / mmax(0.01f, hl))), where) : me.mix && me.mix->given ? c.slot(M, "brow", me.mix->tone(&FaceData::brow, Vec3(0.03f)) * 0.6f, where) : c.slot(M, "brow", where), lashM = c.slot(M, "brow", lerp(j.color("browColor", j.color("hairColor", Vec3(0.1f))) * 0.30f, Vec3(0.012f, 0.008f, 0.006f), mlerp(0.7f, 0.4f, F.male)), where);      // 睫毛比頭髮深；不然金髮、紅髮的人眼睛沒有輪廓
     // 眉毛：標準臉上的一條弧，毛流往外、略往上；每一根都釘在臉上，眉毛抬起來會跟著走
     const std::vector<Vec3> nn0 = meshNormals(me.p, D.tri); std::vector<Vec3> fp(me.p.size()); for (size_t v = 0; v < fp.size(); v++) fp[v] = B.fineOf[v] != ~0u ? M.mesh.p[B.fineOf[v]] : me.p[v]; Mesh m; std::vector<Stuck> pins;
     Rng id(me.seed * 977ull + 5); auto own = [&](f32 a) { return a * me.vary * mclamp(id.gauss(), -1.8f, 1.8f); }; const f32 bi = own(0.0010f), ba = own(0.0012f), bo = own(0.0014f), bm = (bi + ba + bo) / 3, bt = expf(own(0.17f));      // 每個人的眉形：眉頭、眉峰、眉尾的高低，和粗細；平均高度不變，才符合寫的 brow
+    const std::vector<f32> arch = me.mix ? me.mix->arch() : std::vector<f32>();
     for (int s = 0; s < 2; s++) {
-        const f32 g = s ? 1.0f : -1.0f; const std::vector<Vec2> mid = {{0.0095f, 0.0135f + bi - bm}, {0.0190f, 0.0168f + mlerp(bi, ba, 0.6f) - bm}, {0.0300f, 0.0192f + ba - bm}, {0.0390f, 0.0192f + ba - bm}, {0.0465f, 0.0164f + mlerp(ba, bo, 0.6f) - bm}, {0.0535f, 0.0110f + bo - bm}}, th = {{0, 0.0052f * bt}, {0.3f, 0.0062f * bt}, {0.6f, 0.0050f * bt}, {0.85f, 0.0030f * bt}, {1, 0.0010f}};
+        const f32 g = s ? 1.0f : -1.0f; std::vector<Vec2> mid = {{0.0095f, 0.0135f + bi - bm}, {0.0190f, 0.0168f + mlerp(bi, ba, 0.6f) - bm}, {0.0300f, 0.0192f + ba - bm}, {0.0390f, 0.0192f + ba - bm}, {0.0465f, 0.0164f + mlerp(ba, bo, 0.6f) - bm}, {0.0535f, 0.0110f + bo - bm}}, th = {{0, 0.0052f * bt}, {0.3f, 0.0062f * bt}, {0.6f, 0.0050f * bt}, {0.85f, 0.0030f * bt}, {1, 0.0010f}};
+        if (arch.size() == 17) { for (size_t i = 0; i < 6; i++) mid[i] = {arch[i * 2], arch[i * 2 + 1]}; for (size_t i = 0; i < 5; i++) th[i].y = arch[12 + i]; }      // 預設臉帶著自己的眉形
         int n = j.i("browHairs", (int)(520 * bt)); for (int i = 0; i < n; i++) {
             f32 t = r.f(), v = r.sgn(); Vec2 q = sampleCurve(mid, t), q1 = sampleCurve(mid, mmin(1.0f, t + 0.05f)); if (t > 0.86f && r.f() < (t - 0.86f) * 6) continue; if (t > 0.95f) q1 = q + (q - sampleCurve(mid, t - 0.05f)); f32 h = lut(th, t) * (1 + 0.45f * F.male); q.y -= 0.0014f * F.male; Vec2 T = norm(q1 - q);
             Vec3 o = D.face.toP(Vec3(g * q.x, q.y + v * h * 0.5f, 0.2f)); Hit hit = D.skin.bvh.ray(o, Vec3(0, 0, 1), 0.25f); if (!hit.ok()) continue; const Pin at = D.pin(o + Vec3(0, 0, hit.t)); const Vec3 nn = norm(at.of(nn0)), p = at.of(fp) + nn * 0.0002f;
