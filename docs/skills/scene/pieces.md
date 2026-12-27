@@ -79,6 +79,27 @@
 
 （`ring` 是繞著中心轉幾份；椅子已經用 `at` 移到 0.75 公尺外，`radius` 就寫 0。）
 
+**鋪滿一片**（石塊路面、瓦片、磚牆）：先做一小塊，排成一排，再把一排排成很多排。`group` 的 `repeat` 只能往一個方向（或繞一圈），所以分兩層。每一塊都是同一份資料，鋪再大也不佔位置。
+
+```jsonc
+"materials": { "濕石頭": { "from": "concrete", "color": "#a3a09a", "rough": 0.14, "bump": 0.6 } },
+"models": {
+  "石塊": { "make": "shape", "material": "濕石頭", "parts": [       // 大小不一的四種石頭，自己先排四份
+    { "box": [0.33, 0.10, 0.205], "round": 0.05, "noise": { "amp": 0.016, "size": 0.16 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.255, 0.10, 0.21], "at": [0.315, -0.004, 0.005], "round": 0.05, "noise": { "amp": 0.018, "size": 0.13 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.275, 0.10, 0.20], "at": [0.13, 0.003, 0.225], "round": 0.05, "noise": { "amp": 0.018, "size": 0.15 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.31, 0.10, 0.215], "at": [0.44, -0.002, 0.23], "round": 0.05, "noise": { "amp": 0.016, "size": 0.12 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } } ] },
+  "一排石塊": { "make": "group", "items": [ { "model": "石塊", "repeat": { "count": 5, "step": [2.48, 0, 0] } } ] },
+  "路面": { "make": "group", "items": [ { "model": "一排石塊", "repeat": { "count": 28, "step": [0, 0, 0.46] } } ] }
+},
+"place": [
+  { "model": "路面", "at": [-6, -0.03, -12] },
+  { "id": "踩的面", "model": { "make": "shape", "parts": [ { "box": [12.4, 0.02, 13], "round": 0 } ] }, "at": [0.1, 0.015, -5.5], "floor": true, "camera": false, "shadow": false, "bounce": false }
+]
+```
+
+最後那片看不見的平板是給腳踩的：石頭一塊塊高高低低，直接踩上去膝蓋會一直彎著。
+
 ## 現成的
 
 - **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
@@ -95,6 +116,7 @@
 | 本來就有顏色和花紋；零件的 `color` 會**再乘上去**變暗 | wood、planks、stone、brick、tiles、plaster、concrete、asphalt、leather、iron、steel、copper、gold、bark、soil |
 | 特別的 | glass（薄玻璃；厚的寫 `"x2": 0.4`）、water、light（會發光的面）、chrome、rubber |
 
+- `stone` 朝上的地方會長青苔；街道、室內的石頭寫 `"moss": 0`，或改用 `concrete`。
 - 要把有花紋的材質換顏色：在 `materials` 裡 `from` 它，改 `color`、`color2`（花紋的第二個顏色）、`color3`（磚縫、青苔）。
 - 磚、瓷磚、石板地：`brick`、`tiles` 的 `x1`、`x2` 是一塊的長和高（公尺），`x3` 是每排錯開多少（0–1），`color3` 是縫的顏色。方石鋪的路就是：`"鋪石": { "from": "brick", "color": "#8f8a80", "color2": "#6f695f", "color3": "#4a463f", "x1": 0.24, "x2": 0.18, "rough": 0.4 }`。
 - `rough`：0 像鏡子、1 完全霧面。下過雨的地面 0.25–0.4。`bump`：表面凹凸多明顯。
