@@ -35,7 +35,8 @@ add_custom_command(OUTPUT ${GEN}/web.inc COMMAND ${CMAKE_COMMAND} -DOUT=${GEN}/w
 #   GEN_HASH 造形（模型快取）、SIM_HASH 造形＋動作模擬（布、頭髮快取）、ENGINE_HASH 會影響畫面的全部（影格快取）
 set(E ${CMAKE_SOURCE_DIR}/engine)
 file(GLOB SRC_GEN CONFIGURE_DEPENDS ${E}/gen/*.cpp ${E}/gen/*.h ${E}/geo/*.cpp ${E}/geo/*.h ${E}/core/noise.cpp ${E}/core/math.h)
-list(APPEND SRC_GEN ${CMAKE_SOURCE_DIR}/assets/human/base.bin)      # 人物底模換了，快取也要重算
+file(GLOB HUMAN CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/human/*.bin)
+list(APPEND SRC_GEN ${HUMAN})      # 人物底模、預設的臉換了，快取也要重算
 file(GLOB SRC_ANIM CONFIGURE_DEPENDS ${E}/anim/*.cpp ${E}/anim/*.h)
 file(GLOB SRC_LOOK CONFIGURE_DEPENDS ${E}/gfx/*.cpp ${E}/gfx/*.h ${E}/gfx/shaders/* ${E}/scene/*.cpp ${E}/scene/*.h)
 function(source_hash name out)
@@ -47,6 +48,7 @@ source_hash(ENGINE_HASH enginehash.inc ${SRC_GEN} ${SRC_ANIM} ${SRC_LOOK})
 add_custom_target(gen DEPENDS ${GEN}/shaders.inc ${GEN}/web.inc ${GEN}/genhash.inc ${GEN}/simhash.inc ${GEN}/enginehash.inc)
 
 file(GLOB_RECURSE ENG CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/engine/*.cpp)
+list(FILTER ENG EXCLUDE REGEX "/engine/web/")             # 只給瀏覽器用的程式：由 web/live/build.sh 編成 WASM
 file(GLOB LIVE CONFIGURE_DEPENDS ${E}/live/*.cpp)          # 打包和瀏覽器裡解開的要逐位元相同：不准把乘和加合併成一個指令（WASM 沒有那個指令）
 set_source_files_properties(${LIVE} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 add_library(i2m OBJECT ${ENG})                              # OBJECT：生成器靠靜態註冊，不能讓連結器丟掉
@@ -58,7 +60,8 @@ target_compile_definitions(i2m PUBLIC I2M_ROOT="${CMAKE_SOURCE_DIR}")      # 找
 file(GLOB CLI CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/cli/*.cpp)
 add_executable(img2movie ${CLI})
 target_link_libraries(img2movie PRIVATE i2m)
-if(EXISTS ${CMAKE_SOURCE_DIR}/tests/tests.cpp)
-  add_executable(img2movie-tests tests/tests.cpp tests/live.cpp)
+file(GLOB TESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.cpp)
+if(TESTS)
+  add_executable(img2movie-tests ${TESTS})
   target_link_libraries(img2movie-tests PRIVATE i2m)
 endif()
