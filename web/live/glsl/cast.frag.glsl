@@ -31,10 +31,8 @@ void main() {
     if (s.kind == K_LIGHT) { glowOut(m.base.rgb * vC.rgb * (m.b.z > 0.0 ? m.b.z : 1.0), n, vQ); return; } surfKind(s, m, vO, KIND >= 1 && KIND <= 3 ? vC : vc, ax, sd, fp, nm, gx, gy);
     float nv = dot(s.N, V); if (nv < 0.02) s.N = normalize(s.N + (0.02 - nv) * V); s.diff = min(s.diff, vec3(0.92)); s.trans = min(s.trans, vec3(0.9) - min(s.diff, vec3(0.88)));
     vec3 back = vF.x < 0.0 ? vE * -vF.x : vF, lit = vE;
-#if KIND == 6
-    lit *= vC.a;                                                              // 鼻孔裡（people.cpp 的 face）
-#endif
 #if KIND == 0 || KIND == 6
+    if (KIND == 6) lit *= vC.a;                                               // 鼻孔裡（people.cpp 的 face）
     // 閉著的嘴裡沒有光。嘴唇離牙齒只有三四公釐，影子圖分不出來，太陽會照進去；打包時量的天空光也忽高忽低：嘴縫裡是一排亮的牙齒、黑的牙縫。張開時一點一點換回正常的算法
     if (uMouth.w < 1.0 && (KIND == 0 || (vX.z > 0.5 && vX.y < 0.4)) && distance(vP, uMouth.xyz) < (KIND == 0 ? 0.06 : 0.05)) { float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); if (rnd >= uMouth.w) { castPut(s.diff * lirr(lvol(vP, rnd), n) * vec3(0.05, 0.02, 0.015), vec3(0.0), s.diff, s.N, 1.0, rnd, vQ); return; } }
 #endif
