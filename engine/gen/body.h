@@ -40,6 +40,7 @@ struct BodyBase {                                                             //
 int boneParent(int j);                                                         // 這根骨頭接在哪一根上（-1 是髖部）
 struct BodyShape {
     const BodyBase* b = nullptr; f32 male = 0, height = HUMAN_HEIGHT, k = 1, vary = 0; u32 seed = 0;      // k＝內部座標 / 公尺；seed 0＝平均的人
+    f32 manly = 0; bool boy = false;                                           // manly：眉毛粗、鬍渣、睫毛短到什麼程度（大人＝male；小孩要到青春期才慢慢有）；boy：寫的性別偏男（沒寫髮型的時候用短髮）
     f32 age = 0, old = 0, sc = 1, hs = 1; bool young = false;                  // age：歲，0＝沒寫（成人）；old：老態 0–1（約 60 歲開始）；sc：公尺 / 內部座標；young：未滿 18 歲。hs：內部座標裡，頭是大人的幾倍大（小孩的內部座標讓脖子以下和大人對齊，頭就比較大）
     std::vector<f32> z;                                                       // 反解出來的係數（身體＋臉）
     std::vector<Vec3> raw; std::vector<Vec3> rawJ;                             // 檔案姿勢，真實的公尺

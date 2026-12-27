@@ -7,7 +7,7 @@ namespace i2m {
 struct Take {
     struct Frame { Vec3 hip; Quat q[30]; Vec3 fix[2]; f32 yaw = 0; Vec3 mid; };                 // 角色自己的座標（地面 y＝0、一開始面向 -Z）；fix：腳趾要移多少才會踩穩；mid、yaw：平滑的位置與朝向
     std::vector<Frame> f; f32 fps = 30, t0 = -4;
-    bool load(GenCtx& c, const Json& def, const World& w, const Skeleton& sk, const std::string& where);
+    bool load(GenCtx& c, const Json& def, const World& w, const Skeleton& sk, const std::string& where, f32 sc = 1);      // sc：檔案裡寫的公尺，在內部座標是 1/sc（小孩用；大人是 1）
     void at(f32 t, Frame& o) const;
 };
 // 動作資料夾：先找影片旁邊，再找內建的 assets/motion
