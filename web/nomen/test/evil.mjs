@@ -38,4 +38,16 @@ export default ({ add, ok, inRoom, talker, clean, scene, sendScene }) => {
     for (let i = 0; i < 12; i++) { ok((await save(bad, "blender", "n" + i)).t === "no" && (await save(good, "blender", "a" + (4 + i))).t === "ok", "滿了以後，別人存不進去"); } const n = H.sql("SELECT COUNT(*) AS n FROM x_cam")[0].n; ok(n <= 1200, `鏡頭一共 ${n} 個，超過 1200`); ok(mine("good") === 15, `別人的鏡頭被擠掉了，只剩 ${mine("good")} 個`); ok(!H.sql("SELECT 1 FROM x_cam WHERE scene LIKE 'gone%'").length, "滿了應該先丟已經沒有場景的"); ok((await good.say({ op: "cams", id: "blender" })).filter((m) => m.t === "cam").length === 15, "讀回來的鏡頭少了");
     H.sql("DELETE FROM x_cam WHERE who = 'bad'"); H.sql("BEGIN"); for (let i = 0; i < 260; i++) H.sql("INSERT INTO x_cam(who, scene, k, data, at) VALUES('bad', ?, ?, '{}', ?)", "s" + i, "p" + i, i); H.sql("COMMIT"); ok((await save(bad, "blender", "last")).t === "ok" && mine("bad") <= 200, `一個人存了 ${mine("bad")} 個`); calm(H);
   }));
+
+  add("惡意：四十個場景，標題和說明都寫滿，一樣進得了大廳", () => inRoom(async (H) => {      // 平台一次最多送 64 KiB，超過就整次不算：以前清單有 75 KB，誰都進不來，也沒有人知道為什麼
+    { const b = talker(H, "first", {}); await H.idle(); b.b.leave(); await H.idle(); } crowded(H, { jobs: 0 }); await H.restart(); const see = async (g) => { const M = g.b.msgs().filter((m) => m.t === "cat"); ok(M.length && M.length === M[0].of, "沒有收到完整的清單"); return M.flatMap((m) => JSON.parse(m.j)); };
+    for (let i = 0; i < 14; i++) { const b = talker(H, "warm" + i, {}); await H.idle(); b.b.leave(); await H.idle(); } const g = talker(H, "v", {}); await H.idle(); ok(g.b.msgs()[0]?.t === "hi", "進不了場"); const L = await see(g); ok(L.length === 40, `清單只有 ${L.length} 個`); ok(L.every((s) => s.title.length === 80 && s.about.length > 30), "標題或說明被切掉太多"); ok(g.b.msgs().some((m) => m.f), "沒有順便送封面");
+    const o = talker(H, "owner", { operator: true }); await H.idle(); g.b.clear(); ok((await o.say({ op: "top", id: "s7" })).some((m) => m.t === "ok"), "排不到前面"); await o.say({ op: "room" }); ok((await see(g))[0].id === "s7", "別人沒有收到新的清單"); calm(H);
+  }));
+
+  add("惡意：清單換了，剛好有人在收場景，兩邊都收得到", () => inRoom(async (H) => {      // 收場景一次就是 64 KiB，再加上告訴大家的清單就超過了：兩樣都不見
+    { const b = talker(H, "first", {}); await H.idle(); b.b.leave(); await H.idle(); } const big = crowded(H, { scenes: 20, jobs: 0 }); await H.restart(); const w = talker(H, "w", {}), g = talker(H, "v", {}), G = []; await H.idle();      // 清單的卡片一次只補幾張：前面幾次都還沒補完，補完了要告訴大家
+    for (let i = 0; i < 12; i++) G.push((await g.say({ op: "get", r: big.slice(20 + i * 5, 25 + i * 5).map(([h]) => [h, 0, 9]) })).reduce((a, m) => a + (m.r || []).length, 0)); ok(G.every((n) => n >= 8), "收場景的人沒收到：" + G); await g.say({ op: "get", r: [[big[0][0], 0, 1]] });
+    const M = w.b.msgs().filter((m) => m.t === "cat"), last = M.slice(M.findLastIndex((m) => !m.k)); ok(last.length === last[0].of && last.flatMap((m) => JSON.parse(m.j)).length === 20, "在大廳的人沒有收到補齊的清單"); calm(H);
+  }));
 };
