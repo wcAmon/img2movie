@@ -72,8 +72,8 @@ class Act:
                 if u is None and short > worst[0]: worst = (short, n)
             hip[n], q[n] = hh, qq
         save(os.path.join(OUT, self.name), hip, q, note)
-        y0 = float(heading(q[0, 0])); v = hip[-1] - hip[0]; d = (np.degrees(np.arctan2(-v[0], -v[2])) - y0 + 180) % 360 - 180      # 引擎：走超過 1.2 公尺、和骨盆差不到 12 度，就照走的方向擺正
-        if np.hypot(v[0], v[2]) > 1.2 and abs(d) < 12: y0 += d
+        y0 = float(heading(q[0, 0])); v = hip[-1] - hip[0]; way = float(np.degrees(np.arctan2(-v[0], -v[2])))      # 和引擎（engine/anim/take.cpp）同一條規則：從頭到尾平均面向走的方向（差 15 度以內），turn 就是走的方向；不然是第一格的朝向
+        if np.hypot(v[0], v[2]) > .4 and abs(np.mean([(float(heading(a)) - way + 180) % 360 - 180 for a in q[:, 0]])) < 15: y0 = way
         p, _ = fk(hip, q); slip = []
         for s, a, b in find_steps(hip, q):
             t = p[a:b + 1, LEG[s][3]][:, [0, 2]] * S; slip.append((round(float(np.linalg.norm(t - t.mean(0), axis=1).max()) * 100, 1), s, a, b))
