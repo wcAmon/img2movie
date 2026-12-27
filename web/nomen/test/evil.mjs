@@ -31,4 +31,11 @@ export default ({ add, ok, inRoom, talker, clean, scene, sendScene }) => {
     for (const t of ['{"op":"get","r":[["' + h + '",1e999,-1e999]],"q":1e999}', '{"op":"open","id":"blender","from":1e999,"q":3}', '{"op":"cam","id":"blender","k":"z","d":{"t":1e999},"q":4}', '{"op":"get","op":"del","id":"blender","q":5}', "[]", "0", '""']) await send(t, "!" + t);      // 瀏覽器寫不出來的 JSON：無限大、同一個欄位寫兩次
     ok(!wrong.length, `${wrong.length} 種有問題：${wrong.slice(0, 6).join("；")}`); ok(H.sql("SELECT 1 FROM scene WHERE id = 'blender'").length === 1, "場景不見了"); calm(H);
   }));
+
+  add("惡意：存鏡頭不能把別人的擠掉，也不能一直寫大", () => inRoom(async (H) => {      // 以前隨便一個場景代號都能存：換著代號一直存，五分鐘就能把所有人存的鏡頭都擠掉
+    await sendScene(H, scene("blender"), { fast: true }); const good = talker(H, "good", {}), bad = talker(H, "bad", {}), save = async (g, id, k) => (await g.say({ op: "cam", id, k, d: { name: k, pic: "x".repeat(3000) } })).at(-1), mine = (who) => H.sql("SELECT COUNT(*) AS n FROM x_cam WHERE who = ?", who)[0].n; for (const k of ["a1", "a2", "a3"]) ok((await save(good, "blender", k)).t === "ok", "存不了鏡頭");
+    for (let i = 0; i < 30; i++) ok((await save(bad, "nowhere" + i, "b" + i)).t === "no", "不存在的場景也存得進去"); ok(!mine("bad"), "資料庫裡有不存在的場景的鏡頭"); H.sql("BEGIN"); for (let i = 0; i < 1300; i++) H.sql("INSERT INTO x_cam(who, scene, k, data, at) VALUES(?, ?, ?, '{}', ?)", i < 1100 ? "bad" : "u" + i % 40, i < 60 ? "gone" + i : "blender", "o" + i, Date.now() + i); H.sql("COMMIT");      // 以前的版本已經讓一個人存了很多
+    for (let i = 0; i < 12; i++) { ok((await save(bad, "blender", "n" + i)).t === "no" && (await save(good, "blender", "a" + (4 + i))).t === "ok", "滿了以後，別人存不進去"); } const n = H.sql("SELECT COUNT(*) AS n FROM x_cam")[0].n; ok(n <= 1200, `鏡頭一共 ${n} 個，超過 1200`); ok(mine("good") === 15, `別人的鏡頭被擠掉了，只剩 ${mine("good")} 個`); ok(!H.sql("SELECT 1 FROM x_cam WHERE scene LIKE 'gone%'").length, "滿了應該先丟已經沒有場景的"); ok((await good.say({ op: "cams", id: "blender" })).filter((m) => m.t === "cam").length === 15, "讀回來的鏡頭少了");
+    H.sql("DELETE FROM x_cam WHERE who = 'bad'"); H.sql("BEGIN"); for (let i = 0; i < 260; i++) H.sql("INSERT INTO x_cam(who, scene, k, data, at) VALUES('bad', ?, ?, '{}', ?)", "s" + i, "p" + i, i); H.sql("COMMIT"); ok((await save(bad, "blender", "last")).t === "ok" && mine("bad") <= 200, `一個人存了 ${mine("bad")} 個`); calm(H);
+  }));
 };

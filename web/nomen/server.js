@@ -5,7 +5,7 @@
 //   換版本、退回舊版本都在同一個資料庫上重跑 onStart：這裡只新增表，不改、不清。記憶體隨時會沒有，所以要緊的東西都在資料庫裡。
 // @code ← 匯出時換成 code.mjs（文字編碼、雜湊）
 
-const MOST = { rows: 11000, scenes: 40, pieces: 800, piece: 2 << 20, list: 120000, jobs: 4, cams: 18, camsAll: 1200 };      // rows：資料庫上限 50 MB，一列大約 4.1 KB，留一點給鏡頭；piece：一包最多 656 列（列的編號用 10 個位元，見 give）
+const MOST = { rows: 11000, scenes: 40, pieces: 800, piece: 2 << 20, list: 120000, jobs: 4, cams: 18, camsMine: 200, camsAll: 1200 };      // rows：資料庫上限 50 MB，一列大約 4.1 KB，留一點給鏡頭；piece：一包最多 656 列（列的編號用 10 個位元，見 give）
 const KEEP = 14 * 86400000, PART = 3900, LEND = 36;                                                   // 傳到一半的留幾天；文字一段幾個字；一次分幾列去傳
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS engine(hash TEXT PRIMARY KEY, bytes INTEGER, data TEXT, at INTEGER)",                              // 和自己架的網站同一套表；房間的引擎在套件裡，這張表是空的
@@ -173,8 +173,11 @@ const camOf = (k) => typeof k === "string" && /^[a-z0-9]{1,16}$/.test(k) ? k : "
 const shots = (p, id, from) => all("SELECT k, data, length(data) = length(CAST(data AS BLOB)) AS a FROM x_cam WHERE who = ? AND scene = ? ORDER BY at LIMIT ? OFFSET ?", p.id, id, MOST.cams, from), shot = (r) => ({ t: "cam", k: r.k, j: r.a ? r.data : plain(r.data) });
 async function cams(p, m, say) { let k = int(m.from || 0, 0, 99), left = ALL - 200; const from = k; for (const r of k < 0 || !sceneOf(m.id) ? [] : await shots(p, m.id, k)) { const x = shot(r); left -= wide(x) + 90; if (left < 0 || (k > from && late())) return say({ t: "ok", more: k }); say(x, true); k++; } say({ t: "ok" }); }
 async function cam(p, m, say) {
-  const id = sceneOf(m.id), k = camOf(m.k), d = id && k && m.d && typeof m.d === "object" && flat(m.d, 4) ? plain(JSON.stringify(m.d)) : ""; if (d[0] !== "{" || d.length > 3900) return say({ t: "no", why: "CAM" }); const n = await one("SELECT (SELECT COUNT(*) FROM x_cam WHERE who = ? AND scene = ? AND k <> ?) AS mine, (SELECT COUNT(*) FROM x_cam) AS total", p.id, id, k); if (n.mine >= MOST.cams) return say({ t: "no", why: "CAMS" });
-  const st = [q("INSERT INTO x_cam(who, scene, k, data, at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(who, scene, k) DO UPDATE SET data = excluded.data", p.id, id, k, d, Date.now())]; if (n.total >= MOST.camsAll) st.push(q("DELETE FROM x_cam WHERE rowid IN (SELECT rowid FROM x_cam ORDER BY at LIMIT 20)")); await batch(st); say({ t: "ok" });
+  const id = sceneOf(m.id), k = camOf(m.k), d = id && k && m.d && typeof m.d === "object" && flat(m.d, 4) ? plain(JSON.stringify(m.d)) : ""; if (d[0] !== "{" || d.length > 3900) return say({ t: "no", why: "CAM" }); const n = await one("SELECT EXISTS (SELECT 1 FROM scene WHERE id = ?) AS there, (SELECT COUNT(*) FROM x_cam WHERE who = ? AND scene = ? AND k <> ?) AS here, (SELECT COUNT(*) FROM x_cam WHERE who = ?) AS mine, (SELECT COUNT(*) FROM x_cam) AS total", id, p.id, id, k, p.id);
+  if (!n.there) return say({ t: "no", why: "NONE" }); if (n.here >= MOST.cams) return say({ t: "no", why: "CAMS" }); const st = [];
+  // 滿了：自己存太多的，丟自己最舊的；整個房間太多的，先丟場景已經不在的，再丟存最多的那個人最舊的——一個人一直存，不會擠掉別人的
+  if (n.mine >= MOST.camsMine) st.push(q("DELETE FROM x_cam WHERE rowid IN (SELECT rowid FROM x_cam WHERE who = ? ORDER BY at LIMIT ?)", p.id, n.mine - MOST.camsMine + 1)); else if (n.total >= MOST.camsAll) st.push(q("DELETE FROM x_cam WHERE rowid IN (SELECT c.rowid FROM x_cam AS c JOIN (SELECT who, COUNT(*) AS n FROM x_cam GROUP BY who) AS w ON w.who = c.who ORDER BY c.scene IN (SELECT id FROM scene), w.n DESC, c.at LIMIT ?)", n.total - MOST.camsAll + 1));
+  st.push(q("INSERT INTO x_cam(who, scene, k, data, at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(who, scene, k) DO UPDATE SET data = excluded.data", p.id, id, k, d, Date.now())); await batch(st); say({ t: "ok" });
 }
 async function uncam(p, m, say) { if (sceneOf(m.id) && camOf(m.k)) await batch([q("DELETE FROM x_cam WHERE who = ? AND scene = ? AND k = ?", p.id, m.id, m.k)]); say({ t: "ok" }); }
 
