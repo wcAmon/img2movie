@@ -5,6 +5,8 @@ export const long = (s) => s < 60 ? `${Math.max(1, Math.round(s))} 秒` : `${Mat
 const pics = new Map(); export const picture = (s) => { if (!s.cover) return Promise.resolve(""); if (!pics.has(s.cover)) { const p = piece(s.cover, s.size, 2).then((b) => URL.createObjectURL(new Blob([b]))); p.catch(() => pics.delete(s.cover)); pics.set(s.cover, p); } return pics.get(s.cover); };
 
 export function lobby(enter, peek) {
+  // 看得到的封面才去要：每一張都要用掉這個人的名額（pieces.mjs）
+  const draw = (c) => { const h = c.cover; picture(c.s).then((u) => { if (u && c.cover === h) { c.img.src = u; c.img.hidden = false; } }, () => {}); }, eye = new IntersectionObserver((E) => { for (const e of E) if (e.isIntersecting) { eye.unobserve(e.target); for (const c of cards.values()) if (c.pic === e.target) draw(c); } }, { root: $("#lobby") });
   const cards = new Map(); let open = false, sure = null, stale = false, shown = "";      // sure：等著按第二下的按鈕；stale：那時候清單有新的，等一下再換；shown：現在畫出來的是哪一份清單
   const none = () => { $("#none-yet").textContent = !N.up ? "還沒有場景，晚一點再來看看。" : open ? "還沒有場景。按上面的「選場景檔」放第一個進來。" : "還沒有場景。按「場景管理」放第一個進來。"; };
   function list(S) {
@@ -12,7 +14,7 @@ export function lobby(enter, peek) {
     S.forEach((s, i) => {
       let c = cards.get(s.id); if (!c) { const b = el("button", "card"), pic = el("span", "pic"), img = el("img"), t = el("span", "name"), l = el("span", "long"), a = el("span", "about"); img.alt = ""; img.draggable = false; pic.append(img, l); b.append(pic, t, a); c = { b, pic, img, t, l, a, cover: null, s }; b.addEventListener("click", () => enter(c.s)); b.addEventListener("pointerdown", () => peek(c.s));      // 按下去到放開大約十分之一秒：先去要目錄
  cards.set(s.id, c); }
-      c.s = s; c.t.textContent = s.title; c.l.textContent = long(s.sec); c.a.textContent = s.about; if (c.cover !== s.cover) { c.cover = s.cover; c.pic.classList.toggle("bare", !s.cover); c.img.hidden = true; picture(s).then((u) => { if (u && c.cover === s.cover) { c.img.src = u; c.img.hidden = false; } }, () => {}); } if ($("#cards").children[i] !== c.b) $("#cards").insertBefore(c.b, $("#cards").children[i] || null);
+      c.s = s; c.t.textContent = s.title; c.l.textContent = long(s.sec); c.a.textContent = s.about; if (c.cover !== s.cover) { c.cover = s.cover; c.pic.classList.toggle("bare", !s.cover); c.img.hidden = true; eye.unobserve(c.pic); if (s.cover) eye.observe(c.pic); } if ($("#cards").children[i] !== c.b) $("#cards").insertBefore(c.b, $("#cards").children[i] || null);
     });
   }
   // ── 場景管理 ──
