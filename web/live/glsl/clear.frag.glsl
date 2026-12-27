@@ -16,8 +16,10 @@
 #define NOW
 #include "mirror.glsl"
 #ifdef MOVING
+#define MIRROR_N RAYS
 in vec3 vN; in vec4 vC;
 #else
+#define MIRROR_N 1
 in mediump vec3 vN; in mediump vec4 vC;
 #endif
 flat in ivec2 vM; uniform highp sampler2D tBack, tFog; out vec4 oC;
@@ -36,20 +38,20 @@ void main() {
 #ifdef TINT
     f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
 #endif
-    float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2)), spec = vec3(0.0);
+    float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
     Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, 0.0);
 #ifdef LAMPS
     for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); if (S.r > 1e-5) spec += E * S * lampVis(k, P, n, dl, rnd); }
 #endif
 #ifndef SOLID
-    f = 2.0 * f / (1.0 + f); oC = vec4((refl * f + spec) * clearAir, 1.0);
+    f = 2.0 * f / (1.0 + f); oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag
 #else
     vec3 T1 = refract(-V, N, eta), seen, med = -log(clamp(tint, vec3(0.004), vec3(0.996))) / (m.b.w > 0.0 ? m.b.w : 1.0); if (dot(T1, T1) < 0.5) T1 = -V; float len;
     if (water) {                                                             // 池底折射之後落在畫面上哪裡：假設池底大約和水面平行。那裡被前面的東西擋住時，用直直看過去的顏色、折射後的水深
         vec3 Q = worldAt(uv, zb); len = zb >= 1.0 ? 8.0 : distance(P, Q) * max(0.05, dot(V, n)) / max(0.15, -dot(T1, n)); vec2 q = onScreen(P + T1 * len); float z = texelFetch(tDepth, ivec2(q * uRes.xy), 0).r; bool hid = linZ(z) < linZ(gl_FragCoord.z) + 0.01; seen = textureLod(tSeen, hid ? uv : q, 0.0).rgb; if (!hid) len = z >= 1.0 ? 30.0 : distance(P, worldAt(q, z));
     } else {                                                                 // 玻璃球、玻璃磚：從背面出去的時候再折一次
         vec4 b = texelFetch(tBack, px, 0); float w = linZ(gl_FragCoord.z); len = b.w > 0.0 ? max(0.0, b.z - w) : 0.02; for (int i = 0; i < 3; i++) { vec2 q = onScreen(P + T1 * len); vec4 h = texelFetch(tBack, ivec2(q * uRes.xy), 0); if (h.w <= 0.0) break; b = h; len = max(0.0, dot(behind(q, h.z) - P, T1)); }
-        vec3 Nb = b.w > 0.0 ? octDec(b.xy) : n, X = P + T1 * len; if (dot(Nb, T1) < 0.0) Nb = -Nb; vec3 T2 = refract(T1, -Nb, ior); if (dot(T2, T2) < 0.5) T2 = reflect(T1, -Nb); if (rough > 0.02) T2 = normalize(T2 + (vec3(rnd, rn2, fract(rnd * 9.0 + rn2 * 5.0)) - 0.5) * rough * rough * 1.6); seen = look(X + T2 * 0.004, T2, T2, envLod(rough * rough * 0.5), 1.0, rnd);
+        vec3 Nb = b.w > 0.0 ? octDec(b.xy) : n, X = P + T1 * len; if (dot(Nb, T1) < 0.0) Nb = -Nb; vec3 T2 = refract(T1, -Nb, ior); if (dot(T2, T2) < 0.5) T2 = reflect(T1, -Nb); if (rough > 0.02) T2 = normalize(T2 + (vec3(rnd, rn2, fract(rnd * 9.0 + rn2 * 5.0)) - 0.5) * rough * rough * 1.6); seen = look(X + T2 * 0.004, T2, T2, envLod(rough * rough * 0.5), 1.0, rnd).rgb;
     }
     vec3 Tr = exp(-med * len), glow = tint * (uSkyAvg.rgb * 0.30 + uSunE.rgb * max(0.0, uSun.y) * 0.06), hazy = texture(tFog, uv).rgb * (1.0 - clearAir);
     vec3 through = water ? seen * Tr + (1.0 - Tr) * glow * clearAir : (seen * Tr + (1.0 - Tr) * glow) * clearAir + hazy; oC = vec4(max(vec3(0.0), (1.0 - f) * through + f * (refl * clearAir + hazy) + spec * clearAir), 1.0);
