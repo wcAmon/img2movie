@@ -147,30 +147,38 @@ static const int VERT = 6;
 // 燈泡直接照到的另外算過了，不會有亮斑；反彈來的那份才會
 static f32 bounced(const BakeLight& b) { return mmax(0.0f, lum(b.c[0] - b.glow)); }
 static void calm(BakeLight* b, int n) { int m = 0; f32 a = -1, s = 0; for (int i = 0; i < n; i++) { const f32 e = b[i].inside < 0.5f ? bounced(b[i]) : 0; if (e > a) { s = mmax(s, a); a = e; m = i; } else s = mmax(s, e); } if (a > s * 3 && a > 0) b[m].c[0] = b[m].glow + (b[m].c[0] - b[m].glow) * (s * 3 / a); }
+// 從一個點往外看一圈，別的東西圍得多近。solid：實心的（沒有葉子、草、玻璃）；clear：玻璃、水、發光的板子
+struct Around {
+    static constexpr int K = 32; static constexpr f32 FAR = 3, NEAR = 0.08f; Bvh solid, clear; std::vector<Vec3> dir;
+    // in 幾條是從實心的東西裡面打到的、close 幾條跑不出八公分。離牆兩公分以內的板子後面，從哪裡都看不到
+    struct Look { int in = 0, close = 0, n = 0; f32 inv = 0; bool shut() const { return in * 2 > n || close * 10 >= n * 9; } };
+    void build(const LiveSrc& S) { std::vector<Vec3> p; std::vector<u32> i; worldTris(S, p, i, nullptr); solid.build(p, i); p.clear(); i.clear(); for (auto& t : S.items) if (const LiveSrcModel& M = S.models[t.model]; M.clear) { const u32 o = (u32)p.size(); for (auto& v : M.solid.p) p.push_back(t.xf.pt(v)); for (u32 v : M.solid.idx) i.push_back(o + v); } clear.build(p, i); for (int k = 0; k < K; k++) { const f32 u = ((f32)k + 0.5f) / K, a = (f32)k * 2.39996323f, r = sqrtf(u); dir.push_back(Vec3(r * cosf(a), r * sinf(a), sqrtf(mmax(0.02f, 1 - u)))); } }
+    static void axes(Vec3 z, Vec3& x, Vec3& y) { x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))); y = cross(z, x); }
+    bool back(const Hit& h, Vec3 d) const { const Vec3* T = &solid.tv[h.tri * 3]; return dot(cross(T[1] - T[0], T[2] - T[0]), d) > 0; }
+    Look at(Vec3 p, Vec3 z, int step) const { Look l; Vec3 x, y; axes(z, x, y); for (int i = step / 2; i < K; i += step) { const Vec3 &e = dir[(size_t)i], d = x * e.x + y * e.y + z * e.z; const Hit h = solid.ray(p + z * 0.003f, d, FAR); l.n++; if (!h.ok()) { l.inv += 1 / FAR; continue; } l.in += back(h, d); l.close += h.t < NEAR; l.inv += 1 / mmax(h.t, 0.02f); } return l; }
+    // 幾成的光線八公分內沒碰到葉子、草以外的東西。起點淺淺埋在別的東西裡：從另一面出來再看（和 bake.comp 一樣）
+    f32 open(Vec3 p, Vec3 z) const { Vec3 x, y; axes(z, x, y); int n = 0, far = 0; for (const Vec3& e : dir) { const Vec3 d = x * e.x + y * e.y + z * e.z, o = p + z * 0.0005f; Hit h = solid.ray(o, d, NEAR); if (h.ok() && back(h, d)) h = solid.ray(o + d * (h.t + 0.001f), d, NEAR); if (h.ok() && back(h, d)) continue; n++; far += !h.ok() && !clear.ray(o, d, NEAR).ok(); } return n ? (f32)far / (f32)n : 0; }
+};
 // 切細過的平面烘好光之後，照「光的變化」把面收回來：影子的邊緣、牆角留得密，均勻的地方只剩幾個頂點
 // 大片的平面只有角落有頂點，存不下光的變化：切細。離別的東西越近光變得越快，所以看四周的東西平均多遠（和輻照度快取同一個道理），越近切得越細；小場景連桌子椅子的長邊也切
-static void splitNear(LiveSrc& S, const LiveGather& o) {
+static void splitNear(LiveSrc& S, const LiveGather& o, Around& A) {
     std::vector<size_t> L; std::vector<u8> flat; for (size_t m = 0; m < S.models.size(); m++) { LiveSrcModel& M = S.models[m]; if (M.lit && M.limbs.size() < 2 && (M.sparse || S.fine)) { flat.push_back(M.sparse); M.sparse = true; L.push_back(m); } } if (L.empty()) return;
-    std::vector<Vec3> wp; std::vector<u32> wi; worldTris(S, wp, wi, nullptr); Bvh B; B.build(wp, wi); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& t : S.items) of[t.model].push_back(&t);
+    A.build(S); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& t : S.items) of[t.model].push_back(&t);
     struct Keep { Mesh m; std::vector<f32> imp; std::vector<u8> hid; }; std::vector<Keep> was; for (size_t m : L) was.push_back({S.models[m].solid, S.models[m].imp, S.models[m].hid});
-    const int K = 32; const f32 FAR = 3; std::vector<Vec3> dir; for (int i = 0; i < K; i++) { const f32 u = ((f32)i + 0.5f) / K, a = (f32)i * 2.39996323f, r = sqrtf(u); dir.push_back(Vec3(r * cosf(a), r * sinf(a), sqrtf(mmax(0.02f, 1 - u)))); }
-    // 這一點往外看一圈：in 幾條是從實心的東西裡面打到的、close 幾條跑不出八公分。離牆兩公分以內的板子後面，從哪裡都看不到
-    struct Look { int in = 0, close = 0, n = 0; f32 inv = 0; bool shut() const { return in * 2 > n || close * 10 >= n * 9; } };
-    auto around = [&](Vec3 p, Vec3 z, int step) { Look l; const Vec3 x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(z, x); for (int i = step / 2; i < K; i += step) { const Vec3 &e = dir[(size_t)i], d = x * e.x + y * e.y + z * e.z; const Hit h = B.ray(p + z * 0.003f, d, FAR); l.n++; if (!h.ok()) { l.inv += 1 / FAR; continue; } const Vec3* T = &B.tv[h.tri * 3]; l.in += dot(cross(T[1] - T[0], T[2] - T[0]), d) > 0; l.close += h.t < 0.08f; l.inv += 1 / mmax(h.t, 0.02f); } return l; };
     for (f32 k = 0.3f, lo = 0.02f;; k *= 1.5f, lo *= 1.5f) {
         std::vector<std::vector<f32>> lims(L.size()); auto one = [&](size_t q, bool gaps) {
             LiveSrcModel& M = S.models[L[q]]; std::vector<f32>& lim = lims[q]; const auto& I = of[L[q]];
             auto ask = [&](u32 from) { lim.resize(M.solid.verts()); parallelFor(lim.size() - from, [&](size_t i) { const size_t v = from + i; f32 best = 1e9f; for (auto* t : I) {
-                const f32 sc = len(t->xf.col(0)); const Look l = around(t->xf.pt(M.solid.p[v]), norm(t->xf.nrm(M.solid.n[v])), 1); if (!l.shut()) best = mmin(best, mclamp(k * (f32)K / l.inv, lo, 1.0f) / sc); }
+                const f32 sc = len(t->xf.col(0)); const Around::Look l = A.at(t->xf.pt(M.solid.p[v]), norm(t->xf.nrm(M.solid.n[v])), 1); if (!l.shut()) best = mmin(best, mclamp(k * (f32)l.n / l.inv, lo, 1.0f) / sc); }
                 if (best > 1e8f) best = COVER; else if (!M.imp.empty()) best /= sqrtf(mclamp(M.imp[v], 0.05f, 1.0f));
                 if (gaps && best < COVER) for (auto* t : I) {                  // 補切的點十公分內就有被蓋住的地方：這裡也切到十公分，露出來的那一條兩側比較暗，才存得下
-                    const Vec3 p = t->xf.pt(M.solid.p[v]), z = norm(t->xf.nrm(M.solid.n[v])), x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(z, x); bool by = false; for (int a = 0; a < 8 && !by; a++) by = around(p + (x * cosf((f32)a * TAU / 8) + y * sinf((f32)a * TAU / 8)) * 0.1f, z, 4).shut(); if (by) best = mmin(best, 0.1f / len(t->xf.col(0))); }
+                    const Vec3 p = t->xf.pt(M.solid.p[v]), z = norm(t->xf.nrm(M.solid.n[v])); Vec3 x, y; Around::axes(z, x, y); bool by = false; for (int a = 0; a < 8 && !by; a++) by = A.at(p + (x * cosf((f32)a * TAU / 8) + y * sinf((f32)a * TAU / 8)) * 0.1f, z, 4).shut(); if (by) best = mmin(best, 0.1f / len(t->xf.col(0))); }
                 lim[v] = best; }, 256); };
             if (!gaps) { M.solid = was[q].m; M.imp = was[q].imp; M.hid = was[q].hid; ask(0); splitLong(M.solid, lim, M.imp, M.hid, 200000, ask); return M.solid.verts(); }
             // 大平面上兩端都被蓋住的邊：沿路（固定從編號小的那端走，左右兩個三角形才會得到同一個答案，不會裂開）每兩公分半看一次，中間有沒有窄窄的一條露在外面（七到四十公分；石板之間的細縫不算，寬的地方本來就切得到；離眼睛八公尺以上的看不出來，不補）
             if (!flat[q]) return M.solid.verts(); std::unordered_set<u64> no; auto bare = [&](u32 a, u32 b) {
                 if (a > b) std::swap(a, b); const u64 id = (u64)a << 32 | b; if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; if (no.count(id)) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
-                for (auto* t : I) { const Vec3 p = t->xf.pt(M.solid.p[a]), d = t->xf.pt(M.solid.p[b]) - p, z = norm(t->xf.nrm(g)); const f32 l = len(d); if (l < 0.1f) continue; const int N = mmin(64, (int)(l / 0.025f)); const f32 step = l / (f32)N; int r = 0; for (int i = 1; i <= N; i++) { if (i < N && !around(p + d * ((f32)i / (f32)N), z, 4).shut()) { r++; continue; } if ((f32)r * step > 0.07f && (f32)r * step < 0.4f) return true; r = 0; } }
+                for (auto* t : I) { const Vec3 p = t->xf.pt(M.solid.p[a]), d = t->xf.pt(M.solid.p[b]) - p, z = norm(t->xf.nrm(g)); const f32 l = len(d); if (l < 0.1f) continue; const int N = mmin(64, (int)(l / 0.025f)); const f32 step = l / (f32)N; int r = 0; for (int i = 1; i <= N; i++) { if (i < N && !A.at(p + d * ((f32)i / (f32)N), z, 4).shut()) { r++; continue; } if ((f32)r * step > 0.07f && (f32)r * step < 0.4f) return true; r = 0; } }
                 no.insert(id); return false; };
             splitLong(M.solid, lim, M.imp, M.hid, 200000, ask, bare); return M.solid.verts(); };
         size_t n = 0; for (size_t q = 0; q < L.size(); q++) n += one(q, false);
@@ -192,7 +200,7 @@ static void foldLight(LiveSrc& S, f32 expo, const LiveGather& o) {
 }
 bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
     setGrids(F, S); std::vector<BakePoint> pts, vp; std::vector<f32> vw; Rng rng(7); const f64 t0 = nowSec();
-    splitNear(S, o);
+    Around A; splitNear(S, o, A);
     // 一、固定網格的每個頂點
     size_t nv = 0; for (auto& t : S.items) { const LiveSrcModel& m = S.models[t.model]; if (!m.lit) continue; t.light = (u32)nv; const Mesh& M = m.solid; nv += M.verts();
         std::vector<u32> at(M.verts() + 1, 0), of(M.idx.size()); for (u32 i : M.idx) at[i + 1]++; for (size_t i = 0; i < M.verts(); i++) at[i + 1] += at[i]; { std::vector<u32> c(at.begin(), at.end() - 1); for (u32 i = 0; i < M.idx.size(); i++) of[c[M.idx[i]]++] = i; }
@@ -232,6 +240,8 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
             at += N;
         }
     }
+    // 葉子、草貼得再近也不算「被蓋住」：縫裡還是看得到後面的牆和地面，那裡暗是真的，不能拿旁邊的光去填
+    if (!A.dir.empty()) for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (M.lit && M.sparse) parallelFor(M.solid.verts() * VERT, [&](size_t i) { i += (size_t)t.light * VERT; if (C[i].open < 0.2f) C[i].open = mmax(C[i].open, A.open(vp[i].p, vp[i].n)); }, 256); }
     std::vector<Vec3> glow(lamps ? nv : 0);
     for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (!M.lit) continue; const Mesh& m = M.solid; const size_t n = m.verts(), at = t.light; S.vert.resize(at + n); std::vector<u8> dark(n, 0);
         for (size_t v = 0; v < n; v++) { Vec3 s, g; f32 w = 0, all = 0; for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[(at + v) * VERT + q]; const f32 c = vw[(at + v) * VERT + q], k = c * mmax(0.0f, 1 - b.inside * 2) * (M.sparse ? msmooth(0.07f, 0.2f, b.open) : 1.0f) * (lum(b.c[0]) + 1e-4f); s += b.c[0] * k; g += b.glow * k; w += k; all += c * (lum(b.c[0]) + 1e-4f); } S.vert[at + v] = w > 0 ? s / w : C[(at + v) * VERT].c[0]; if (lamps) glow[at + v] = w > 0 ? g / w : Vec3(); dark[v] = M.sparse && w < all * 0.02f; }
