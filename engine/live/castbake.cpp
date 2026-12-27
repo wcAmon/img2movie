@@ -117,12 +117,14 @@ void unfold(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& a, in
     auto N = [&](u32 v) { return Vec3(a[v * W], a[v * W + 1], a[v * W + 2]); }; auto set = [&](u32 v, Vec3 g) { g = norm(g) * wn; for (int e = 0; e < 3; e++) a[v * W + (size_t)e] = g[e]; }; auto face = [&](size_t t) { return cross(p[idx[t + 1]] - p[idx[t]], p[idx[t + 2]] - p[idx[t]]); };
     std::vector<f64> same(n, 0); std::vector<std::vector<u32>> own(n); for (size_t i = 0; i < idx.size(); i += 3) { same[top(idx[i])] += dot(face(i), N(idx[i]) + N(idx[i + 1]) + N(idx[i + 2])); for (size_t e = 0; e < 3; e++) own[idx[i + e]].push_back((u32)(i + e)); }      // 三角形繞的方向和存的法線不一定同邊
     for (u32 v = 0; v < n; v++) {
-        if (tag[v] >= shell.size() || shell[tag[v]] != 1) continue; const f32 way = same[top(v)] < 0 ? -1.0f : 1.0f; std::vector<std::pair<u32, Vec3>> left; Vec3 dir = N(v); bool off = false;
-        for (u32 c : own[v]) { const size_t t = c / 3 * 3; const Vec3 g = face(t) * way; f32 l = 0; for (size_t e = 0; e < 3; e++) l = mmax(l, dist(p[idx[t + e]], p[idx[t + (e + 1) % 3]])); if (len(g) < l * 0.0005f) continue; left.push_back({c, g}); off |= dot(g, dir) < 0.1f * len(g) * len(dir); }      // 不到半公釐寬的，朝哪邊不準
-        for (int it = 0; off && it < 3 && !left.empty(); it++) {
-            std::vector<std::pair<u32, Vec3>> mine, rest; for (auto& f : left) (dot(f.second, dir) >= 0.1f * len(f.second) * len(dir) ? mine : rest).push_back(f); Vec3 sum; for (auto& f : mine) sum += f.second;
-            if (!mine.empty() && len2(sum) > 0) { if (!it) { if (dot(norm(sum), norm(dir)) < 0.5f) set(v, sum); } else if (mine.size() + rest.size() == own[v].size()) set(v, sum); else { const u32 w = (u32)p.size(); p.push_back(Vec3(p[v])); tag.push_back(u32(tag[v])); const std::vector<f32> z(a.begin() + (std::ptrdiff_t)(v * W), a.begin() + (std::ptrdiff_t)((v + 1) * W)); a.insert(a.end(), z.begin(), z.end()); set(w, sum); for (auto& f : mine) idx[f.first] = w; } }
-            f32 big = 0; for (auto& f : rest) if (len(f.second) > big) big = len(f.second), dir = f.second; left.swap(rest);
+        if (tag[v] >= shell.size() || shell[tag[v]] != 1) continue; const f32 way = same[top(v)] < 0 ? -1.0f : 1.0f; std::vector<std::pair<u32, Vec3>> left; const Vec3 was = N(v); bool off = false;
+        for (u32 c : own[v]) { const size_t t = c / 3 * 3; const Vec3 g = face(t) * way; f32 l = 0; for (size_t e = 0; e < 3; e++) l = mmax(l, dist(p[idx[t + e]], p[idx[t + (e + 1) % 3]])); if (len(g) < l * 0.0005f) continue; left.push_back({c, g}); off |= dot(g, was) < 0.7f * len(g) * len(was); }      // 不到半公釐寬的，朝哪邊不準
+        bool back = false; Vec3 all; for (auto& f : left) { back |= dot(f.second, was) < 0.1f * len(f.second) * len(was); all += f.second; } bool fold = dot(all, was) < 0.7f * len(all) * len(was); for (auto& f : left) for (auto& g : left) fold |= dot(f.second, g.second) < -0.5f * len(f.second) * len(g.second); if (!(fold ? off : back)) continue;
+        // 皺褶的法線是兩邊的平均，下襬、袖口對折那一圈的不是；有兩片差到一百二十度的也是對折。對折的地方：從最大的一片開始，差不到六十度的算同一層；原本的法線和這一層差不到四十五度就留著，不然用這一層自己的（下襬最底下那一圈的法線朝下，用在五公分長的三角形上會拉出一片深色的楔子）。皺褶：法線背對的那幾片才分開，其他的照舊，皺褶才不會變成一片一片的硬邊
+        const std::vector<f32> z(a.begin() + (std::ptrdiff_t)(v * W), a.begin() + (std::ptrdiff_t)((v + 1) * W)); const f32 near = fold ? 0.5f : 0.1f, like = fold ? 0.7f : 0.5f; bool first = true;
+        for (int it = 0; it < 5 && !left.empty(); it++) {
+            Vec3 dir, sum; if (!it && !fold) dir = was; else for (auto& f : left) if (len(f.second) > len(dir)) dir = f.second; std::vector<std::pair<u32, Vec3>> mine, rest; for (auto& f : left) (dot(f.second, dir) >= near * len(f.second) * len(dir) ? mine : rest).push_back(f); if (mine.empty()) continue; for (auto& f : mine) sum += f.second;
+            u32 w = v; if (!first) { w = (u32)p.size(); p.push_back(Vec3(p[v])); tag.push_back(u32(tag[v])); a.insert(a.end(), z.begin(), z.end()); for (auto& f : mine) idx[f.first] = w; } if (dot(norm(sum), norm(was)) < like) set(w, sum); first = false; left.swap(rest);
         }
     }
 }

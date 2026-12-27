@@ -118,7 +118,7 @@ TEST(trim_worn, "打包 整件衣服：減面以後肩膀不破洞、下襬不�
         f32 s = 0, lining = 1e9f; Hit q; const u32* y = nullptr; for (int k = 0; k < 24; k++) { q = B.b.ray(eye + w * s, w); if (!q.ok()) break; s += q.t; y = &B.i[B.b.order[q.tri] * 3]; if (!B.shut[y[0]] || dot(cross(B.p[y[1]] - B.p[y[0]], B.p[y[2]] - B.p[y[0]]), w) <= 0) break; lining = mmin(lining, s); s += 1e-5f; q = Hit(); }
         r[i] = 1; if (!q.ok() || s > h.t + 0.025f || lining + 0.024f < s) { r[i] = 2; continue; } const Vec3 n = B.n[y[0]] * (1 - q.u - q.v) + B.n[y[1]] * q.u + B.n[y[2]] * q.v, was = A.n[z[0]] * (1 - h.u - h.v) + A.n[z[1]] * h.u + A.n[z[2]] * h.v; if (len2(n) > 0 && dot(norm(n), norm(was)) < 0.2f) r[i] = 2; } }, 4);
         all = 0; int n = 0; for (u8 x : r) all += x > 0, n += x == 2; return 100.0f * (f32)n / (f32)mmax(1, all); };
-    // 以前：肩膀 0.36%、下襬 0.19%；只有領子那一次的改動：0.33%、0.17%；現在 0.09%、0.10%
+    // 以前：肩膀 0.36%、下襬 0.19%；只有領子那一次的改動：0.33%、0.17%；法線背對才拆開：0.09%、0.10%（西裝後面還有三四片深色的楔子）；現在 0.12%、0.06%
     int n1 = 0, n2 = 0; const f32 shoulder = bad(Vec3(-0.27f, 0.88f, -0.12f), Vec3(0.27f, 1.0f, 0.14f), n1), hem = bad(Vec3(1.76f, 0.80f, -0.2f), Vec3(2.24f, 0.93f, 0.2f), n2); LOG("    肩膀 %d 條光線，壞的 %.2f%%；下襬 %d 條，壞的 %.2f%%", n1, shoulder, n2, hem);
-    CHECK(n1 > 10000 && shoulder < 0.2f, "肩膀 %d 條光線，壞的 %.2f%%", n1, shoulder); CHECK(n2 > 10000 && hem < 0.14f, "下襬 %d 條光線，壞的 %.2f%%", n2, hem);
+    CHECK(n1 > 10000 && shoulder < 0.2f, "肩膀 %d 條光線，壞的 %.2f%%", n1, shoulder); CHECK(n2 > 10000 && hem < 0.08f, "下襬 %d 條光線，壞的 %.2f%%", n2, hem);
 }

@@ -52,7 +52,7 @@ MAT.update({
  "落葉黃": {"from": "leaf", "color": "#c79a45", "color2": "#dcb768", "trans": 0.3},
  "暗": {"from": "paint", "color": "#2a211d", "rough": 0.8},
  "地毯": {"from": "felt", "color": "#7a2426"},
- "玻璃": {"from": "glass", "color": "#c3d0d4"}, "門玻璃": {"from": "glass", "color": "#75a0df", "rough": 0.34}, "亭木": {"from": "wood", "color": "#946a40", "color2": "#4a301b", "rough": 0.62, "bump": 0.7},
+ "玻璃": {"from": "glass", "color": "#eef3f1"}, "門玻璃": {"from": "glass", "color": "#75a0df", "rough": 0.34}, "亭木": {"from": "wood", "color": "#946a40", "color2": "#4a301b", "rough": 0.62, "bump": 0.7},
  "柏油": {"from": "asphalt", "color": "#5a5753", "color2": "#474441"}})
 
 # ───────────── 地面：1.02×1.5 公尺一格，每一格有幾種切法（照圖上的石板） ─────────────
@@ -136,10 +136,15 @@ D += [box(-1.60, 2.32, -.16, 1.60, 2.42, .05), box(-1.62, 2.41, -.16, 1.62, 2.50
 shape("大門", "紅木", D); put("大門", id="大門")
 ACT.append({"id": "左門", "make": "prop", "model": "門扇", "at": [-.955, 0, -.055], "parts": [{"id": "把手", "model": {"make": "shape", "material": "黃銅", "parts": [{"ball": .004}]}, "at": [.87, 1.02, -.112]}], "keys": [{"t": 8.9, "turn": 0}, {"t": 9.5, "turn": 26}, {"t": 10.3, "turn": 76}, {"t": 12, "turn": 72}]})
 # 門廳：隔著玻璃看得到的一小間
+def popcorn(x, y, z, w=.212, d=.172, h=.25):             # 玻璃箱裡的爆米花：一座小丘，表面一顆一顆大小不一
+    r, c = random.Random(12), [part("ellipsoid", [w*.90, h*.88, d*.90], [x, y, z], material="畫布")]
+    for i in range(170):
+        v, a = 1 - (i+.5)/170*.97, i*2.399963 + r.uniform(-.2, .2); k = math.sqrt(1 - v*v)*r.uniform(.93, 1.0); c.append(part("ball", r.uniform(.014, .026), [x + w*k*math.cos(a), y + h*v*r.uniform(.94, 1.03), z + d*k*math.sin(a)], material="畫布", sides=9))
+    return c
 shape("門廳", "米牆", palette(CINEMA, 4, 3, -5) + [box(-2.8, -.06, -3.9, 2.8, 0, -.3, material="地毯", round=0), box(-2.8, 0, -3.9, 2.8, 2.95, -3.86, round=0), box(-2.8, 0, -3.9, -2.76, 2.95, -.3, round=0), box(2.76, 0, -3.9, 2.8, 2.95, -.3, round=0), box(-2.8, 2.9, -3.9, 2.8, 2.96, -.3, round=0),
   box(-2.8, 0, -.36, DX0, 2.95, -.3, round=0), box(DX1, 0, -.36, 2.8, 2.95, -.3, round=0), box(DX0, DH, -.36, DX1, 2.95, -.3, round=0),
   box(-.85, 0, -3.86, .85, 2.15, -3.80, material="暗紅木"), box(-.78, .05, -3.81, -.02, 2.08, -3.76, material="地毯", round=.02), box(.02, .05, -3.81, .78, 2.08, -3.76, material="地毯", round=.02),
-  box(-2.76, 0, -3.86, 2.76, .95, -3.83, material="深木"), box(1.5, 0, -2.9, 2.5, 1.0, -2.1, material="深木"), box(1.44, 1.0, -2.96, 2.56, 1.05, -2.04, material="木板"), box(1.62, 1.05, -2.75, 2.1, 1.65, -2.35, material="玻璃", round=0), part("ellipsoid", [.2, .13, .16], [1.86, 1.17, -2.55], material="畫布"), box(1.6, 1.64, -2.77, 2.12, 1.74, -2.33, material="字紅"),
+  box(-2.76, 0, -3.86, 2.76, .95, -3.83, material="深木"), box(1.5, 0, -2.9, 2.5, 1.0, -2.1, material="深木"), box(1.44, 1.0, -2.96, 2.56, 1.05, -2.04, material="木板"), *[box(*q, material="玻璃", round=0) for q in ((1.62, 1.05, -2.356, 2.1, 1.65, -2.35), (1.62, 1.05, -2.75, 2.1, 1.65, -2.744), (1.62, 1.05, -2.743, 1.626, 1.65, -2.357), (2.094, 1.05, -2.743, 2.1, 1.65, -2.357))], box(1.68, 1.618, -2.69, 2.04, 1.636, -2.41, material="燈罩", round=0), *popcorn(1.86, 1.05, -2.55), box(1.6, 1.64, -2.77, 2.12, 1.74, -2.33, material="字紅"),
   part("ball", .11, [0, 2.62, -2.2], material="燈罩"), part("cylinder", [.01, .25], [0, 2.8, -2.2], material="黃銅")])
 put("門廳")
 
