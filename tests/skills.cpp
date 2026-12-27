@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "../engine/gen/model.h"
 #include "../engine/scene/film.h"
 #include "../engine/scene/moves.h"
 #include "test.h"
@@ -132,4 +133,10 @@ TEST(moves_bad, "動作檢查 跳一下、打滑、懸空、穿過去都抓得�
     HAS(one(R"("at":[0,0],"motion":"idle","hands":{"right":{"at":[0.02,1.05,0.02]}})"), "右手穿進身體");
     HAS(one(R"("path":"p","motion":"walk","speed":1.3)", R"(,"models":{"箱子":{"make":"shape","parts":[{"box":[2,2,0.5],"at":[0,1,0]}]}},"place":[{"model":"箱子","at":[0,-5]}])"), "從「箱子」裡面穿過去");
     HAS(moves(R"({"duration":3,"ground":{},"actors":[{"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"idle"},{"id":"b","make":"human","hairStyle":"none","at":[0.1,0],"motion":"idle"}]})"), "疊在一起");
+}
+
+TEST(cloth_color, "材質 布料只寫 color，織紋的第二個顏色跟著變") {
+    const auto M = stdMaterials(); auto get = [&](const char* j, const char* from) { return parseMaterial(Json::parse(j), M.at(from)); };
+    for (const char* c : {"cotton", "denim", "knit", "felt", "silk", "cloth"}) { const Material m = get(R"({"color":[0.2,0.1,0.05]})", c); CHECK(m.base2.x <= 0.2f && m.base2.x > 0.08f && fabsf(m.base2.y / m.base2.x - 0.5f * M.at(c).base2.y / M.at(c).base2.x) < 1e-3f, "%s：第二個顏色 %.3f %.3f %.3f", c, m.base2.x, m.base2.y, m.base2.z); }
+    CHECK(get(R"({"color":[0.2,0.1,0.05],"color2":[0.5,0.5,0.5]})", "cotton").base2.x == 0.5f, "自己寫了 color2 就照寫的"); CHECK(get(R"({"color":[0.2,0.1,0.05]})", "wood").base2.x == M.at("wood").base2.x, "本來就有顏色的材質不動");
 }
