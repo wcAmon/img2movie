@@ -16,5 +16,5 @@ void main() {
 #endif
     c = mix(c, textureLod(tBloom, vT, 0.0).rgb, uP0.y); c *= uP0.x; vec2 q = (vT - 0.5) * vec2(1.0, uOut.y / uOut.x) * 2.0; c *= 1.0 / sq(1.0 + uP0.z * dot(q, q) * 0.55); c *= vec3(1.0 + 0.12 * uP1.z, 1.0 + 0.06 * uP1.w, 1.0 - 0.14 * uP1.z); c = agx(c);
     uvec2 p = uvec2(gl_FragCoord.xy); uint h = hash(p.x + hash(p.y + uint(uMisc.y) * 1973u)); float g = (float(h >> 16) + float(hash(h) >> 16)) / 65536.0 - 1.0, l = luma(c); c += c * g * uP0.w * (1.0 - 0.6 * sqrt(l)) + g * uP0.w * 0.02; c = sat(c);
-    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); h = hash(p.x * 7u + hash(p.y + uint(uMisc.y))); c += (vec3(float(h & 1023u), float(h >> 10 & 1023u), float(h >> 20 & 1023u)) / 1023.0 - 0.5) / 255.0; oC = vec4(c, 1.0);
+    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); h = hash(p.x * 7u + hash(p.y + uint(uMisc.y))); c += (vec3(float(h & 1023u), float(h >> 10 & 1023u), float(h >> 20 & 1023u)) / 1023.0 - 0.5) / 255.0; oC = vec4(c, 1.0 - uLift.w);      // uLift.w：停下來時，疊好的那張蓋在播放時的那張上面，還有多透明
 }
