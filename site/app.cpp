@@ -10,7 +10,7 @@ namespace {
 constexpr i64 STAY = 30 * 86400;                                              // 登入一次可以用多久
 const char* COOKIE = "i2m_login";
 // 只跑自己的程式、只連自己；引擎要編 WASM、在背景執行緒解場景（blob:），縮圖是 data:
-const char* CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const char* CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'%s; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 void head(HttpResponse& r, const char* k, const std::string& v) { r.headers.push_back({k, v}); }
@@ -35,6 +35,8 @@ bool Site::open(const SiteOpt& o, std::string* err) {
         Asset a; a.type = mimeType(F[i].name); if (F[i].rawN) a.raw = std::make_shared<const std::string>((const char*)F[i].raw, F[i].rawN); if (F[i].gzN) a.gz = std::make_shared<const std::string>((const char*)F[i].gz, F[i].gzN); const std::string h = pieceName(a.raw ? *a.raw : *a.gz); a.tag = "\"" + h + "\""; all += std::string(F[i].name) + h;
         if (mimeType(F[i].name) == std::string("application/wasm")) { engineName = h; gz = *a.gz; } else files[F[i].name] = a;
     }
+    // 播放頁開頭有一小段直接寫在網頁裡的程式（先去拿引擎）。用它的雜湊放行這一段，其他寫在網頁裡的程式一律不跑
+    { const std::string t = tpl("scene.html"), a = "<script>"; const size_t i = t.find(a), j = t.find("</script>", i); if (i == std::string::npos || j == std::string::npos) { *err = "scene.html 開頭少了先去拿引擎的那一段"; return false; } const std::string h = sha256(t.substr(i + a.size(), j - i - a.size())); csp = strf(CSP, ""); cspPlay = strf(CSP, (" 'sha256-" + base64((const u8*)h.data(), h.size()) + "'").c_str()); }
     ver = pieceName(all).substr(0, 12); if (engineName.empty()) { *err = "執行檔裡沒有引擎：建置的時候漏了"; return false; } enginePath = "/engine/" + engineName + ".wasm"; u64 bytes = 0; for (int i = 0; i < 4; i++) bytes |= (u64)(u8)gz[gz.size() - 4 + (size_t)i] << (8 * i);      // gzip 的最後四個位元組是解開後的大小
     if (!st.putEngine(engineName, gz, bytes)) { *err = "引擎存不進資料庫：" + st.db.err; return false; }
     net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { try { handle(q, r); } catch (const std::exception& e) { LOG("✗ 沒料到的錯誤（%s %s）：%s", q.method.c_str(), q.path.c_str(), e.what()); r = HttpResponse(); r.status = 500; r.body = "網站出錯了"; } };      // 一個要求出錯，不要讓整個網站停掉
@@ -86,8 +88,8 @@ void Site::handle(const HttpRequest& q, HttpResponse& r) {
 
 // ── 頁面 ──
 std::string Site::tpl(const char* name) { const auto it = files.find(name); return it == files.end() || !it->second.raw ? "" : *it->second.raw; }
-void Site::page(HttpResponse& r, const std::string& html, bool mine) {
-    r.type = "text/html; charset=utf-8"; r.body = html; head(r, "Content-Security-Policy", CSP); head(r, "Cross-Origin-Opener-Policy", "same-origin"); head(r, "Cross-Origin-Resource-Policy", "same-origin"); head(r, "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); head(r, "Cache-Control", mine ? "private, no-store" : "no-cache"); head(r, "Vary", "Cookie");
+void Site::page(HttpResponse& r, const std::string& html, bool mine, bool play) {
+    r.type = "text/html; charset=utf-8"; r.body = html; head(r, "Content-Security-Policy", play ? cspPlay : csp); head(r, "Cross-Origin-Opener-Policy", "same-origin"); head(r, "Cross-Origin-Resource-Policy", "same-origin"); head(r, "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); head(r, "Cache-Control", mine ? "private, no-store" : "no-cache"); head(r, "Vary", "Cookie");
 }
 std::string Site::meta(const Visit& v, const std::string& title, const std::string& about, const std::string& path, const std::string& cover, const char* css) {
     std::string h = "<meta charset=\"utf-8\">\n<title>" + esc(title) + "</title>\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"theme-color\" content=\"#171715\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/app/" + ver + "/icon.svg\">\n<link rel=\"stylesheet\" href=\"/app/" + ver + "/" + css + "\">\n"; if (path.empty()) return h;
@@ -101,11 +103,10 @@ void Site::home(HttpResponse& r, const Visit& v) {
 }
 void Site::scene(HttpResponse& r, const Visit& v, const std::string& id) {
     const SceneRow* s = goodId(id) ? st.find(id) : nullptr; if (!s || (s->hidden && !v.admin)) return lost(r, "找不到這個場景");
-    // 一開始就全部去拿，不要一層一層才發現還缺哪個：程式、引擎、第一眼要用的前幾包
-    std::string pre; const std::string app = "/app/" + ver + "/"; auto fetch = [&](const std::string& type, const std::string& url) { pre += "<link rel=\"preload\" as=\"fetch\" crossorigin" + (type.empty() ? "" : " type=\"" + type + "\"") + " href=\"" + url + "\">\n"; };
-    for (auto& f : files) if (f.second.type == mimeType("a.mjs") && f.first != "admin.mjs" && f.first != "parcel.mjs") pre += "<link rel=\"modulepreload\" href=\"" + app + f.first + "\">\n"; fetch("application/wasm", enginePath); if (files.count("shaders.json")) fetch("application/json", app + "shaders.json"); for (size_t i = 0; i < s->first.size() && i < 12; i++) fetch("", "/p/" + s->first[i]);
-    Json c = Json::obj(); c.set("id", Json(s->id)); c.set("title", Json(s->title)); c.set("app", Json(app)); c.set("engine", Json(enginePath)); c.set("admin", Json(v.admin)); c.set("hidden", Json(s->hidden));
-    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + s->cover + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin);
+    // 一開始就全部去拿，不要一層一層才發現還缺哪個：程式用 modulepreload；引擎和第一眼要用的前幾包，由 scene.html 開頭那一段先去拿（WebKit 會把 <link rel=preload> 的東西再抓一次，所以不用）
+    std::string pre; const std::string app = "/app/" + ver + "/"; for (auto& f : files) if (f.second.type == mimeType("a.mjs") && f.first != "admin.mjs" && f.first != "parcel.mjs") pre += "<link rel=\"modulepreload\" href=\"" + app + f.first + "\">\n";
+    Json c = Json::obj(), first = Json::arr(); for (size_t i = 0; i < s->first.size() && i < 12; i++) first.push(Json(s->first[i])); c.set("id", Json(s->id)); c.set("title", Json(s->title)); c.set("engine", Json(enginePath)); c.set("first", first); c.set("admin", Json(v.admin)); c.set("hidden", Json(s->hidden));
+    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + s->cover + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin, true);
 }
 void Site::admin(HttpResponse& r, const Visit& v) {
     const bool set = !st.get("pass").empty(), open = !v.https && !starts(v.host, "127.0.0.1") && !starts(v.host, "localhost"); const char* t = !set ? "setup.html" : v.admin ? "admin.html" : "login.html";
