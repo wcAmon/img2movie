@@ -1,0 +1,97 @@
+#include "gl.h"
+#include "page.h"
+
+namespace i2m {
+int gCalls = 0;
+namespace {
+struct Now { u32 prog = 0, vao = 0, fbo = ~0u, arr = 0, active = ~0u, unit[32] = {}, st = 0, src = 0, dst = 0; int vw = -1, vh = -1; } N; bool gFloat = true;
+struct FmtRow { u32 in, fmt, type; };
+FmtRow row(Fmt f) {
+    static const FmtRow T[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE}, {GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV}, {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT}, {GL_RGB9_E5, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV}, {GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT}, {GL_RG16F, GL_RG, GL_HALF_FLOAT}, {GL_R8, GL_RED, GL_UNSIGNED_BYTE}, {GL_RGBA32F, GL_RGBA, GL_FLOAT}, {GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT}, {GL_RGBA16I, GL_RGBA_INTEGER, GL_SHORT}, {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT}};
+    return T[f == F_R11F && !gFloat ? F_RGBA16F : f];
+}
+u32 texel(Fmt f, u32 type) { switch (f) { case F_RGBA16F: return type == GL_FLOAT ? 16 : 8; case F_RG16F: return type == GL_FLOAT ? 8 : 4; case F_RGBA32F: case F_RGBA32UI: return 16; case F_RGBA16I: return 8; case F_R8: return 1; default: return 4; } }
+void unit(u32 u) { if (N.active != u) { N.active = u; gl_activeTexture(GL_TEXTURE0 + u); } }
+void hold(const Tex& t) { unit(UNIT_SPARE); if (N.unit[UNIT_SPARE] != t.id) { N.unit[UNIT_SPARE] = t.id; gl_bindTexture(t.target, t.id); } }      // 搬資料時接在備用的那一格，不動別人的
+}  // namespace
+
+void glStart(bool floatTargets) { gFloat = floatTargets; gl_pixelStorei(GL_UNPACK_ALIGNMENT, 1); gl_depthFunc(GL_LESS); gl_polygonOffset(1.5f, 2); N.st = ST_WRITE | ST_COLOR; N.src = GL_ONE; N.dst = GL_ZERO; }
+
+// ── 貼圖 ──
+Tex tex(int w, int h, Fmt f, TexOpt o) {
+    Tex t; t.id = gl_createTexture(); t.w = w; t.h = h; t.d = o.d ? o.d : o.layers; t.fmt = f; t.target = o.d ? GL_TEXTURE_3D : o.layers ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D; hold(t); const u32 in = row(f).in, g = t.target;
+    if (t.d) gl_texStorage3D(g, o.mips, in, w, h, t.d); else gl_texStorage2D(g, o.mips, in, mmax(w, 1), mmax(h, 1));
+    gl_texParameteri(g, GL_TEXTURE_MAG_FILTER, o.linear ? GL_LINEAR : GL_NEAREST); gl_texParameteri(g, GL_TEXTURE_MIN_FILTER, o.mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : o.linear ? GL_LINEAR : GL_NEAREST);
+    for (u32 k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) gl_texParameteri(g, k, o.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE); return t;
+}
+void fill(const Tex& t, const void* p, u32 type) { const FmtRow r = row(t.fmt); hold(t); if (!type) type = r.type; if (t.d) gl_texSubImage3D(t.target, 0, 0, 0, 0, t.w, t.h, t.d, r.fmt, type, p); else if (t.w && t.h) gl_texSubImage2D(t.target, 0, 0, 0, t.w, t.h, r.fmt, type, p); }
+void rows(const Tex& t, const void* p, size_t n, u32 type) {
+    const FmtRow r = row(t.fmt); if (!type) type = r.type; const int all = (int)(n / (size_t)t.w), rest = (int)(n - (size_t)all * (size_t)t.w); hold(t); if (all) gl_texSubImage2D(t.target, 0, 0, 0, t.w, all, r.fmt, type, p);
+    if (rest) gl_texSubImage2D(t.target, 0, 0, all, rest, 1, r.fmt, type, (const u8*)p + (size_t)all * (size_t)t.w * texel(t.fmt, type));
+}
+void mips(const Tex& t) { hold(t); gl_generateMipmap(t.target); }
+Tex list(const void* p, size_t n, Fmt f, int width) { const Tex t = tex(width, mmax(1, (int)((n + (size_t)width - 1) / (size_t)width)), f); if (n) rows(t, p, n); return t; }
+void drop(Tex& t) { if (!t.id) return; for (u32& u : N.unit) if (u == t.id) u = 0; gl_deleteTexture(t.id); t = Tex(); }
+
+// ── 畫布 ──
+static Fbo done(u32 id, const Tex& s, int n) { gl_drawBuffers(n); if (gl_checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fail("畫布不完整"); return {id, s.w, s.h}; }
+static u32 fresh() { const u32 f = gl_createFramebuffer(); gl_bindFramebuffer(GL_FRAMEBUFFER, f); N.fbo = f; return f; }
+Fbo fbo(std::initializer_list<const Tex*> cs, const Tex* dep) { const u32 f = fresh(); u32 i = 0; for (const Tex* c : cs) gl_framebufferTexture2D(GL_COLOR_ATTACHMENT0 + i++, c->id); if (dep) gl_framebufferTexture2D(GL_DEPTH_ATTACHMENT, dep->id); return done(f, cs.size() ? **cs.begin() : *dep, (int)i); }
+Fbo layerOf(const Tex& t, int k, bool deep) { const u32 f = fresh(); gl_framebufferTextureLayer(deep ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0, t.id, 0, k); return done(f, t, deep ? 0 : 1); }
+void drop(Fbo& f) { if (!f.id) return; if (N.fbo == f.id) N.fbo = 0; gl_deleteFramebuffer(f.id); f = Fbo(); }
+static void view(int w, int h) { if (w != N.vw || h != N.vh) gl_viewport(0, 0, N.vw = w, N.vh = h); }
+void to(const Fbo& f) { if (N.fbo != f.id) gl_bindFramebuffer(GL_FRAMEBUFFER, N.fbo = f.id); view(f.w, f.h); }
+void toScreen(int w, int h) { if (N.fbo) gl_bindFramebuffer(GL_FRAMEBUFFER, N.fbo = 0); view(w, h); }
+void copy(const Fbo& a, const Fbo& b) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, a.w, a.h, GL_COLOR_BUFFER_BIT, GL_NEAREST); }
+void viewAt(int x, int y, int w, int h) { N.vw = N.vh = -1; gl_viewport(x, y, w, h); }
+void full() { static u32 none = gl_createVertexArray(); bindArray(none); gl_drawArrays(GL_TRIANGLES, 0, 3); gCalls++; }
+
+// ── 設定 ──
+void state(u32 s) {
+    const u32 d = s ^ N.st; if (!d) return; N.st = s; auto sw = [](u32 k, u32 on) { if (on) gl_enable(k); else gl_disable(k); };
+    if (d & ST_DEPTH) sw(GL_DEPTH_TEST, s & ST_DEPTH); if (d & ST_WRITE) gl_depthMask(s & ST_WRITE ? 1 : 0); if (d & ST_COLOR) { const int c = s & ST_COLOR ? 1 : 0; gl_colorMask(c, c, c, c); } if (d & ST_OFFSET) sw(GL_POLYGON_OFFSET_FILL, s & ST_OFFSET); if (d & ST_BLEND) sw(GL_BLEND, s & ST_BLEND);
+}
+void blend(u32 a, u32 b) { if (a != N.src || b != N.dst) gl_blendFunc(N.src = a, N.dst = b); }
+
+// ── 程式 ──
+namespace {
+struct Text { const char *name, *s; }; const Text GLSL[] = {
+#include "shaders.inc"
+};
+const char* text(const std::string& n) { for (auto& t : GLSL) if (n == t.name) return t.s; fail("沒有著色器 " + n); return ""; }
+void expand(const char* s, std::vector<std::string>& seen, std::string& out) {      // #include "名字"：同一份只放一次
+    while (*s) {
+        const char* e = strchr(s, '\n'); const size_t n = e ? (size_t)(e - s) : strlen(s); const char* q = s; if (!strncmp(q, "#include", 8)) { const char *a = strchr(q, '"') + 1, *b = strchr(a, '"'); const std::string k(a, (size_t)(b - a)); if (std::find(seen.begin(), seen.end(), k) == seen.end()) { seen.push_back(k); expand(text(k), seen, out); } } else out.append(s, n);
+        if (!e) break; out += '\n'; s = e + 1;
+    }
+}
+const char* const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler3D;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArray;\nprecision highp usampler2D;\nprecision highp isampler2D;\n";
+std::string source(const char* n, const std::string& defs) { std::string o = HEAD + defs; std::vector<std::string> seen; expand(text(n), seen, o); return o; }
+}  // namespace
+Prog* program(const char* vs, const char* fs, const std::string& defs) { Prog* p = new Prog; const std::string a = source(vs, defs), b = source(fs, defs); p->name = std::string(vs) + " " + fs; p->id = gl_createProgram(a.data(), (int)a.size(), b.data(), (int)b.size()); return p; }
+Prog& Prog::use() {
+    if (N.prog != id) { if (!open) gl_programCheck(id); gl_useProgram(N.prog = id); } if (open) return *this; open = true;
+    char s[64]; for (int i = 0, n; (n = gl_activeUniform(id, i, s, 64)) >= 0; i++) {
+        s[mmin(n, 63)] = 0; if (char* c = strchr(s, '[')) *c = 0; const int len = (int)strlen(s);
+        if (s[0] == 't') { for (int k = 0; k < SMP_COUNT; k++) if (!strcmp(s, SMP[k].name)) { gl_uniform1i(gl_uniformLocation(id, s, len), SMP[k].n); break; } }
+        else for (int k = 0; k < UNI_COUNT; k++) if (!strcmp(s, UNI[k].name)) { loc[k] = gl_uniformLocation(id, s, len); break; }
+    }
+    gl_uniformBlock(id, "Frame", 5, 0); gl_uniformBlock(id, "Mats", 4, 1); gl_uniformBlock(id, "Lamps", 5, 2); return *this;
+}
+Prog& Prog::set(Uni k, f64 x, f64 y, f64 z, f64 w) {
+    const u32 l = loc[k]; const f32 v[4] = {(f32)x, (f32)y, (f32)z, (f32)w}; if (!l || !memcmp(v, val[k], 16)) return *this; memcpy(val[k], v, 16);
+    switch (UNI[k].n) { case 1: gl_uniform1f(l, v[0]); break; case 2: gl_uniform2f(l, v[0], v[1]); break; case 3: gl_uniform3f(l, v[0], v[1], v[2]); break; case 4: gl_uniform4f(l, v[0], v[1], v[2], v[3]); break; } return *this;
+}
+void bind(Smp k, const Tex& t) { const u32 u = (u32)SMP[k].n; if (N.unit[u] == t.id) return; N.unit[u] = t.id; unit(u); gl_bindTexture(t.target, t.id); gCalls++; }
+void bindArray(u32 v) { if (N.vao != v) gl_bindVertexArray(N.vao = v); }
+void bindBuffer(u32 g, u32 b) { if (g == GL_ARRAY_BUFFER) { if (N.arr == b) return; N.arr = b; } gl_bindBuffer(g, b); }
+void dropBuffer(u32& b) { if (!b) return; if (N.arr == b) N.arr = 0; gl_deleteBuffer(b); b = 0; }
+void Ubo::make(size_t n, int slot) { b = gl_createBuffer(); gl_bindBuffer(GL_UNIFORM_BUFFER, b); gl_bufferData(GL_UNIFORM_BUFFER, nullptr, (unsigned)n, GL_DYNAMIC_DRAW); gl_bindBufferBase(GL_UNIFORM_BUFFER, (unsigned)slot, b); }
+void Ubo::up(const void* p, size_t n) { gl_bindBuffer(GL_UNIFORM_BUFFER, b); gl_bufferSubData(GL_UNIFORM_BUFFER, 0, p, (unsigned)n); }
+
+const Noise& noise() {
+    static Noise Z; if (Z.n.id) return Z; const int n = 128; Prog* P = program("full.vert.glsl", "noise.frag.glsl", ""); state(ST_COLOR);
+    for (int k = 0; k < 2; k++) { Tex& t = k ? Z.w : Z.n; t = tex(n, n, F_RGBA8, {.linear = true, .repeat = true, .mips = 6, .d = n}); for (int z = 0; z < n; z++) { Fbo f = layerOf(t, z, false); to(f); P->use().set(uZ, z).set(uKind, k); full(); drop(f); } mips(t); } return Z;
+}
+
+}  // namespace i2m

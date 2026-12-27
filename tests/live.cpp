@@ -97,11 +97,10 @@ TEST(l_near, "走進去 切細 離東西近的地方切得細，遠的地方不�
     f32 near = 0, far = 0, area = 0; for (size_t i = 0; i < m.idx.size(); i += 3) { const Vec3 a = m.p[m.idx[i]], b = m.p[m.idx[i + 1]], c = m.p[m.idx[i + 2]], q = (a + b + c) / 3; const f32 d = len(Vec3(q.x - leg.x, 0, q.z - leg.z)), e = mmax(len(a - b), mmax(len(b - c), len(c - a))); area += len(cross(b - a, c - a)) * 0.5f; if (d < 0.12f) near = mmax(near, e); if (d > 5) far = mmax(far, e); }
     CHECK(asked > 3 && near < 0.12f && far > 0.5f && m.tris() < 6000, "旁邊的邊長 %.3f、遠處 %.2f、%zu 個三角形", near, far, m.tris()); CHECK(fabsf(area - 204) < 0.05f, "面積變了：%.3f", area);
 }
-TEST(l_env, "走進去 環境圖 站在看得到亮面的空處，不會站進房子裡；燈的欄位兩邊排得一樣") {
+TEST(l_env, "走進去 環境圖 站在看得到亮面的空處，不會站進房子裡") {
     LiveSrc S; auto put = [&](Mesh g, u32 kind, f32 rough, Vec3 at) { LiveSrcModel M; g.uv.resize(g.p.size()); g.c.assign(g.p.size(), 0xffffff); g.aux.assign(g.p.size(), 0); M.solid = g; M.kinds = {kind}; M.limbs.push_back(Vec4()); M.mat = (u32)S.mats.size() / 24; M.clear = kind == K_GLASS; S.mats.resize(S.mats.size() + 24, 0); f32* q = &S.mats[S.mats.size() - 24]; q[0] = q[1] = q[2] = 0.5f; q[3] = rough; q[20] = (f32)kind; LiveSrcItem t; t.xf = mtrs(at, Quat(), Vec3(1, 1, 1)); t.model = (u32)S.models.size(); S.models.push_back(M); S.items.push_back(t); };
     put(mkBox(Vec3(30, 0.1f, 30)), K_PLAIN, 0.9f, Vec3(0, -0.05f, 0)); put(mkBox(Vec3(6, 4, 6)), K_TILE, 0.25f, Vec3(-8, 2, 0)); put(mkBox(Vec3(0.24f, 0.24f, 0.24f)), K_GLASS, 0, Vec3(3, 1, 1)); envLive(S, {}); CHECK(S.more.env.size() >= 1 && S.more.env.size() <= 4); f32 ball = 9;
     for (Vec3 p : S.more.env) { CHECK(!(fabsf(p.x + 8) < 3.1f && p.y < 4.1f && fabsf(p.z) < 3.1f) && p.y > 0.1f, "站進房子或地底下了：%.2f, %.2f, %.2f", p.x, p.y, p.z); ball = mmin(ball, dist(p, Vec3(3, 1, 1))); } CHECK(ball < 1.8f, "玻璃球旁邊沒有：最近的在 %.2f 公尺", ball);
-    std::string g, j; CHECK(readFile(I2M_ROOT "/web/live/glsl/lamps.glsl", g) && readFile(I2M_ROOT "/web/live/render.mjs", j)); size_t at = 0; for (const char* k : {"uLamp[16]", "uLampC[2]", "uLampN;", "uLampR[2]", "uLampO[256]"}) { const size_t q = g.find(k); CHECK(q != std::string::npos && q >= at, "%s 的順序和 render.mjs 填的不一樣", k); at = q; } for (const char* k : {"Q.lamp, -1, -1], 288)", "256 + j * 16)", "292 + j * 4)", "1200 + o * 16"}) CHECK(j.find(k) != std::string::npos, "render.mjs 填燈的位置變了：%s", k);
 }
 
 TEST(l_plant, "走進去 植物 每一片葉子都認得，存成清單再長回來一樣多") {
@@ -278,16 +277,16 @@ TEST(l_worn, "顯示卡 走進去 人物 衣服收到的天空光和皮膚差不
     CHECK(m[1] > m[0] * 0.8f, "布的中位數 %.2f，皮膚 %.2f：布在自己擋自己", m[1], m[0]); LOG("    露出幾成（中位數、最暗的兩成）：布 %.2f、%.2f，皮膚 %.2f、%.2f", m[1], lo[1], m[0], lo[0]);
 }
 
-// 改了 engine/live 要記得重編瀏覽器用的那一份（web/live/build.sh 把每個原始檔的 cksum 寫在旁邊）
+// 改了 engine/live、engine/web 或著色器要記得重編瀏覽器用的那一份（web/live/build.sh 把每個原始檔的 cksum 寫在旁邊）
 // 著色器讀過陣列的尾巴不會報錯，只會悄悄拿到別條曲線：裙襬出現過暗斑
 TEST(l_glows, "走進去 著色器的陣列放得下最多條的曲線") {
     std::string s; CHECK(readFile(joinPath(I2M_ROOT, "web/live/glsl/glow.frag.glsl"), s)); CHECK(s.find(strf("uGlow[%u]", CAST_GLOWS)) != std::string::npos, "glow.frag.glsl 的 uGlow 要有 %u 格", CAST_GLOWS); CHECK(CastBake().glows <= (int)CAST_GLOWS);
 }
 
 TEST(l_wasm, "走進去 瀏覽器用的 WASM 和現在的原始碼是同一版") {
-    std::string l, s; CHECK(readFile(joinPath(I2M_ROOT, "web/live/live.wasm.src"), l)); std::vector<std::string> bad; size_t n = 0, i = 0; while (i < l.size()) { size_t e = l.find('\n', i); if (e == std::string::npos) e = l.size(); const std::string q = l.substr(i, e - i); i = e + 1; const size_t k = q.find(' '), z = q.rfind(' '); if (k == std::string::npos) continue; n++; const std::string f = q.substr(z + 1); s.clear(); readFile(joinPath(I2M_ROOT, f), s);
+    std::string l, s; CHECK(readFile(joinPath(I2M_ROOT, "web/live/engine.wasm.src"), l)); std::vector<std::string> bad; size_t n = 0, i = 0; while (i < l.size()) { size_t e = l.find('\n', i); if (e == std::string::npos) e = l.size(); const std::string q = l.substr(i, e - i); i = e + 1; const size_t k = q.find(' '), z = q.rfind(' '); if (k == std::string::npos) continue; n++; const std::string f = q.substr(z + 1); s.clear(); readFile(joinPath(I2M_ROOT, f), s);
         u32 h = 0; auto step = [&](u32 b) { h ^= b << 24; for (int e2 = 0; e2 < 8; e2++) h = h & 0x80000000u ? h << 1 ^ 0x04c11db7u : h << 1; }; for (char c : s) step((u8)c); for (size_t e2 = s.size(); e2; e2 >>= 8) step(e2 & 255); if (std::to_string(~h) != q.substr(0, k)) bad.push_back(f); }
-    CHECK(n > 20 && bad.empty(), "%s 改過了，請執行 WASI_SDK=… web/live/build.sh", bad.empty() ? "清單" : bad[0].c_str());
+    CHECK(n > 80 && bad.empty(), "%s 改過了，請執行 WASI_SDK=… web/live/build.sh", bad.empty() ? "清單" : bad[0].c_str());
 }
 
 TEST(l_http, "走進去 網站 瀏覽器先試 https 的時候馬上斷線，一般的要求照常") {
