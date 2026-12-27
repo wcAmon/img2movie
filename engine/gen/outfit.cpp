@@ -9,7 +9,7 @@ void lash(Mesh& m, std::vector<Stuck>& st, const Pin& at, bool isLash, Vec3 a, V
     u32 b = (u32)m.p.size(); st.push_back({b, (K + 1) * 2, at, isLash}); for (int k = 0; k <= K; k++) { Vec3 T = norm(pp[mmin(k + 1, K)] - pp[mmax(k - 1, 0)]); f32 an = rnd * TAU; Vec3 X = perp(T), Y = cross(T, X), sd = X * cosf(an) + Y * sinf(an); f32 ww = w * 0.5f * (1 - 0.85f * (f32)k / K); for (int e = 0; e < 2; e++) { m.vert(pp[k] + sd * (e ? ww : -ww), norm(cross(sd, T)), octEnc(T), 0xffffffff, packAux(mat, (f32)k / K, rnd)); Skin4 s; for (int z = 0; z < 4; z++) s.j[z] = HB_HEAD; m.skin.push_back(s); } if (k) { u32 q = b + (u32)k * 2; m.quad(q - 2, q - 1, q + 1, q); } }
 }
 // 頭的表面當成距離場用（從原點看出去多遠）：頭髮只需要知道自己在頭皮的外面還是裡面、頭皮朝哪邊
-SdfFn headField(const FaceShape& F) { return [&F](Vec3 p) { Vec3 q = F.toQ(p); return len(q) - F.skull(q); }; }
+SdfFn headField(const FaceShape& F) { return [&F](Vec3 p) { Vec3 q = F.toQ(p); return (len(q) - F.skull(q)) * F.hs; }; }
 }  // namespace
 
 // 其他髮型：short（短髮）、bob（齊耳）、ponytail（馬尾）、bun（髮髻）、none；beard（鬍子的長度，公尺）可以和任何髮型一起用。
@@ -72,8 +72,12 @@ void styledHair(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     }, 64);
     for (size_t i = 0; i < st.size(); i++) if (ok[i]) H.strands.push_back(st[i]);
 }
+static void hairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where);
 void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
-    if (B.noHead) return;
+    if (B.noHead) return; hairdo(c, j, B, where); const f32 h = B.shape.face.hs; if (h == 1) return; HairSet& H = B.hair;      // 頭髮在「大人大小的頭」上梳好；小孩的頭在內部座標裡比較大，長短粗細跟著放大
+    H.width *= h; H.wave *= h; H.waveLen *= h; H.frizz *= h; for (auto& g : H.guides) g.len *= h; for (auto& s : H.strands) s.off *= h;
+}
+static void hairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
     Model& M = B.m; const HumanShape& S = B.shape; const BodyShape& me = S.me; const FaceShape& F = S.face; const Dummy& D = Dummy::get(); const SdfFn all = headField(F); Rng r(41);
     const Vec3 hc = j.color("hairColor", Vec3(0.1f)); const f32 hl = dot(hc, Vec3(0.21f, 0.72f, 0.07f));      // 眉毛比頭髮深一點；金髮、白髮深得多，否則看不見
     u32 brow = j.has("hairColor") || j.has("browColor") ? c.slot(M, "brow", j.color("browColor", hc * mmin(0.75f, 0.17f / mmax(0.01f, hl))), where) : c.slot(M, "brow", where), lashM = c.slot(M, "brow", lerp(j.color("browColor", j.color("hairColor", Vec3(0.1f))) * 0.30f, Vec3(0.012f, 0.008f, 0.006f), mlerp(0.7f, 0.4f, F.male)), where);      // 睫毛比頭髮深；不然金髮、紅髮的人眼睛沒有輪廓
@@ -84,14 +88,14 @@ void buildHairdo(GenCtx& c, const Json& j, HumanBuild& B, const std::string& whe
         const f32 g = s ? 1.0f : -1.0f; const std::vector<Vec2> mid = {{0.0095f, 0.0135f + bi - bm}, {0.0190f, 0.0168f + mlerp(bi, ba, 0.6f) - bm}, {0.0300f, 0.0192f + ba - bm}, {0.0390f, 0.0192f + ba - bm}, {0.0465f, 0.0164f + mlerp(ba, bo, 0.6f) - bm}, {0.0535f, 0.0110f + bo - bm}}, th = {{0, 0.0052f * bt}, {0.3f, 0.0062f * bt}, {0.6f, 0.0050f * bt}, {0.85f, 0.0030f * bt}, {1, 0.0010f}};
         int n = j.i("browHairs", (int)(520 * bt)); for (int i = 0; i < n; i++) {
             f32 t = r.f(), v = r.sgn(); Vec2 q = sampleCurve(mid, t), q1 = sampleCurve(mid, mmin(1.0f, t + 0.05f)); if (t > 0.86f && r.f() < (t - 0.86f) * 6) continue; if (t > 0.95f) q1 = q + (q - sampleCurve(mid, t - 0.05f)); f32 h = lut(th, t) * (1 + 0.45f * F.male); q.y -= 0.0014f * F.male; Vec2 T = norm(q1 - q);
-            Vec3 o = D.face.toP(Vec3(g * q.x, q.y + v * h * 0.5f, 0.2f)); Hit hit = D.skin.bvh.ray(o, Vec3(0, 0, 1), 0.25f); if (!hit.ok()) continue; const Pin at = D.pin(o + Vec3(0, 0, hit.t)); const Vec3 nn = norm(at.of(nn0)), p = at.of(fp) + nn * 0.0002f;
-            Vec3 d = norm(Vec3(g * T.x, T.y + mlerp(0.95f, -0.15f, powf(t, 0.6f)) - v * 0.30f * msmooth(0.1f, 0.5f, t), 0) + Vec3(r.sgn() * 0.12f, r.sgn() * 0.12f, 0)); d = norm(d - nn * dot(d, nn) + nn * 0.16f); lash(m, pins, at, false, p, d, -nn * 0.10f + Vec3(g * 0.25f, -0.10f, 0), r.range(0.0048f, 0.0085f) * F.k, 0.00017f, brow, r.f()); }
+            Vec3 o = D.face.toP(Vec3(g * q.x, q.y + v * h * 0.5f, 0.2f)); Hit hit = D.skin.bvh.ray(o, Vec3(0, 0, 1), 0.25f); if (!hit.ok()) continue; const Pin at = D.pin(o + Vec3(0, 0, hit.t)); const Vec3 nn = norm(at.of(nn0)), p = at.of(fp) + nn * (0.0002f * F.hs);
+            Vec3 d = norm(Vec3(g * T.x, T.y + mlerp(0.95f, -0.15f, powf(t, 0.6f)) - v * 0.30f * msmooth(0.1f, 0.5f, t), 0) + Vec3(r.sgn() * 0.12f, r.sgn() * 0.12f, 0)); d = norm(d - nn * dot(d, nn) + nn * 0.16f); lash(m, pins, at, false, p, d, -nn * 0.10f + Vec3(g * 0.25f, -0.10f, 0), r.range(0.0048f, 0.0085f) * F.k * F.hs, 0.00017f * F.hs, brow, r.f()); }
         // 睫毛：長在眼皮的外緣
         for (int up = 0; up < 2; up++) {
             const std::vector<u32>& L = me.b->lines.at(up ? (s ? "lashUp.R" : "lashUp.L") : (s ? "lashLow.R" : "lashLow.L")); const int k = up ? 130 : 60; const Vec3 e = me.jb[s ? HB_EYER : HB_EYEL]; std::vector<f32> run(L.size(), 0.0f); for (size_t i = 1; i < L.size(); i++) run[i] = run[i - 1] + dist(me.p[L[i]], me.p[L[i - 1]]);      // 沿著眼皮平均分，眼頭才不會擠成一團
             for (int i = 0; i < k; i++) {
-                const f32 t = mlerp(up ? 0.07f : 0.16f, 0.985f, (i + r.f()) / k) * run.back(); u32 z = 0; while (z + 2 < L.size() && run[z + 1] < t) z++; const f32 u = msat((t - run[z]) / mmax(1e-6f, run[z + 1] - run[z])); Pin at{{L[z], L[z + 1], L[z]}, {1 - u, u, 0}}; const Vec3 p = at.of(fp); const f32 fan = (p.x - e.x) * g / (0.0128f * F.k);
-                Vec3 d = up ? norm(Vec3(g * fan * 0.55f, 0.10f, -1)) : norm(Vec3(g * fan * 0.55f, -0.55f, -0.8f)); lash(m, pins, at, true, p, d, up ? Vec3(g * fan * 0.15f, 0.62f, 0.12f) : Vec3(g * fan * 0.1f, -0.15f, -0.1f), (up ? r.range(0.0050f, 0.0070f) * (1 - 0.35f * F.male) * (0.75f + 0.3f * msmooth(-0.8f, 0.6f, fan)) : r.range(0.0026f, 0.0042f)) * F.k, up ? 0.00022f : 0.00014f, lashM, r.f());
+                const f32 t = mlerp(up ? 0.07f : 0.16f, 0.985f, (i + r.f()) / k) * run.back(); u32 z = 0; while (z + 2 < L.size() && run[z + 1] < t) z++; const f32 u = msat((t - run[z]) / mmax(1e-6f, run[z + 1] - run[z])); Pin at{{L[z], L[z + 1], L[z]}, {1 - u, u, 0}}; const Vec3 p = at.of(fp); const f32 fan = (p.x - e.x) * g / (0.0128f * F.k * F.hs);
+                Vec3 d = up ? norm(Vec3(g * fan * 0.55f, 0.10f, -1)) : norm(Vec3(g * fan * 0.55f, -0.55f, -0.8f)); lash(m, pins, at, true, p, d, up ? Vec3(g * fan * 0.15f, 0.62f, 0.12f) : Vec3(g * fan * 0.1f, -0.15f, -0.1f), (up ? r.range(0.0050f, 0.0070f) * (1 - 0.35f * F.male) * (0.75f + 0.3f * msmooth(-0.8f, 0.6f, fan)) : r.range(0.0026f, 0.0042f)) * F.k * F.hs, (up ? 0.00022f : 0.00014f) * F.hs, lashM, r.f());
             }
         }
     }

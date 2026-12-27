@@ -37,8 +37,10 @@ struct BodyBase {                                                             //
     const std::vector<f32>& maskOf(const char* n) const { return mask[(size_t)maskId.at(n)]; }
 };
 
+int boneParent(int j);                                                         // 這根骨頭接在哪一根上（-1 是髖部）
 struct BodyShape {
     const BodyBase* b = nullptr; f32 male = 0, height = HUMAN_HEIGHT, k = 1, vary = 0; u32 seed = 0;      // k＝內部座標 / 公尺；seed 0＝平均的人
+    f32 age = 0, old = 0, sc = 1, hs = 1; bool young = false;                  // age：歲，0＝沒寫（成人）；old：老態 0–1（約 60 歲開始）；sc：公尺 / 內部座標；young：未滿 18 歲。hs：內部座標裡，頭是大人的幾倍大（小孩的內部座標讓脖子以下和大人對齊，頭就比較大）
     std::vector<f32> z;                                                       // 反解出來的係數（身體＋臉）
     std::vector<Vec3> raw; std::vector<Vec3> rawJ;                             // 檔案姿勢，真實的公尺
     std::vector<Vec3> p; std::vector<f32> local;                               // 綁定姿勢，內部座標；local：頭部每個頂點附近比底模放大多少（表情的位移跟著縮放，已含 k）
@@ -52,7 +54,7 @@ struct BodyShape {
     std::vector<Vec3> tpose() const;                                          // T 字姿勢的頂點
     void twist(Pose& P) const;                                                // 主骨擺好以後，算副骨
     void bones(const Pose& P, std::vector<Mat34>& M) const;                    // 綁定姿勢 → 世界：給 skinMesh
-    void finish();                                                            // raw、rawJ → 其餘的欄位
+    void finish(f32 neck = 0);                                                // raw、rawJ → 其餘的欄位。neck：脖子根部在內部座標要多高（小孩用；0＝照身高縮放）
 private:
     Quat f2t[30]; Vec3 ax0[8]; f32 an0[8];                                     // 八節手腳：檔案姿勢 → T 字的旋轉、骨頭的方向、綁定姿勢已經擰了多少
     f32 limbTwist(const Pose& P, int limb, Vec3* axis) const;
