@@ -78,7 +78,7 @@ MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructur
         parallelFor(count, [&](size_t i) {
             const VkAccelerationStructureInstanceKHR& a = s[i]; MTLIndirectAccelerationStructureInstanceDescriptor q; memset(&q, 0, sizeof q);
             for (int c = 0; c < 4; c++) q.transformationMatrix.columns[c] = MTLPackedFloat3Make(a.transform.matrix[0][c], a.transform.matrix[1][c], a.transform.matrix[2][c]);
-            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionTriangleFrontFacingWindingCounterClockwise | MTLAccelerationStructureInstanceOptionOpaque;
+            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionOpaque;      // 正面照 Metal 的預設（順時針）：Metal 是左手座標，從外面看逆時針的三角形在它眼裡是順時針。寫成逆時針的話，圖看不出來，烘光和玻璃會裡外顛倒
             q.mask = a.mask; q.userID = a.instanceCustomIndex; q.accelerationStructureID._impl = a.accelerationStructureReference; o[i] = q;
         }, 2048);
         p.instanceDescriptorBuffer = out;
