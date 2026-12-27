@@ -26,9 +26,10 @@ const char* weakPass(const std::string& pass);                                //
 struct Guard {
     struct Who { int bad = 0; f64 until = 0, last = 0; };
     std::unordered_map<std::string, Who> who;
-    f64 wait(const std::string& ip, f64 now) const { const auto it = who.find(ip); return it == who.end() ? 0 : mmax(0.0, it->second.until - now); }      // 還要等幾秒
+    static std::string home(const std::string& ip);                           // 算同一個人的範圍：IPv4 是整個位址；IPv6 只看前 64 位元（一般人家裡就有一整段，換後半不用錢）
+    f64 wait(const std::string& ip, f64 now) const { const auto it = who.find(home(ip)); return it == who.end() ? 0 : mmax(0.0, it->second.until - now); }      // 還要等幾秒
     void miss(const std::string& ip, f64 now);
-    void good(const std::string& ip) { who.erase(ip); }
+    void good(const std::string& ip) { who.erase(home(ip)); }
 };
 
 }  // namespace i2m
