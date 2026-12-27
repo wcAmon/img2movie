@@ -1,6 +1,6 @@
 # img2movie
 
-看一張圖，把它做成立體場景，再拍成影片的引擎。純 C++20，沒有第三方函式庫；畫面用 Vulkan 硬體光線追蹤（路徑追蹤）算出來。
+看一張圖，把它做成立體場景，再拍成影片的引擎。純 C++20，沒有第三方函式庫；畫面用硬體光線追蹤（路徑追蹤）算出來：Linux 用 Vulkan，Mac 用 Metal，同一份著色器。
 
 **不使用任何 text-to-3D 或 image-to-3D 模型。** 看圖的是 agent（或人）：看懂參考圖後，把場景寫成一個 JSON 檔，牆、柱、樹、藤蔓、人、馬、衣服都由程式產生。
 
@@ -17,7 +17,14 @@
 
 ## 需要
 
-Linux、支援硬體光追的顯示卡（Vulkan 1.3，例如 RTX 系列）、g++（C++20）、cmake、ninja、`glslc`、Vulkan 標頭、`ffmpeg`。
+| | Linux | Mac |
+|---|---|---|
+| 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列） | Apple M3 以後有光追電路；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
+| 系統 | | macOS 15 以後 |
+| 編譯 | g++ 或 clang（C++20）、cmake、ninja、`glslc`（或 `glslang`）、Vulkan 標頭 | Xcode 的命令列工具，再 `brew install cmake ninja glslang spirv-cross vulkan-headers` |
+| 執行 | `ffmpeg` | `ffmpeg` |
+
+Mac 不需要裝 Vulkan（標頭只用到裡面的型別）。工具放在別的地方就加 `-DGLSLANG=路徑 -DSPIRV_CROSS=路徑 -DVULKAN_HEADERS=資料夾`。
 Blender 和 kimodo.cpp 是選用的。
 
 ## 開始
@@ -62,6 +69,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 |---|---|
 | `I2M_GPU` | 用哪張顯示卡（預設挑剩餘顯存最多、有光追的） |
 | `I2M_VRAM_MB` | 顯存上限 |
+| `I2M_SLICE_MS` | Mac：一次最多佔用顯示卡幾毫秒（預設 25）。畫面切成小段算，桌面不會卡住；`0` 是一次算完 |
 | `I2M_THREADS` | CPU 執行緒數 |
 | `I2M_CACHE_GB`、`I2M_FRAMES_GB` | 模型與模擬快取（預設 2）、影格快取（預設 12）的上限 |
 | `I2M_KIMODO` | kimodo.cpp 的資料夾（預設 `../kimodo/kimodo.cpp`） |
