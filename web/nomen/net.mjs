@@ -4,7 +4,7 @@
 import { room } from "nomen/room";
 const SPAN = 5000, MOST = 19, LATE = 12000, BYTES = 4096;
 
-export const N = { online: false, up: false, hi: null, scenes: null, state: "", get me() { return room.me; } };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
+export const N = { online: false, up: false, hi: null, scenes: null, state: "" };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
 const subs = new Map(); export const on = (t, f) => { if (!subs.has(t)) subs.set(t, new Set()); subs.get(t).add(f); return () => subs.get(t).delete(f); }; const tell = (t, x) => { for (const f of [...(subs.get(t) || [])]) f(x); };
 const slots = [], line = [], flying = new Map(), sources = []; let n = 0, timer = 0, cat = [];
 const wide = new TextEncoder(); export const sizeOfMessage = (m) => wide.encode(JSON.stringify(m)).length;
@@ -32,7 +32,7 @@ function heard(m) {
   const now = performance.now(); if (m.q) { for (const s of slots) if (s.q <= m.q && s.until === Infinity) s.until = now + SPAN + 60; }      // 一條連線裡的訊息照順序到：收到第 q 則的回答，q 以前的都到了
   if (m.t === "hi") return join(m); if (m.t === "cat") { if (!m.k) cat = []; cat[m.k] = m.s; if (m.k + 1 === m.of) { N.scenes = cat.flat(); tell("scenes", N.scenes); } return; }
   if (m.f) { tell("free", m); return; }      // 伺服器主動送的（進場時的封面）
-  const j = flying.get(m.q); if (!j) return; if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); pump(); }
+  const j = flying.get(m.q); if (!j) return; if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); for (const x of [...flying.values()]) if (x.q < m.q) { land(x); back(x, "房間沒有回答"); } pump(); }      // 回答照順序到：後面的都答了，前面還沒答的就是掉了，馬上再問，不必等逾時
 }
 function join(m) {                                                            // 進場、重新連上、房間換了版本，都會收到這一則
   const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first) for (const a of m.sent || []) slots.push({ q: 0, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到

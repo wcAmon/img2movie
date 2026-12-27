@@ -19,7 +19,7 @@ async function enter(s, at = null) {
   if (now) return; now = s; mark("enter"); forget(2, s.cover); $("#big").textContent = $("#title").textContent = document.title = s.title; $("#lobby").hidden = true; $("#home").hidden = false; document.body.classList.add("showing"); note("");
   picture(s).then((u) => { if (u) { $("#load").style.setProperty("--pic", `url("${u}")`); $("#load").classList.add("pic"); } }, () => {}); site.context.set("go", { to: s.id }).catch(() => {}); let cams = null; const O = listOf(s.id).then((o) => { cams = keeper(s.id, o.cams, note); return { ...o.list, title: s.title }; });
   try {
-    const { open } = await walk(); scene = window.scene = await open({ base: "./app/", from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save }); mark("first"); if (at !== null) { const S = scene.S; S.touched = S.cut = true; S.t = Math.min(at, scene.E.M.seconds - 0.01); }
+    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save }); mark("first");
     $("#share").hidden = false; $("#cover").hidden = !N.up; $("canvas").focus({ preventScroll: true }); scene.E.done.then(() => mark("all"));
   } catch (e) { console.error(e); if ($("#fail").hidden) { $("#fail").hidden = false; $("#why").textContent = "打不開這個場景"; $("#more").textContent = String(e && e.message || e); $("#again").addEventListener("click", () => go(s.id)); } }
 }
@@ -42,7 +42,7 @@ const GONE = { RATE: "訊息送得太快，房間把這一頁關掉了。", TOO_
 on("state", (s) => { clearTimeout(lost); if (!s) { $("#line").hidden = true; return; } lost = setTimeout(() => { $("#line span").textContent = s === "lost" ? "連線斷了，正在重連" : `${GONE[s] || "和房間的連線結束了。"}${scene ? "已經收到的場景還可以繼續看。" : ""}`; $("#line button").hidden = s === "lost" || s === "NOT_EMBEDDED"; $("#line").hidden = false; }, s === "lost" ? 1500 : 0); });
 $("#line button").addEventListener("click", () => go(here())); on("updated", () => note("房間更新了", 0, ["重新載入", () => go(here())]));
 
-connect(); const ready = new Promise((r) => { const off = on("scenes", (S) => { off(); r(S); }); }), to = await asked; if (to.id) { $("#lobby").hidden = true; $("#big").textContent = "　"; } const S = await ready; mark("in"); const s = to.id && S.find((x) => x.id === to.id);      // 從連結來的：不排大廳的封面，名額全部留給場景
+connect(); const ready = new Promise((r) => { const off = on("scenes", (S) => { off(); r(S); }); }), to = await asked; if (to.id) { warm(); $("#lobby").hidden = true; $("#big").textContent = "　"; } const S = await ready; mark("in"); const s = to.id && S.find((x) => x.id === to.id);      // 從連結來的：不排大廳的封面，名額全部留給場景
 if (s) enter(s, to.at); else {
   $("#lobby").hidden = false; $("#lobby").classList.remove("wait"); on("scenes", () => lists.clear()); lobby((x) => enter(x), (x) => { listOf(x.id).catch(() => {}); }); if (to.id) note(to.link ? "連結裡的場景已經不在這裡了，看看別的" : "那個場景已經不在了"); setTimeout(warm, 300);
 }
