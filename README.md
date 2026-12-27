@@ -14,8 +14,11 @@
 | 走進去 | `pack` 把場景變成一個靜態網站（幾 MB）：電腦或手機的瀏覽器打開，照影片的鏡頭看、自己走、繞著人看，隨時暫停；不需要顯示卡伺服器 |
 | 自己架站 | `export site` 做出一個完整的網站：場景清單、播放和探索、分享連結、用密碼登入上傳和管理。一個執行檔加一個資料庫檔，複製到任何 Linux 或 macOS 主機就能開 |
 | 放進 Nomen Land | `export nomen` 做出一個房間的套件：大廳、播放和探索、分享連結；場景存在房間的資料庫，屋主在大廳上傳，不必換版本 |
+| 一個場景一個檔 | `export scene` 把一個場景裝成 `.i2m`，從自己的網站或 Nomen Land 房間的網頁上傳 |
 | 接 Blender | 場景匯出 `.glb`；Blender 做的模型、動畫、骨架、攝影機讀回來 |
 | 接 kimodo.cpp | `motion` 用文字描述做出人的骨架動作 |
+
+第一次來：看[教學](docs/tutorial/README.md)，從一張圖做到可以分享的網頁，每一步都有圖。交給 agent 做：請它先讀 [`AGENTS.md`](AGENTS.md)。
 
 ## 需要
 
@@ -63,12 +66,14 @@ cmake -S . -B build -G Ninja && cmake --build build
 ## 目錄
 
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
-- `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`blender` 接 Blender；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
+- `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`motions` 人的動作（走停、坐下、拿東西、兩個人說話）、`blender` 接 Blender、`street` 教學做的那條街（一張畫 → 十個人的雨天路口）；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
 - `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器、`live` 走得進去的版本（打包和解開）、`web` 瀏覽器裡的引擎（只編成 WASM）
 - `web/live/`：播放頁、著色器、編好的引擎（`engine.wasm.gz`）
 - `site/`：自己架的網站：伺服器、頁面、[架設說明](site/deploy/README.md)、[測試](site/test/README.md)
 - `assets/`：人物底模、內建動作
-- [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**；做人另外看 [`docs/skills/person`](docs/skills/person/SKILL.md)
+- [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）從這份開始**：指令、`film.json` 每一段的欄位，和什麼時候看哪一份手冊
+- `docs/skills/`：給 agent 照著做的手冊。[總流程](docs/skills/scene/SKILL.md)（一張圖 → 影片，先讀）、[做人](docs/skills/person/SKILL.md)、[做動作](docs/skills/motion/SKILL.md)、[做成走得進去的場景](docs/skills/walkin/SKILL.md)、[發布](docs/skills/publish/SKILL.md)
+- `docs/tutorial/`：給人看的[教學](docs/tutorial/README.md)和[這個引擎怎麼運作](docs/tutorial/how-it-works.md)
 - [`docs/design.md`](docs/design.md)：從照片到可以走進去的場景，整體設計和三個階段
 
 ## 環境變數

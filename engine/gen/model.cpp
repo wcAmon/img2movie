@@ -39,6 +39,7 @@ Material parseMaterial(const Json& j, const Material& b, GenCtx* c, const std::s
         if (!f && c) c->error(where + ".kind", "不認得「" + k + "」");
     }
     m.base = j.color("color", m.base); m.base2 = j.color("color2", m.base2); m.c3 = j.color("color3", m.c3);
+    if (j.has("color") && !j.has("color2") && b.kind == K_CLOTH && b.base.x > 0.99f && b.base.y > 0.99f && b.base.z > 0.99f) m.base2 = m.base * b.base2;      // 白底的布：第二個顏色（織紋的暗處）是白色的幾成，換了顏色也是那個顏色的幾成；不然會留下一塊塊白斑
     m.rough = j.f("rough", m.rough); m.metal = j.f("metal", m.metal); m.bump = j.f("bump", m.bump); m.scale = j.f("scale", m.scale); m.moss = j.f("moss", m.moss);
     m.trans = j.f("trans", m.trans); m.sheen = j.f("sheen", m.sheen); m.spec = j.f("spec", m.spec); m.x1 = j.f("x1", m.x1); m.x2 = j.f("x2", m.x2); m.x3 = j.f("x3", m.x3);
     return m;

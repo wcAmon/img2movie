@@ -1,0 +1,172 @@
+# 零件、材質、擺放：查詢用
+
+[`SKILL.md`](SKILL.md) 的附錄。先找現成的生成器；沒有就用 `shape`（拼）或 `sculpt`（雕）。所有生成器和參數的一行說明：`./build/img2movie list make`。單位公尺，Y 向上，前面是 −Z，右邊是 +X。
+
+## 先抄這些
+
+| 想做 | 抄哪裡 |
+|---|---|
+| 桌子、花瓶、小鳥、房子、路燈、輪子、水池 | `examples/objects` |
+| 夜景、燈泡、聚光燈 | `examples/night` |
+| 玻璃、水、透光的東西 | `examples/water-glass` |
+| 車（會轉的輪子）、風車、會開的門 | `examples/vehicles` |
+| 推車、雨傘、坐在車上的人 | `examples/motion-props` |
+| 石牆、拱門、柱子、樹林、草地、藤蔓、石板路 | `films/ruins` |
+| Blender 做的模型、動畫、攝影機 | `examples/blender` |
+
+## `shape`：拼起來（家具、房子、車、工具）
+
+```jsonc
+"models": {
+  "桌子": { "make": "shape", "material": "wood", "parts": [
+    { "box": [1.6, 0.05, 0.8], "at": [0, 0.75, 0] },                          // [寬, 高, 深]，at 是中心
+    { "box": [0.07, 0.72, 0.07], "at": [0.72, 0.36, 0.33], "mirror": "xz" } ] },   // 四隻腳：左右、前後各鏡射一次
+  "路燈": { "make": "shape", "material": "iron", "parts": [
+    { "cylinder": [0.05, 3.2], "at": [0, 1.6, 0] },                           // [半徑, 高]，直立
+    { "cone": [0.16, 0.05, 0.4], "at": [0, 0.2, 0] },                         // [下半徑, 上半徑, 高]
+    { "box": [0.24, 0.32, 0.24], "at": [0, 3.36, 0], "material": "glass" },
+    { "ball": 0.05, "at": [0, 3.32, 0], "material": "light", "color": "#ffd9a0" } ] },
+  "樓": { "make": "shape", "material": "plaster", "color": "#d8cfae", "parts": [
+    { "box": [12, 15, 10], "at": [0, 7.5, 0], "round": 0 },
+    { "box": [1.0, 1.7, 0.1], "at": [-4.8, 2.4, -5.0], "material": "paint", "color": "#4a5560",
+      "repeat": { "count": 7, "step": [1.6, 0, 0], "rows": 4, "rowStep": [0, 3.2, 0] } } ] }     // 7 排 × 4 層窗戶
+}
+```
+
+| 形狀 | 寫法 |
+|---|---|
+| `box` | `[寬, 高, 深]`；邊預設有一點圓，要銳利寫 `"round": 0` |
+| `ball`、`ellipsoid` | 半徑；`[rx, ry, rz]` |
+| `cylinder`、`cone` | `[半徑, 高]`；`[下半徑, 上半徑, 高]`。直立，`at` 是中心；要躺下寫 `"turn": [0, 0, 90]` |
+| `capsule` | `[[x,y,z],[x,y,z]]` ＋ `r`（一個數字，或兩端各一個） |
+| `tube` | `[[點],[點],…]` ＋ `r`（可以寫一串，沿線變粗細）：水管、繩子、把手、樹枝。自動變平滑，要折角寫 `"smooth": false` |
+| `torus` | `[大半徑, 小半徑]`，平躺；立起來寫 `"turn": [0, 0, 90]` |
+| `lathe` | `[[半徑, 高],…]` 由下往上繞一圈：花瓶、碗、柱子、燈罩。`"smooth": true` 變圓滑，`sides` 是幾邊形（8 就是八角的傘） |
+| `extrude` | `[[x, y],…]` 的輪廓往前後拉出 `depth`：屋頂、招牌、齒輪、階梯的側面 |
+| `sheet` | `[寬, 深]` 一張平躺的紙：水面、地毯 |
+
+每個零件都可以寫 `at`、`turn`（度，`[x,y,z]`）、`scale`、`material`、`color`、`mirror`（`"x"`、`"z"`、`"xz"`：以模型的中心左右、前後對稱）、`repeat`（`{ "count": 5, "step": [0.3, 0, 0], "turn": 0 }` 排成一排，`{ "ring": 12, "radius": 0.5 }` 排成一圈）、`noise`（`{ "amp": 0.01, "size": 0.2 }` 表面凹凸）。
+
+## `sculpt`：雕出來（有機的形狀、挖洞）
+
+和 `shape` 一樣的 `parts`，另外可以寫：
+
+- `"op": "cut"` 挖掉、`"keep"` 只留重疊的地方；`"blend": 0.03` 和旁邊的零件融合的寬度（公尺）。
+- 整體的 `detail`：最細幾公尺，預設是最大邊 ÷160。手掌大的東西 0.003，房間大的 0.03。寫太細會很慢、檔案很大。
+- 整體的 `"noise": { "amp": 0.01, "size": 0.15 }` 讓表面不平。
+
+```jsonc
+"models": {
+  "碗": { "make": "sculpt", "material": "ceramic", "color": "#8a4a32", "detail": 0.004, "parts": [
+    { "lathe": [[0, 0], [0.07, 0], [0.13, 0.05], [0.16, 0.12], [0, 0.12]], "smooth": true },
+    { "lathe": [[0, 0.02], [0.06, 0.02], [0.12, 0.06], [0.148, 0.14], [0, 0.14]], "smooth": true, "op": "cut" },
+    { "torus": [0.022, 0.007], "at": [0.17, 0.09, 0], "turn": [90, 0, 0], "blend": 0.01, "mirror": "x" } ] },
+  "窯烤麵包": { "make": "sculpt", "material": "plaster", "color": "#b9813f", "detail": 0.005, "noise": { "amp": 0.008, "size": 0.05 }, "parts": [
+    { "ellipsoid": [0.14, 0.075, 0.11], "at": [0, 0.07, 0] },
+    { "box": [0.18, 0.02, 0.012], "at": [0, 0.145, 0.01], "turn": [0, 25, 0], "op": "cut", "blend": 0.01 } ] }
+}
+```
+
+`group` 把做好的模型併成一個新的模型（一桌四椅），之後整組一起擺：
+
+```jsonc
+"models": {
+  "椅子": { "make": "shape", "material": "wood", "parts": [ { "box": [0.42, 0.04, 0.42], "at": [0, 0.45, 0] }, { "box": [0.04, 0.44, 0.04], "at": [0.18, 0.22, 0.18], "mirror": "xz" }, { "box": [0.42, 0.45, 0.03], "at": [0, 0.72, 0.2] } ] },
+  "圓桌": { "make": "shape", "material": "wood", "parts": [ { "cylinder": [0.55, 0.04], "at": [0, 0.73, 0] }, { "cylinder": [0.05, 0.7], "at": [0, 0.36, 0] } ] },
+  "一桌四椅": { "make": "group", "items": [ { "model": "圓桌" }, { "model": "椅子", "at": [0, 0, 0.75], "repeat": { "ring": 4, "radius": 0 } } ] }
+}
+```
+
+（`ring` 是繞著中心轉幾份；椅子已經用 `at` 移到 0.75 公尺外，`radius` 就寫 0。）
+
+**鋪滿一片**（石塊路面、瓦片、柵欄、一排路燈）：先做一小塊，再用 `place` 的 `repeat` 排成很多排。每一份都是獨立的一件，形狀的資料只有一份，所以鋪再大檔案也不會變大。不要用 `group` 鋪：它會併成一大塊，打包出來的檔案大五倍以上。
+
+```jsonc
+"materials": { "濕石頭": { "from": "concrete", "color": "#a3a09a", "rough": 0.14, "bump": 0.6 } },
+"models": {
+  "石塊": { "make": "shape", "material": "濕石頭", "parts": [       // 大小不一的四種石頭，自己先排四份
+    { "box": [0.33, 0.10, 0.205], "round": 0.05, "noise": { "amp": 0.016, "size": 0.16 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.255, 0.10, 0.21], "at": [0.315, -0.004, 0.005], "round": 0.05, "noise": { "amp": 0.018, "size": 0.13 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.275, 0.10, 0.20], "at": [0.13, 0.003, 0.225], "round": 0.05, "noise": { "amp": 0.018, "size": 0.15 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } },
+    { "box": [0.31, 0.10, 0.215], "at": [0.44, -0.002, 0.23], "round": 0.05, "noise": { "amp": 0.016, "size": 0.12 }, "repeat": { "count": 4, "step": [0.62, 0, 0] } } ] }
+},
+"place": [
+  { "id": "路面", "model": "石塊", "at": [-6, -0.03, -12], "repeat": { "count": 5, "step": [2.48, 0, 0], "rows": 28, "rowStep": [0, 0, 0.46] } },
+  { "id": "踩的面", "model": { "make": "shape", "parts": [ { "box": [12.4, 0.02, 13], "round": 0 } ] }, "at": [0.1, 0.015, -5.5], "floor": true, "camera": false, "shadow": false, "bounce": false }
+]
+```
+
+最後那片看不見的平板是給腳踩的：石頭一塊塊高高低低，直接踩上去膝蓋會一直彎著。
+
+## 現成的
+
+- **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
+- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（`kind`：clover、nettle、dock、buttercup、umbel）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`。
+- **長在別的東西上**：`ivy`（藤蔓）、`moss`（青苔絨毛）用 `on` 寫長在哪些 `id` 上；`paving` 沿 `paths` 的一條路鋪石板（要有 `ground`）；`litter` 撒落葉和細枝。這四種在 `place` 裡只寫 `{ "model": 名稱 }`，不寫 `at`。完整的例子都在 `films/ruins`。
+
+## 材質
+
+`"materials": { "紅漆": { "from": "paint", "color": "#a02018", "rough": 0.2 } }`：從內建的改最省事。
+
+| | |
+|---|---|
+| 白底，寫什麼顏色就是什麼 | paint（漆）、plastic、ceramic、cotton、cloth、felt、knit、silk、denim |
+| 本來就有顏色和花紋；零件的 `color` 會**再乘上去**變暗 | wood、planks、stone、brick、tiles、plaster、concrete、asphalt、leather、iron、steel、copper、gold、bark、soil |
+| 特別的 | glass（薄玻璃；厚的寫 `"x2": 0.4`）、water、light（會發光的面）、chrome、rubber |
+
+- `stone` 朝上的地方會長青苔；街道、室內的石頭寫 `"moss": 0`，或改用 `concrete`。
+- 要把有花紋的材質換顏色：在 `materials` 裡 `from` 它，改 `color`、`color2`（花紋的第二個顏色）、`color3`（磚縫、青苔）。只改 `color`，第二個顏色還是原來的（布料例外，會跟著變）。
+- 磚、瓷磚、石板地：`brick`、`tiles` 的 `x1`、`x2` 是一塊的長和高（公尺），`x3` 是每排錯開多少（0–1），`color3` 是縫的顏色。方石鋪的路就是：`"鋪石": { "from": "brick", "color": "#8f8a80", "color2": "#6f695f", "color3": "#4a463f", "x1": 0.24, "x2": 0.18, "rough": 0.4 }`。
+- `rough`：0 像鏡子、1 完全霧面。下過雨的地面 0.25–0.4。`bump`：表面凹凸多明顯。
+- 顏色寫 `"#rrggbb"`。從照片取色時，亮部比材質亮、陰影比材質暗，取中間的。最白的牆也不要超過 `#e8e4dc`，最黑的衣服不要低於 `#141414`。
+
+## 擺放：`place`
+
+```jsonc
+"place": [
+  { "model": "桌子", "at": [0.2, 0.4], "turn": 8 },                                    // 兩個數字 [x, z]：自己貼著地面
+  { "id": "花瓶", "model": "花瓶", "at": [0.2, 0.775, 0.4] },                          // 三個數字：y 是絕對高度（桌面 0.75＋0.025）
+  { "id": "平台", "model": { "make": "shape", "material": "planks", "parts": [ { "box": [3, 0.3, 2] } ] }, "at": [3, 0.15, -2], "floor": true },     // 腳踩得上去；模型也可以直接寫在這裡
+  { "id": "石頭", "model": { "make": "rock", "size": [0.8, 0.4, 0.6], "seed": 3 }, "at": [-1.5, -1], "scale": 1.2, "sink": 0.05, "tilt": [4, -3] },
+  { "id": "路燈", "model": "燈", "at": [2, -20], "repeat": { "count": 6, "step": [0, 0, 5] } }      // 每 5 公尺一根；at 是兩個數字，每一根都自己貼著地面
+]
+```
+
+- `floor: true`：台階、樓梯、平台、木板、橋、人行道。沒寫的話，走路線的人會從裡面穿過去。
+- 同一個模型擺很多個很省：一個模型擺 200 次，資料只有一份。所以窗戶、樹、石頭都做 2–3 種，用 `seed`、`scale`、`turn` 變化。
+- `repeat` 排整齊的：一排 `{ "count", "step" }`，一片再加 `{ "rows", "rowStep" }`，一圈 `{ "ring": 8, "radius": 1.2 }`（正面朝外）；每一份多轉幾度寫 `turn`。`step` 是世界的方向和公尺，不會跟著 `turn`、`scale` 變。
+
+**大量撒**（草、樹、石頭、落葉）：
+
+```jsonc
+"paths": { "小路": [[-6, -12], [-2, -6], [0, 0], [1, 6]] },
+"ground": { "size": 60, "roads": [ { "path": "小路", "width": 1.4 } ] },
+"models": { "草": { "make": "grass", "height": 0.18, "blades": 170 }, "蕨": { "make": "fern", "size": 0.6 }, "樹": { "make": "tree", "height": 8 } },
+"place": [
+  { "scatter": ["草"], "in": { "ring": [0, -4, 0, 9] }, "count": 4000, "avoidPath": { "小路": 0.8 }, "clump": 0.25, "clumpSize": 1.7, "scale": [0.7, 1.3] },
+  { "scatter": ["蕨"], "in": { "along": "小路", "near": 1.0, "far": 2.5 }, "count": 60, "minDist": 0.5 },
+  { "scatter": ["樹"], "in": { "ring": [0, -4, 9, 28] }, "count": 60, "minDist": 2.5, "avoidPath": { "小路": 3 }, "avoid": [[2, -9, 3]], "align": 0 }
+]
+```
+
+| 欄位 | |
+|---|---|
+| `in` | `circle [x, z, 半徑]`、`ring [x, z, 內, 外]`、`box [x 起, z 起, x 到, z 到]`，或沿路線 `{ "along": 名字, "near": 0.9, "far": 2.5, "side": 1 }`（1 是右邊、−1 左邊，不寫是兩邊） |
+| `count` 或 `density` | 幾個，或每平方公尺幾個。近處的草每平方公尺 20–40 叢，10 公尺外減到十分之一 |
+| `clump`、`clumpSize` | 一群一群地長（0.2–0.5；愈大愈稀疏），一群多大 |
+| `minDist` | 彼此至少離多遠：樹、大石頭一定要寫 |
+| `avoid`、`avoidPath` | 不要長的地方：`[[x, z, 半徑]]`、`{ 路線: 公尺 }`。**鏡頭經過的地方一定要避開** |
+| `on`、`height` | 長在別的東西上（牆頭的草）：`"on": ["石牆"], "height": [2, 4]` |
+| `align`、`tilt`、`sink` | 跟著坡度歪多少（樹寫 0）、隨機歪幾度、埋進去多深 |
+| `seed` | 換一種排法 |
+
+## 地面：`ground`
+
+| | |
+|---|---|
+| 整個不寫 | 沒有地面。自己放一塊板子 |
+| `{}` | 有起伏的泥地（起伏約 6 公分），遠處有山 |
+| `noise`、`noiseScale` | 起伏幾公尺、一個起伏多寬。室內、街道寫 `"noise": 0` |
+| `hillStart`、`hillHeight` | 離中心幾公尺開始有山、多高；0 就是沒有山 |
+| `size`、`material` | 整塊多大、用什麼材質（soil、grass 的地用 `soil` 再撒草；街道用 `concrete`、`asphalt` 或自己的） |
+| `bumps`、`flats`、`roads` | 土丘 `[{ "at": [x, 0, z], "radius", "height" }]`、壓平 `[{ "at": [x, 高, z], "radius" }]`（房子底下要壓平）、路面 `[{ "path", "width", "blend", "sink" }]` |

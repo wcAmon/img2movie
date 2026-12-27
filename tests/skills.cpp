@@ -1,0 +1,176 @@
+// 手冊的測試：文件裡的每一段 JSON 都要讀得進來、沒有多餘的欄位；提到的指令、選項、檔案都要真的有。
+// 手冊裡的 JSON 常常只是檔案的一段，這裡看最外面的名字，把它接到一個小底片上再交給引擎讀。
+#include <algorithm>
+#include <set>
+
+#include "../engine/gen/model.h"
+#include "../engine/gfx/render.h"
+#include "../engine/live/gather.h"
+#include "../engine/scene/film.h"
+#include "../engine/scene/moves.h"
+#include "test.h"
+
+namespace {
+struct Block { std::string file; int line; std::string lang, text; };
+struct Entry { std::string key, value; };
+
+std::vector<std::string> manuals() {                                          // 給代理人和人看的每一份文件
+    std::vector<std::string> v; std::error_code ec; const std::string root = I2M_ROOT;
+    for (auto n : {"AGENTS.md", "README.md"}) v.push_back(joinPath(root, n));
+    for (auto n : {"docs/skills", "docs/tutorial"}) for (auto& e : std::filesystem::recursive_directory_iterator(joinPath(root, n), ec)) if (e.path().extension() == ".md") v.push_back(e.path().string());
+    std::sort(v.begin() + 2, v.end()); return v;
+}
+std::string shortName(const std::string& f) { return f.substr(std::string(I2M_ROOT).size() + 1); }
+std::vector<Block> blocks(const std::string& file) {
+    std::vector<Block> out; std::string t; CHECK(readFile(file, t), "%s 讀不到", file.c_str()); int ln = 0; bool in = false; Block b;
+    for (size_t i = 0; i < t.size();) { size_t e = mmin(t.find('\n', i), t.size()); std::string s = t.substr(i, e - i); i = e + 1; ln++; if (s.rfind("```", 0) == 0) { if (in) out.push_back(b); else b = {file, ln + 1, s.substr(3), ""}; in = !in; } else if (in) b.text += s + "\n"; }
+    CHECK(!in, "%s 有一段 ``` 沒有結束", shortName(file).c_str()); return out;
+}
+// 最外層切成一項一項：「"名字": 值」或單獨一個 { … }；項目之間的逗號和 // 註解可有可無
+bool split(const std::string& t, std::vector<Entry>& out) {
+    size_t i = 0; auto gap = [&](bool comma) { while (i < t.size()) { if (isspace((unsigned char)t[i]) || (comma && t[i] == ',')) i++; else if (t[i] == '/' && i + 1 < t.size() && t[i + 1] == '/') i = mmin(t.find('\n', i), t.size()); else break; } };
+    auto str = [&] { const size_t a = i++; while (i < t.size() && t[i] != '"') i += t[i] == '\\' ? 2 : 1; i = mmin(i + 1, t.size()); return t.substr(a, i - a); };
+    auto value = [&] { const size_t a = i; int d = 0; while (i < t.size()) { const char c = t[i]; if (c == '"') { str(); if (!d) break; continue; } if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') { if (!d) break; i = mmin(t.find('\n', i), t.size()); continue; } if (c == '{' || c == '[') d++; if (c == '}' || c == ']') { if (--d <= 0) { i++; break; } } if (!d && (c == ',' || c == '\n')) break; i++; } return t.substr(a, i - a); };
+    for (gap(true); i < t.size(); gap(true)) { Entry e; if (t[i] == '"') { e.key = str(); e.key = e.key.substr(1, e.key.size() - 2); gap(false); if (i >= t.size() || t[i] != ':') return false; i++; gap(false); } else if (t[i] != '{' && t[i] != '[') return false; e.value = value(); if (e.value.empty()) return false; out.push_back(e); }
+    return !out.empty();
+}
+const std::set<std::string> FILM = {"title", "size", "fps", "duration", "reference", "render", "sky", "fog", "grade", "wind", "ground", "materials", "models", "place", "scatter", "paths", "actors", "lights", "shots", "explore"};
+bool mentions(const std::string& t, const std::string& id) { return t.find("\"" + id + "\"") != std::string::npos || t.find("\"" + id + ".") != std::string::npos; }
+// 一組欄位 → 一部完整的影片
+Json whole(const std::vector<Entry>& g, std::string* err) {
+    Json d = Json::obj(), man = Json::obj(); std::string all; auto parse = [&](const std::string& s) { std::string e; Json j = Json::parse(s, &e); if (!e.empty() && err->empty()) *err = e; return j; };
+    d.set("duration", 12); Json models = Json::obj(), actors = Json::arr(), place = Json::arr(), paths = Json::obj(); d.set("ground", Json::obj());
+    for (auto& e : g) {
+        Json v = parse(e.value); all += e.key + " " + v.dump() + "\n"; const std::string make = v.type == Json::Obj ? v.str("make", "") : "";
+        if (e.key.empty()) {
+            if (v.has("shots") || v.has("actors") || v.has("ground") || v.has("models") || v.has("sky")) return v;      // 整個檔案
+            if (generators().count(make)) models.set("模型" + strf("%zu", models.size()), v); else actors.push(v);
+        } else if (e.key == "models") { for (size_t i = 0; i < v.k.size(); i++) models.set(v.k[i], v.a[i]); }
+        else if (e.key == "actors") { for (auto& a : v.a) actors.push(a); }
+        else if (e.key == "paths") { for (size_t i = 0; i < v.k.size(); i++) paths.set(v.k[i], v.a[i]); }
+        else if (e.key == "place") { for (auto& a : v.a) place.push(a); }
+        else if (FILM.count(e.key)) d.set(e.key, v);
+        else if (generators().count(make)) models.set(e.key, v);
+        else man.set(e.key, v);
+    }
+    auto has = [&](const std::string& id) { for (auto& a : actors.a) if (a.str("id", "") == id) return true; return false; };
+    auto add = [&](const char* s) { actors.push(parse(s)); };
+    if (!man.k.empty()) { man.set("id", "阿明"); man.set("make", "human"); if (!man.has("path") && !man.has("at")) { man.set("at", parse("[0, 0]")); if (!man.has("turn")) man.set("turn", 180); } actors.push(man); }
+    // 這一段提到、但沒有寫出來的人、馬、東西、路線：補上配角
+    if (mentions(all, "阿明") && !has("阿明")) add(R"({ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "hairStyle": "none" })");
+    if (mentions(all, "小美") && !has("小美")) add(R"({ "id": "小美", "make": "human", "at": [0.4, 1.3], "hairStyle": "none" })");
+    if (mentions(all, "horse") && !has("horse")) add(R"({ "id": "horse", "make": "horse", "path": "馬站的地方", "start": 4.95, "speed": 0 })"), paths.set("馬站的地方", parse("[[0.35, -6], [0.35, 6]]"));      // 站在阿明的左手邊，頭和他並排
+    for (auto n : {"杯子", "車"}) if (mentions(all, n) && !has(n) && all.find("\"at\":\"" + std::string(n)) != std::string::npos) add(strf(R"({ "id": "%s", "make": "prop", "model": "%s", "at": [0.3, 1.0, 0.5] })", n, n).c_str());
+    std::string now; for (auto& a : actors.a) now += a.dump(); for (auto& a : place.a) now += a.dump(); if (d.has("scatter")) now += d["scatter"].dump();
+    for (const char* k : {"\"model\":", "\"path\":"}) for (size_t i = 0; (i = now.find(k, i)) != std::string::npos;) { i += strlen(k); while (i < now.size() && now[i] == ' ') i++; if (now[i] != '"') continue; const size_t e = now.find('"', i + 1); const std::string n = now.substr(i + 1, e - i - 1); if (k[1] == 'p') { if (!paths.has(n.c_str())) paths.set(n, parse("[[-6, -12], [-2, -6], [0, 0], [1, 6]]")); } else if (!models.has(n.c_str())) models.set(n, parse(R"({ "make": "shape", "parts": [ { "box": [0.1, 0.1, 0.1] } ] })")); }
+    if (!models.k.empty()) d.set("models", models);
+    if (!actors.a.empty()) d.set("actors", actors);
+    if (!paths.k.empty()) d.set("paths", paths);
+    const bool none = place.a.empty(); for (size_t i = 0; i < models.k.size() && none; i++) { Json p = Json::obj(); p.set("model", models.k[i]); p.set("at", parse(strf("[%zu, -6]", i * 3))); place.push(p); }      // 沒有擺出來的模型也要真的長一次
+    if (!place.a.empty()) d.set("place", place);
+    return d;
+}
+}  // namespace
+
+TEST(manual_json, "手冊 每一段 JSON 都讀得進來、沒有多餘欄位") {
+    int n = 0;
+    for (auto& f : manuals()) for (auto& b : blocks(f)) {
+        if (b.lang != "json" && b.lang != "jsonc") continue; const std::string at = shortName(f) + strf(":%d", b.line); std::vector<Entry> all; if (!split(b.text, all)) { CHECK(false, "%s 不是 JSON 的樣子", at.c_str()); continue; }
+        // 同一個名字出現第二次＝「或者這樣寫」：另外算一組
+        std::vector<std::vector<Entry>> gs(1); std::set<std::string> seen; for (auto& e : all) { if (!e.key.empty() && !seen.insert(e.key).second) { gs.push_back({}); seen = {e.key}; } gs.back().push_back(e); }
+        for (auto& g : gs) {
+            std::string err; Json d = whole(g, &err); CHECK(err.empty(), "%s：%s", at.c_str(), err.c_str()); if (!err.empty()) continue;
+            Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; const bool ok = F.open(d, joinPath(I2M_ROOT, "examples/people/film.json")); n++;
+            CHECK(ok, "%s（%s）：%s", at.c_str(), g[0].key.c_str(), F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s（%s）", at.c_str(), g[0].key.c_str()); for (auto& w : F.warnings) LOG("      %s", w.c_str());
+        }
+    }
+    CHECK(n > 20, "只找到 %d 段", n);
+}
+// 指令表寫在 cli/main.cpp：{"look", cmdLook, "t size spp …", "說明"}
+TEST(manual_cmds, "手冊 提到的指令和選項都真的有") {
+    std::string src; CHECK(readFile(joinPath(I2M_ROOT, "cli/main.cpp"), src)); std::map<std::string, std::set<std::string>> cmds; auto words = [](const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { while (i < s.size() && isspace((unsigned char)s[i])) i++; size_t e = i; bool q = false; while (e < s.size() && (q || !isspace((unsigned char)s[e]))) { if (s[e] == '"' || s[e] == '\'') q = !q; e++; } if (e > i) v.push_back(s.substr(i, e - i)); i = e; } return v; };
+    for (size_t i = src.find("CMDS[]"); (i = src.find("\n    {\"", i)) != std::string::npos;) { i += 7; size_t e = src.find('"', i); std::string nm = src.substr(i, e - i); size_t a = src.find('"', e + 1), z = src.find('"', a + 1); for (auto& w : words(src.substr(a + 1, z - a - 1))) cmds[nm].insert(w); cmds[nm].insert("help"); i = z; }
+    CHECK(cmds.size() >= 13 && cmds["look"].count("spp"), "指令表讀不出來（%zu 個）", cmds.size()); int n = 0;
+    for (auto& f : manuals()) for (auto& b : blocks(f)) if (b.lang == "sh") {
+        int ln = b.line - 1; for (size_t i = 0; i < b.text.size();) {
+            size_t e = b.text.find('\n', i); std::string s = b.text.substr(i, e - i); i = e + 1; ln++; const std::string at = shortName(f) + strf(":%d", ln); auto w = words(s.substr(0, mmin(s.find(" #"), s.size()))); size_t k = 0; while (k < w.size() && w[k] != "img2movie" && w[k] != "./build/img2movie") k++; if (k + 1 >= w.size()) continue;
+            const std::string c = w[k + 1]; if (c == "指令" || c == "-h" || c[0] == '-') continue; n++; CHECK(cmds.count(c), "%s：沒有「%s」這個指令", at.c_str(), c.c_str()); if (!cmds.count(c)) continue;
+            for (size_t q = k + 2; q < w.size(); q++) { std::string o = w[q]; while (!o.empty() && (o[0] == '[' || o[0] == '(')) o = o.substr(1); if (o.rfind("--", 0) != 0) continue; o = o.substr(2); o = o.substr(0, o.find_first_of("=])")); CHECK(cmds[c].count(o), "%s：%s 沒有 --%s", at.c_str(), c.c_str(), o.c_str()); }
+        }
+    }
+    CHECK(n > 15, "只找到 %d 行", n);
+}
+TEST(manual_links, "手冊 連結和提到的檔案都在") {
+    const std::string root = I2M_ROOT; int n = 0;
+    for (auto& f : manuals()) {
+        std::string t; readFile(f, t); const std::string dir = f.substr(0, f.rfind('/'));
+        for (size_t i = 0; (i = t.find("](", i)) != std::string::npos;) { i += 2; size_t e = t.find(')', i); std::string u = t.substr(i, e - i); u = u.substr(0, u.find('#')); if (u.empty() || u.find("://") != std::string::npos) continue; n++; CHECK(std::filesystem::exists(joinPath(dir, u)), "%s：連結 %s 不存在", shortName(f).c_str(), u.c_str()); }
+        // `examples/…`、`docs/…` 這些用反引號寫的路徑（films/ 只有 ruins 是真的，其他是舉例）
+        for (size_t i = 0; (i = t.find('`', i)) != std::string::npos;) { size_t e = t.find('`', i + 1); if (e == std::string::npos) break; std::string u = t.substr(i + 1, e - i - 1); i = e + 1; bool ours = false; for (auto p : {"examples/", "docs/", "assets/", "engine/", "cli/", "web/", "tools/", "tests/", "films/ruins"}) ours |= u.rfind(p, 0) == 0; if (!ours || u.find_first_of(" \n*<…{") != std::string::npos || u.find("名字") != std::string::npos) continue; n++; CHECK(std::filesystem::exists(joinPath(root, u)), "%s：沒有 %s", shortName(f).c_str(), u.c_str()); }
+    }
+    CHECK(n > 20, "只找到 %d 個", n);
+}
+TEST(manual_heads, "手冊 每份 skill 開頭都有名字和什麼時候用") {
+    std::error_code ec; int n = 0; for (auto& e : std::filesystem::directory_iterator(joinPath(I2M_ROOT, "docs/skills"), ec)) {
+        if (!e.is_directory()) continue; const std::string f = (e.path() / "SKILL.md").string(), nm = e.path().filename().string(); std::string t; CHECK(readFile(f, t), "%s 沒有 SKILL.md", nm.c_str()); n++; const size_t z = t.find("\n---", 4); const std::string h = t.substr(0, mmin(z, t.size()));
+        CHECK(t.rfind("---\n", 0) == 0 && z != std::string::npos, "%s 開頭沒有 --- 區塊", nm.c_str()); CHECK(h.find("\nname: " + nm + "\n") != std::string::npos, "%s 的 name 要和資料夾一樣", nm.c_str()); const size_t d = h.find("\ndescription: "); CHECK(d != std::string::npos && h.size() - d > 80, "%s 的 description 太短", nm.c_str()); CHECK(t.size() < 24000, "%s 太長了（%zu 位元組）：細節放到另一個檔案", nm.c_str(), t.size());
+    }
+    CHECK(n >= 1);
+}
+
+// ── check --motion：該抓的抓得到，好的動作不亂報
+static std::string moves(const char* s) { Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; CHECK(F.open(J(s), joinPath(tmpDir(), "moves.json")), "%s", F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); int n = 0; std::string a; for (auto& x : checkMoves(F, &n)) a += x + "\n"; CHECK(n >= 1, "沒有量到人"); return a; }
+#define HAS(txt, w) do { const std::string q = txt; CHECK(q.find(w) != std::string::npos, "應該要說「%s」，結果：%s", w, q.empty() ? "什麼都沒說" : q.c_str()); } while (0)
+TEST(moves_good, "動作檢查 好的動作不亂報") {
+    for (auto s : {R"("at":[0,0],"motion":[{"t":0,"clip":"walk","from":3},{"t":5,"clip":"wave"},{"t":9.5,"clip":"idle","loop":true}])", R"("path":"p","motion":"stroll","speed":1.1)", R"("at":[0,0],"motion":"dance")", R"("at":[0,0],"motion":"clap")", R"("at":[0,0],"pose":"sit")"}) {
+        const std::string q = moves(strf(R"({"duration":11,"ground":{},"paths":{"p":[[0,0],[2,-5],[-1,-10],[0,-18]]},"actors":[{"id":"a","make":"human","height":1.7,"hairStyle":"none",%s}]})", s).c_str()); CHECK(q.empty(), "%s → %s", s, q.c_str());
+    }
+}
+TEST(moves_bad, "動作檢查 跳一下、打滑、懸空、穿過去都抓得到") {
+    auto one = [](const char* s, const char* more = "") { return moves(strf(R"({"duration":8,"ground":{"noise":0},"paths":{"p":[[0,0],[0,-20]]},"actors":[{"id":"a","make":"human","height":1.7,"hairStyle":"none",%s}]%s})", s, more).c_str()); };
+    HAS(one(R"("at":[0,0],"motion":[{"t":0,"clip":"idle"},{"t":3,"clip":"dance","from":4,"blend":0}])"), "第 3.0 秒左手突然跳了");
+    HAS(one(R"("at":[0,0],"motion":[{"t":0,"clip":"idle"},{"t":3,"clip":"idle","at":[3,0]}])"), "整個人用每秒");
+    HAS(one(R"("at":[0,0],"pose":[{"t":0,"base":"stand"},{"t":3,"base":"stand","move":[0,0,0.9]}])"), "貼著地滑了");
+    HAS(one(R"("at":[0,0.8,0],"motion":"idle")"), "兩隻腳都懸空");
+    HAS(one(R"("at":[0,0],"motion":"idle","hands":{"right":{"at":[0.02,1.05,0.02]}})"), "右手穿進身體");
+    HAS(one(R"("path":"p","motion":"walk","speed":1.3)", R"(,"models":{"箱子":{"make":"shape","parts":[{"box":[2,2,0.5],"at":[0,1,0]}]}},"place":[{"model":"箱子","at":[0,-5]}])"), "從「箱子」裡面穿過去");
+    HAS(moves(R"({"duration":3,"ground":{},"actors":[{"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"idle"},{"id":"b","make":"human","hairStyle":"none","at":[0.1,0],"motion":"idle"}]})"), "疊在一起");
+}
+
+TEST(cloth_color, "材質 布料只寫 color，織紋的第二個顏色跟著變") {
+    const auto M = stdMaterials(); auto get = [&](const char* j, const char* from) { return parseMaterial(Json::parse(j), M.at(from)); };
+    for (const char* c : {"cotton", "denim", "knit", "felt", "silk", "cloth"}) { const Material m = get(R"({"color":[0.2,0.1,0.05]})", c); CHECK(m.base2.x <= 0.2f && m.base2.x > 0.08f && fabsf(m.base2.y / m.base2.x - 0.5f * M.at(c).base2.y / M.at(c).base2.x) < 1e-3f, "%s：第二個顏色 %.3f %.3f %.3f", c, m.base2.x, m.base2.y, m.base2.z); }
+    CHECK(get(R"({"color":[0.2,0.1,0.05],"color2":[0.5,0.5,0.5]})", "cotton").base2.x == 0.5f, "自己寫了 color2 就照寫的"); CHECK(get(R"({"color":[0.2,0.1,0.05]})", "wood").base2.x == M.at("wood").base2.x, "本來就有顏色的材質不動");
+}
+
+TEST(place_repeat, "擺放 place 的 repeat：排成一片、一圈，貼著地面，每一份是獨立的一件") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"ground":{"noise":0.3,"hillHeight":0},"models":{"箱":{"make":"shape","parts":[{"box":[0.4,0.2,0.4]}]}},"place":[
+        {"id":"磚","model":"箱","at":[-3,-4],"turn":10,"repeat":{"count":4,"step":[0.5,0,0],"rows":3,"rowStep":[0,0,0.6]}}, {"id":"椅","model":"箱","at":[2,0.5,0],"turn":0,"repeat":{"ring":4,"radius":1}}, {"id":"一個","model":"箱","at":[0,0,3]}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    CHECK(F.warnings.empty(), "有沒用到的欄位：%s", F.warnings.size() ? F.warnings[0].c_str() : ""); std::vector<const Film::Item*> a, b; for (auto& i : F.items) { if (i.id == "磚") a.push_back(&i); if (i.id == "椅") b.push_back(&i); }
+    CHECK(a.size() == 12 && b.size() == 4 && F.items.size() == 1 + 12 + 4 + 1, "%zu %zu %zu", a.size(), b.size(), F.items.size()); if (a.size() != 12 || b.size() != 4) return;
+    for (int w = 0; w < 3; w++) for (int k = 0; k < 4; k++) { const auto& i = *a[(size_t)(w * 4 + k)]; const Vec3 p = i.xf.col(3); CHECK(len(xz(p) - Vec3(-3 + 0.5f * (f32)k, 0, -4 + 0.6f * (f32)w)) < 1e-4f && fabsf(p.y - F.ground.height(p.x, p.z)) < 1e-4f && i.model == a[0]->model, "第 %d 排第 %d 個在 %.2f %.2f %.2f", w, k, p.x, p.y, p.z); }
+    CHECK(a[0]->seed != a[5]->seed && a[1]->seed != a[4]->seed, "每一份的紋路要不一樣"); for (int k = 0; k < 4; k++) { const Vec3 p = b[(size_t)k]->xf.col(3), f = b[(size_t)k]->xf.dir(Vec3(0, 0, -1)); CHECK(fabsf(len(p - Vec3(2, 0.5f, 0)) - 1) < 1e-4f && len(norm(p - Vec3(2, 0.5f, 0)) - f) < 1e-3f, "一圈的第 %d 個：正面朝外", k); }
+    CHECK(F.items.back().xf.col(3).z == 3, "沒寫 repeat 的還是一個");
+}
+
+TEST(bake_front, "顯示卡 烘光 空曠的平地上、箱子裡的光點：知道自己在外面還是在實心的東西裡面") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":60,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"箱":{"make":"shape","material":"灰","parts":[{"box":[2,2,2]}]}},"place":[{"model":"箱","at":[8,1.5,0],"turn":30}],"shots":[{"from":0,"to":1,"at":[0,1,5],"look":[0,1,0],"fov":40}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } Stage S; if (!S.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); S.frame(0); RenderOpt ro; ro.bounces = 3;
+    std::vector<BakePoint> p(3); p[0].mode = 1; p[0].p = Vec3(0, 1, 0); p[1].mode = 1; p[1].p = Vec3(8, 1.5f, 0); p[2].p = Vec3(0, 1, 0); p[2].n = Vec3(1, 0, 0); std::vector<BakeLight> b; R.bake(p, 256, b, ro);
+    auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }; const f32 all = lum(b[0].c[0]), up = lum(b[0].c[2]) / all;      // 上半球是天空（1）、下半球是地面反上來的（反照率 0.5 上下）
+    CHECK(b[0].inside < 0.02f && b[2].inside < 0.02f, "空曠的地方：%.0f%%、%.0f%% 的光線以為自己在東西裡面", b[0].inside * 100, b[2].inside * 100); CHECK(b[1].inside > 0.95f, "箱子裡面：只有 %.0f%% 知道", b[1].inside * 100);
+    CHECK(all > 0.55f && all < 0.95f && up > 0.1f && up < 1.0f, "空曠的地方平均 %.2f（該在 0.55–0.95）、偏上 %.2f（該在 0.1–1.0）", all, up);
+}
+TEST(bake_paving, "顯示卡 擺很多份的鋪面：看得到的那一面在瀏覽器裡和影片一樣亮，不會被石縫裡的暗處拖下去") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":60,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"石塊":{"make":"shape","material":"灰","parts":[{"box":[0.46,0.16,0.26],"round":0.03}]}},"place":[{"model":"石塊","at":[-2.64,0.05,-2.66],"repeat":{"count":12,"step":[0.48,0,0],"rows":20,"rowStep":[0,0,0.28]}}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,0,0],"fov":40}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    LiveSrc S; LiveGather o; o.rays = 128; std::string e; viewLive(F, S); gatherLive(F, S, o); const WalkMap W = walkLive(F, S); focusLive(F, S, W, o); { Renderer R; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } } CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
+    const LiveSrcItem* t = nullptr; for (auto& i : S.items) if (S.models[i.model].name == "石塊" && len(i.xf.col(3) - Vec3(0.24f, 0.05f, 0.14f)) < 0.2f) t = &i; CHECK(t, "找不到中間那塊石頭"); if (!t) return;
+    Renderer R; Stage St; if (!R.init(&e) || !St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = 3;
+    std::vector<BakePoint> p(1); p[0].p = t->xf.col(3) + Vec3(0, 0.082f, 0); p[0].n = Vec3(0, 1, 0); std::vector<BakeLight> b; R.bake(p, 512, b, ro); auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; };
+    Vec3 l[4]; S.grid[0].sample(p[0].p, l); const f32 film = lum(b[0].c[0]), live = lum(liveIrr(l, p[0].n)) * t->cal; CHECK(live > film * 0.85f && live < film * 1.15f, "石頭朝上的那一面：影片 %.2f，瀏覽器 %.2f（校正 %.2f）", film, live, t->cal);
+}

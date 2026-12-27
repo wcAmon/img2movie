@@ -58,12 +58,16 @@ void Film::place(const Json& j, size_t idx) {
     std::string kind = j["model"].isStr() ? doc["models"][j["model"].str()].str("make", "") : j["model"].str("make", ""); bool world_ = generators().count(kind) && generators()[kind].world;
     Item it; it.model = m; it.id = j.str("id", name); it.seed = (u32)j.i("seed", (int)(idx * 37 + 1)); it.tint = j.color("tint", Vec3(1)); it.wind = j.f("wind", m->wind); it.mask = maskOf(j, m);
     if (!world_) {
-        const Json& a = j["at"]; Vec3 p;
-        if (a.isArr() && a.size() == 2) { p = Vec3(a[0].f(), 0, a[1].f()); p.y = ground.height(p.x, p.z); }
-        else { p = a.vec3(Vec3()); if (j.boolean("ground", false)) p.y += ground.height(p.x, p.z); }
-        p.y -= j.f("sink", 0);
+        const Json& a = j["at"]; const bool flat = a.isArr() && a.size() == 2, follow = flat || j.boolean("ground", false); const Vec3 p0 = flat ? Vec3(a[0].f(), 0, a[1].f()) : a.vec3(Vec3()); const f32 sink = j.f("sink", 0), turn = j.f("turn", 0);
         Vec2 tl = j.vec2("tilt", Vec2()); Vec3 sc = j["scale"].isArr() ? j["scale"].vec3(Vec3(1)) : Vec3(j.f("scale", 1));
-        it.xf = mtrs(p, qy(j.f("turn", 0) * DEG) * qx(tl.x * DEG) * qz(tl.y * DEG), sc);
+        // repeat：同一個模型排成一排、一片或一圈，寫法和 shape 的零件一樣。每一份都是獨立的一件，資料只有一份；group 是併成一大塊
+        const Json& r = j["repeat"]; const bool ring = r.has("ring"); const int n = mclamp(r.i("ring", r.i("count", 1)), 1, 2000), rows = ring ? 1 : mclamp(r.i("rows", 1), 1, 2000); const Vec3 st = r["step"].vec3(Vec3()), rs = r["rowStep"].vec3(Vec3()); const f32 R = r.f("radius", 0), dt = r.f("turn", 0);
+        if ((size_t)n * (size_t)rows > 20000) { ctx.error(where + ".repeat", strf("%d 份太多了，最多 20000", n * rows)); return; }
+        for (int w = 0; w < rows; w++) for (int k = 0; k < n; k++) {
+            const f32 more = ring ? 360.0f * (f32)k / (f32)n : dt * (f32)k; Vec3 p = p0 + (ring ? rot(qy(more * DEG), Vec3(0, 0, -R)) : st * (f32)k + rs * (f32)w); if (follow) p.y += ground.height(p.x, p.z);
+            p.y -= sink; it.xf = mtrs(p, qy((turn + more) * DEG) * qx(tl.x * DEG) * qz(tl.y * DEG), sc);
+            if (k + 1 < n || w + 1 < rows) { items.push_back(it); if (!m->mesh.idx.empty()) ctx.placed.push_back({it.id, m, it.xf}); it.seed += 37; }
+        }
     }
     items.push_back(it);
     if (!m->mesh.idx.empty()) ctx.placed.push_back({it.id, m, it.xf});
