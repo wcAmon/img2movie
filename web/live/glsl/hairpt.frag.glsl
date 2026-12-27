@@ -14,7 +14,6 @@ void main() {
     vec4 R = texelFetch(tRoot, ivec2((g.x + int(uH1.y)) & 1023, (g.x + int(uH1.y)) >> 10), 0); vec3 off = rot3(A, B, C, vec3(uintBitsToFloat(b.zw), e.x)), nr = nrm(rot3(A, B, C, R.xyz)), sx = nrm(cross(nr, vec3(0.31, 0.9, 0.27))), sy = nr * 0.65; float scl = length(A.xyz), len = R.w * scl;
     float u = float(k) / float(K) * e.y, x = min(u, 1.0) * float(P - 1); int i = min(int(x), P - 2); float t = x - float(i), t2 = t * t, t3 = t2 * t; vec4 cr = vec4(-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2); ivec4 id = ivec4(max(i - 1, 0), i, i + 1, min(i + 2, P - 1)) + int(uH1.x); vec3 q = vec3(0);
     for (int n = 0; n < 3; n++) { if (w[n] <= 0.0) continue; int o = g[n] * P; q += (G(o + id.x) * cr.x + G(o + id.y) * cr.y + G(o + id.z) * cr.z + G(o + id.w) * cr.w) * w[n]; }
-    if (u > 1.0) { int o = g.x * P + int(uH1.x); q += (G(o + P - 1) - G(o + P - 2)) * ((u - 1.0) * float(P - 1)); }
     float cl = 1.0 - uH2.x * ease(u * 1.4), wv = 6.28318530718 * len * u / uH2.y, am = e.w * ease((u - 0.10) * 2.4), fr = f.x * u * (0.6 + u);
     q += off * (0.35 + 0.65 * cl) * (1.0 + 0.8 * u) + sx * (am * sin(wv + f.y) + fr * sin(wv * 1.7 + e.z)) + sy * (am * cos(wv + f.y) + fr * cos(wv * 1.3 + e.z * 2.0)); oP = vec4(q, u);
 }
