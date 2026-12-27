@@ -153,22 +153,18 @@ void Player::run(std::vector<Key> k) { if (k.size() < 2) return; track = std::mo
 
 // ── 畫多大 ──
 void Player::size(f64 a) { const f64 s = fmin(1, sqrt(a / ((f64)cw * ch))); rw = (int)fmax(64, round0(cw * s / 2) * 2); rh = (int)fmax(64, round0(ch * s / 2) * 2); }
-void Player::layout(f64 w, f64 h, f64 dpr, f64 bar) { const f64 s = fmin(fmin(2, dpr), sqrt((touch ? 1.8e6 : 3.7e6) / (w * h))); iw_ = w; ih_ = h; bar_ = fmax(100, bar); cw = (int)round0(w * s); ch = (int)round0(h * s); if (!rw && touch) area_ = 0.45e6; size(area_); fine = false; calm_ = 0; panel.w = cw; panel.h = ch; more_ |= PT_PIN; dirty = true; }
-void Player::pace(f64 dt) {
-    spent_ += dt; count_++; since_ += dt; hold_ -= dt; if (spent_ < 0.5) return; const f64 ms = ms_ = spent_ / count_ * 1000; spent_ = count_ = 0; if (since_ < 1.5) return; since_ = 0;
-    const f64 a = ms > 36 ? fmax(0.18e6, area_ * 0.78) : ms < 19 && hold_ <= 0 ? fmin(most(), area_ * 1.18) : area_; if (ms > 36) hold_ = 12; if (fabs(a - area_) > 1e4 && a < (f64)cw * ch * 1.3) { area_ = a; size(a); }
-}
+void Player::layout(f64 w, f64 h, f64 dpr, f64 bar) { const f64 s = fmin(fmin(2, dpr), sqrt((touch ? 1.8e6 : 3.7e6) / (w * h))); iw_ = w; ih_ = h; bar_ = fmax(100, bar); cw = (int)round0(w * s); ch = (int)round0(h * s); if (!rw && touch) pacer.area = 0.45e6; pacer.most = fmin(most(), (f64)cw * ch); pacer.clear(); size(pacer.area); fine = false; calm_ = 0; panel.w = cw; panel.h = ch; more_ |= PT_PIN; dirty = true; }
 
 // ── 每一格 ──
 int Player::tick(f64 clock, int fineDone) {
-    const f64 dt = clamp((clock - last_) / 1000, 0, 0.1); at_ = last_ = clock; pass(dt); move(dt); focusing(dt); Cam c = camera(dt); c.cut = cut || c.shot != shot_; shot_ = c.shot; cut = false; seen = c; has = true;
+    const f64 gone = clock - last_, dt = clamp(gone / 1000, 0, 0.1); at_ = last_ = clock; pass(dt); move(dt); focusing(dt); Cam c = camera(dt); c.cut = cut || c.shot != shot_; shot_ = c.shot; cut = false; seen = c; has = true;
     const Cam& d = drawn_; const bool quiet = hasDrawn_ && !dirty && drawnT_ == t && d.fov == c.fov && d.lens == c.lens && d.focus == c.focus && d.exposure == c.exposure && d.pos == c.pos && d.F == c.F && d.U == c.U; drawn_ = c; drawnT_ = t; hasDrawn_ = true; dirty = false; if (quiet) calm_ += dt; else calm_ = 0; int n = 1;
-    if (calm_ > 0.3) { if (!fine) { fine = true; n = 4; fineDone = 0; if ((f64)rw * rh < fmin(most(), (f64)cw * ch) * 0.95) size(most()); } if (fineDone >= 256) n = 0; } else { if (fine) { fine = false; size(area_); } pace(dt); }
+    if (calm_ > 0.3) { if (!fine) { fine = true; n = 4; fineDone = 0; if ((f64)rw * rh < fmin(most(), (f64)cw * ch) * 0.95) size(most()); } if (fineDone >= 256) n = 0; } else if (fine) { fine = false; size(pacer.area); pacer.clear(); } else if (pacer.step(gone, busy, loading)) size(pacer.area);
     if (play && rest > 0 && clock - woke_ > rest * 1000) { play = false; rested_ = true; tell(SAY_REST); told_ = 0; } else if (rested_ && clock - woke_ < 1000) { rested_ = false; told_ = clock; }      // 播放時顯示卡幾乎滿載，忘在一旁的分頁會一直吃電。這句話留到有人回來
     if (told_ && clock - told_ > 4500) tell(SAY_NOTHING); return n;
 }
 u32 Player::paint() {
-    Panel& P = panel; u32 o = more_; more_ = 0; auto put = [&](f64& a, f64 v, u32 bit) { if (a != v) { a = v; o |= bit; } }; put(P.mode, mode, PT_KNOBS | PT_MODE); put(P.who, who, PT_KNOBS); put(P.play, play, PT_KNOBS); put(P.back, back, PT_KNOBS); put(P.speed, SPEEDS[speed], PT_KNOBS); P.say = say; P.sheet = sheet; P.t = t; P.ms = ms_; P.fine = fine;
+    Panel& P = panel; u32 o = more_; more_ = 0; auto put = [&](f64& a, f64 v, u32 bit) { if (a != v) { a = v; o |= bit; } }; put(P.mode, mode, PT_KNOBS | PT_MODE); put(P.who, who, PT_KNOBS); put(P.play, play, PT_KNOBS); put(P.back, back, PT_KNOBS); put(P.speed, SPEEDS[speed], PT_KNOBS); P.say = say; P.sheet = sheet; P.t = t; P.ms = pacer.ms; P.fine = fine;
     const bool idle = mode == GO_FILM && play && at_ - woke_ > 3500 && !sheet && !touch, hide = !shown || idle; put(P.quiet, hide, PT_QUIET); if (hide) return o;      // 看影片的時候沒有動，幾秒後按鈕自己收起來
     if (fabs(t / seconds - P.pin) * bar_ >= 0.5 || (o & PT_PIN)) { P.pin = t / seconds; o |= PT_PIN; } put(P.clock, round0(t * 10), PT_CLOCK); f64 s = -1; for (size_t i = 0; i < shots.size() && s < 0; i++) if (t >= shots[i].from && t < shots[i].to) s = (f64)i; put(P.shot, s, PT_CLOCK); if (sheet != 1) return o;
     const Cam& c = seen; const bool f = mode == GO_FILM; const Dials& d = f ? own : free; Cam l; l.fov = c.fov0; l.lens = c.lens; const f64 mm = mmOf(c.fov0), st = stopOf(l); put(P.mm, mm, PT_DIALS); put(P.stop, st, PT_DIALS); put(P.focus, c.lens ? c.focus : 0, PT_DIALS); put(P.ev, d.ev, PT_DIALS); put(P.atMm, MM.to(clamp(mm, 14, 200)), PT_DIALS); put(P.atStop, st ? clamp(STOP.to(st), 1, 100) : 0, PT_DIALS); put(P.atFocus, d.focus ? FOCUS.to(clamp(d.focus, 0.3, 60)) : 0, PT_DIALS);

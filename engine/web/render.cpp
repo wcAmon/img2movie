@@ -21,6 +21,10 @@ const Quality& quality(bool low) {
     return Q[low ? 1 : 0];
 }
 
+static LiveQuality rougher(LiveQuality q, f64 k) {                            // 再粗幾級：照高和省的差別繼續往下
+    const LiveQuality &a = quality(false).cull, &b = quality(true).cull; for (f32 LiveQuality::*m : {&LiveQuality::leafPx, &LiveQuality::leafNear, &LiveQuality::pinnaNear, &LiveQuality::leafTri, &LiveQuality::bladePx, &LiveQuality::blade2, &LiveQuality::blade4, &LiveQuality::stemPx, &LiveQuality::stemTol, &LiveQuality::minPx}) q.*m += (f32)k * (b.*m - a.*m); return q;
+}
+
 // ── 程式：先編著色器（不必等場景），場景和人物到了再放進來 ──
 Renderer::Renderer(bool low, int debug, const Uses& u) : Q(quality(low)), uses_(u) {
     noiseCode();
@@ -138,16 +142,16 @@ void Renderer::envDraw(int e, int i) {
     static const D3 F6[6][3] = {{D3(0, 0, 1), D3(0, 1, 0), D3(-1, 0, 0)}, {D3(0, 0, -1), D3(0, 1, 0), D3(1, 0, 0)}, {D3(1, 0, 0), D3(0, 0, 1), D3(0, -1, 0)}, {D3(1, 0, 0), D3(0, 0, -1), D3(0, 1, 0)}, {D3(1, 0, 0), D3(0, 1, 0), D3(0, 0, -1)}, {D3(-1, 0, 0), D3(0, 1, 0), D3(0, 0, 1)}};
     const int N = Q.env, n = envX_.d; if (!T_.on || !T_.env) { envOld_[0] = T_.on ? W_ : 0; envOld_[1] = T_.on ? H_ : 0; resize(N, N); T_.env = true; } Cam c; c.pos = W.env[(size_t)e]; c.R = F6[i][0]; c.U = F6[i][1]; c.F = F6[i][2]; c.fov = 90; render(c, 0, N, N, false, true);
     Fbo L = layerOf(envX_, e, false); to(L); state(ST_COLOR); auto v = [&](Uni u, D3 a) { env_->set(u, a.x, a.y, a.z, 0); }; env_->use(); v(uR, c.R); v(uUp, c.U); v(uF, c.F); env_->set(uSize, N); bind(tHdr, T_.hdr); bind(tDepth, T_.Z); bind(tNr, T_.N); full(); drop(L);
-    if (e == n - 1 && i == 5) { mips(envX_); envT_ = envX_; envN_ = n; for (int j = 0; j < n; j++) put(&D_.env[j * 4], W.env[(size_t)j], 0); hasPrev_ = false; if (envOld_[0]) resize(envOld_[0], envOld_[1]); }
+    if (e == n - 1 && i == 5) { mips(envX_); envT_ = envX_; envN_ = n; for (int j = 0; j < n; j++) put(&D_.env[j * 4], W.env[(size_t)j], 0); hasPrev_ = false; occForget(); k.age = 0; if (envOld_[0]) resize(envOld_[0], envOld_[1]); }
 }
 f64 Renderer::prepStep(bool env) { all_ = mmax(all_, todo_.size()); if (todo_.empty()) { all_ = 0; return 1; } if (todo_.front().env && !env) return 1; const Todo q = todo_.front(); todo_.erase(todo_.begin()); if (q.env) envDraw(q.a, q.b); else lampDraw(LP_[(size_t)q.a], q.b, q.v); return todo_.empty() ? 1 : 1 - (f64)todo_.size() / (f64)all_; }
 
 // ── 跟著解析度的畫布 ──
-void Renderer::resize(int w, int h) {
-    Bufs& T = T_; for (Fbo* f : {&T.gF, &T.farF, &T.aoF, &T.fogF, &T.hdrF, &T.hF[0], &T.hF[1], &T.accF[0], &T.accF[1], &T.dcF, &T.dtF[0], &T.dtF[1], &T.dgF, &T.doF, &T.seenF, &T.gF2, &T.gbackF}) drop(*f); for (Fbo& f : T.blF) drop(f); for (Tex& t : T.bl) drop(t);
+void Renderer::resize(int w, int h) {                                          // 上一格的畫面縮放過去接著用：換大小的那一刻不會忽然變糊、出現鋸齒，再慢慢修好
+    Bufs& T = T_; const int o = 1 - (k.frame & 1); Tex last; Fbo lastF; if (T.on && !T.env && k.age > 0 && fabs((f64)w * H_ / ((f64)h * W_) - 1) < 0.02) { std::swap(last, T.h[o]); std::swap(lastF, T.hF[o]); } for (Fbo* f : {&T.gF, &T.farF, &T.aoF, &T.fogF, &T.hdrF, &T.hF[0], &T.hF[1], &T.accF[0], &T.accF[1], &T.dcF, &T.dtF[0], &T.dtF[1], &T.dgF, &T.doF, &T.seenF, &T.gF2, &T.gbackF}) drop(*f); for (Fbo& f : T.blF) drop(f); for (Tex& t : T.bl) drop(t);
     for (Tex* t : {&T.A, &T.N, &T.E, &T.V, &T.Z, &T.ao, &T.fog, &T.hdr, &T.h[0], &T.h[1], &T.far, &T.acc[0], &T.acc[1], &T.dc, &T.dt[0], &T.dt[1], &T.df, &T.dn, &T.dout, &T.seen, &T.gz, &T.gback}) drop(*t); T = Bufs(); W_ = w; H_ = h; const TexOpt L{.linear = true}; auto up = [](int a, int b) { return (a + b - 1) / b; };
     T.A = tex(w, h, F_RGBA8); T.N = tex(w, h, F_RGB10A2); T.E = tex(w, h, F_R11F); T.V = tex(w, h, F_RG16F); T.Z = tex(w, h, F_D24); T.ao = tex(w >> 1, h >> 1, F_R8, L); T.fog = tex(up(w, Q.fogDiv), up(h, Q.fogDiv), F_RGBA16F, L); T.hdr = tex(w, h, F_RGBA16F, L); for (Tex& t : T.h) t = tex(w, h, F_RGBA16F, L); T.far = tex(up(w, 8), up(h, 8), F_RGBA8);
-    T.gF = fbo({&T.A, &T.N, &T.E, &T.V}, &T.Z); T.farF = fbo({&T.far}); T.aoF = fbo({&T.ao}); T.fogF = fbo({&T.fog}); T.hdrF = fbo({&T.hdr}); for (int i = 0; i < 2; i++) T.hF[i] = fbo({&T.h[i]}); for (int a = w >> 1, b = h >> 1; T.nb < 6 && a > 4 && b > 4; T.nb++, a >>= 1, b >>= 1) { T.bl[T.nb] = tex(a, b, F_R11F, L); T.blF[T.nb] = fbo({&T.bl[T.nb]}); } T.on = true; occForget(); k.age = 0;
+    T.gF = fbo({&T.A, &T.N, &T.E, &T.V}, &T.Z); T.farF = fbo({&T.far}); T.aoF = fbo({&T.ao}); T.fogF = fbo({&T.fog}); T.hdrF = fbo({&T.hdr}); for (int i = 0; i < 2; i++) T.hF[i] = fbo({&T.h[i]}); for (int a = w >> 1, b = h >> 1; T.nb < 6 && a > 4 && b > 4; T.nb++, a >>= 1, b >>= 1) { T.bl[T.nb] = tex(a, b, F_R11F, L); T.blF[T.nb] = fbo({&T.bl[T.nb]}); } T.on = true; if (last.id) { stretch(lastF, T.hF[o]); drop(lastF); drop(last); } else { occForget(); k.age = 0; }
 }
 
 // ── 上一兩格的深度讀回來（不等顯示卡：好了才拿）──
@@ -161,7 +165,7 @@ void Renderer::occSend(const M4& vp, const Cam& c, f64 px, f64 py) {
     gl_bindBuffer(GL_PIXEL_PACK_BUFFER, q->b); if (q->n != n) { gl_bufferData(GL_PIXEL_PACK_BUFFER, nullptr, n, GL_STREAM_READ); q->n = n; } gl_readPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); q->sync = gl_fenceSync(); gl_flush(); q->vp = vp; q->pos = c.pos; q->R = c.R; q->U = c.U; q->F = c.F; q->locks.clear(); if (K) for (auto& h : K->hairs) for (auto& l : h.locks) q->locks.push_back(Vec4(l.c.v3(), (f32)l.r)); q->px = px; q->py = py; q->w = w; q->h = h; q->frame = k.frame;
 }
 bool Renderer::occNow(const Cam& c, const M4& P, Occ& o) const {
-    const Seen& s = occ_; if (!k.occ || !hasOcc_) return false; const f64 mv = len(c.pos - s.pos); if (mv > 0.6 || dot(c.F, s.F) < 0.8) return false; o = {s.vp, s.px, s.py, mv, HOLD + 0.02, {0, 0, 0, 0}};
+    const Seen& s = occ_; if (!k.occ || !hasOcc_) return false; const f64 mv = len(c.pos - s.pos); if (mv > 0.6 || dot(c.F, s.F) < 0.8) return false; o = {s.vp, s.px, s.py, mv, HOLD * (1 + 2 * lean_) + 0.02, {0, 0, 0, 0}};
     for (int i = 0; i < 4; i++) {                                              // 現在的四個角落在那一格的哪裡：超出去多少，那一邊就有多寬是不知道的
         const D3 d = c.F + c.R * ((i & 1 ? 1 : -1) / P[0]) + c.U * ((i & 2 ? 1 : -1) / P[5]); const f64 z = dot(d, s.F); if (z < 0.1) return false; const f64 x = dot(d, s.R) / z * s.px, y = dot(d, s.U) / z * s.py;
         o.side[0] = fmax(o.side[0], -1 - x); o.side[1] = fmax(o.side[1], x - 1); o.side[2] = fmax(o.side[2], -1 - y); o.side[3] = fmax(o.side[3], y - 1);
@@ -201,9 +205,9 @@ void Renderer::lit() {
 // 第 i 束頭髮在那一格是不是整束躲在後面。用它那時候的位置去查那時候的深度；從那時到現在它自己走了多遠，也算進去
 bool Renderer::unseen(size_t i, D3 c, const Occ& o) const { if (i >= occ_.locks.size()) return false; const Vec4 q = occ_.locks[i]; static LiveView V; o.put(V); V.slack = (f32)(0.02 + 0.5 * len(c - D3(q.xyz()))); return S_->K[0].hidden(V, q.xyz(), q.w); }
 void Renderer::cull(const Cam& c, const M4& V, const M4& P, f64 ppm, bool fine, bool moved, const Occ* o) {
-    M4 wide = P; for (int i : {0, 5}) wide[i] = (f32)(1 / tan(atan(1 / (f64)P[i]) + TURN)); const bool has = o; const Held& h = held_;
-    k.held = h.on && k.hold && len(c.pos - h.pos) < HOLD && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5); if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
-    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += HOLD; LiveQuality q = Q.cull; if (fine) q.veil = 1; view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); held_ = {true, c.pos, c.F, c.U, cos(TURN), ppm, W_, has, fine, k.frame};      // 停下來慢慢算的畫面：洞裡的也照常畫
+    const f64 more = 1 + 2 * lean_, hold = HOLD * more, turn = TURN * more; M4 wide = P; for (int i : {0, 5}) wide[i] = (f32)(1 / tan(atan(1 / (f64)P[i]) + turn)); const bool has = o; const Held& h = held_;      // 跑不動的時候範圍放得更寬，隔更久才重挑
+    k.held = h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more); if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
+    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; LiveQuality q = rougher(Q.cull, lean_); if (fine) q.veil = 1; view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame};      // 停下來慢慢算的畫面：洞裡的也照常畫
 }
 
 void Renderer::render(const Cam& cam0, f64 t, int outW, int outH, bool fine, bool env) {
@@ -211,7 +215,7 @@ void Renderer::render(const Cam& cam0, f64 t, int outW, int outH, bool fine, boo
     if (fine && lens) { const f64 r = cam.lens * sqrt(halton(q, 5)), a = 2 * 3.141592653589793 * halton(q, 7), u = r * cos(a), v = r * sin(a); for (int i = 0; i < 3; i++) cam.pos[i] = cam0.pos[i] + cam0.R[i] * u + cam0.U[i] * v; PJ[8] = (f32)(PJ[8] - Pm[0] * u / cam.focus); PJ[9] = (f32)(PJ[9] - Pm[5] * v / cam.focus); }      // 換個位置看，對焦的那個距離不動
     const M4 V = viewOf(cam.pos, cam.R, cam.U, cam.F), VP0 = mul(Pm, V), VP = mul(PJ, V); if (!hasPrev_) { hasPrev_ = true; prevVP_ = VP0; prevPos_ = cam.pos; prevT_ = t; } const f64 ppm = H_ / (2 * tan(cam.fov * RAD / 2)); const f64 *f = W.fog, *g = W.grade;
     put(D_.VP, VP); put(D_.prev, env ? VP0 : prevVP_); put(D_.inv, inv(VP)); put(D_.cam, cam.pos, t); put(D_.room, cam.room[0], cam.room[1], cam.room[2], cam.room[3]); put(D_.eye, prevPos_, prevT_); put(D_.fogC, f[8], f[9], f[10], t); put(D_.res, W_, H_, 1.0 / W_, 1.0 / H_); put(D_.misc, 1 / ppm, k.frame, g[0] * cam.exposure, ppm); put(D_.jit, j[0], j[1], prevJ_[0], prevJ_[1]);
-    const bool cut = cam.cut || fabs(t - prevT_) > 0.25; if (cut) k.age = 0; if (env) put(D_.skyX, 0, 0, 0, 0); else put(D_.skyX, W.stars, W.disc ? 1 : 0, envN_, k.age > 0 ? 1 : 0); lampsAt(t); bool moved = false, other = false, has = false; Occ past; if (!env) { if (cut) { occForget(); held_.on = false; } occPoll(); has = occNow(cam, Pm, past); } if (env) D_.cast[1] = 0; else if (K) { moved = K->pose(t, cut); Plane pl[6]; planes(VP0, pl); if (K->lod(cam.pos, ppm, Q.hairPx, Q.hairMin, [&](size_t i, D3 c, f64 r) { for (auto& p : pl) if (p.p[0] * c.x + p.p[1] * c.y + p.p[2] * c.z + p.p[3] < -r) return false; return !has || fine || !unseen(i, c, past); })) moved = true; other = K->turn(fine ? k.fine : 0); castShadow(); } send(); if (LU_.b) { if (!env && K) lampCast(); LU_.up(&L_, sizeof L_); }
+    const bool cut = cam.cut || fabs(t - prevT_) > 0.25; if (cut) k.age = 0; if (env) put(D_.skyX, 0, 0, 0, 0); else put(D_.skyX, W.stars, W.disc ? 1 : 0, envN_, k.age > 0 ? 1 : 0); lampsAt(t); bool moved = false, other = false, has = false; Occ past; if (!env) { if (cut) { occForget(); held_.on = false; } occPoll(); has = occNow(cam, Pm, past); } if (env) D_.cast[1] = 0; else if (K) { moved = K->pose(t, cut); Plane pl[6]; planes(VP0, pl); if (K->lod(cam.pos, ppm, Q.hairPx * (1 + 0.5 * lean_), (int)(Q.hairMin / (1 + lean_)), [&](size_t i, D3 c, f64 r) { for (auto& p : pl) if (p.p[0] * c.x + p.p[1] * c.y + p.p[2] * c.z + p.p[3] < -r) return false; return !has || fine || !unseen(i, c, past); })) moved = true; other = K->turn(fine ? k.fine : 0); castShadow(); } send(); if (LU_.b) { if (!env && K) lampCast(); LU_.up(&L_, sizeof L_); }
     const f64 c0 = page_now(); W.blow(t); if (env) { Plane pl[6]; planes(VP0, pl); LiveQuality lq = Q.cull; lq.leafPx = (f32)(lq.leafPx * 1.5); view->cull(pl, 6, &cam.pos, ppm, lq, 1); held_.on = false; } else { cull(cam, V, Pm, ppm, fine, moved, has ? &past : nullptr); } k.cullMs = (f32)(page_now() - c0);
     auto mark = [&](int i) { if (k.probeAt) gl_mark(i); }; if (K && !env) K->light(glowP_); if (K && (moved || other)) { mark(0); if (!K->hairs.empty()) K->points(hairPt_, Q.hairS); castMap(); if (moved && k.under) { mark(1); groundMap(); } }
     mark(2); to(T.gF); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); lit(); if (K && !k.nobody && !env) { bind(tCastD, castD_); bind(tVeil, veil_.id ? veil_ : blankR_); state(ST_DEPTH | ST_WRITE); K->mesh([&](const People::Run& r) { return castZ_[r.kind]; }); state(ST_DEPTH | ST_COLOR | ST_SAME); K->mesh([&](const People::Run& r) { return castK_[r.kind]; }); state(ST_DEPTH | ST_WRITE | ST_COLOR); if (lining_) K->mesh([&](const People::Run& r) { return r.kind == 9 && r.shut ? lining_ : nullptr; }); if (!K->hairs.empty()) { bind(tCastD, castH_); K->strands(hair_); } }

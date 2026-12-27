@@ -20,6 +20,7 @@ struct Renderer {
     bool comb(People& p);                                                      // 人物搬上去之後、cast 之前：挑出看得到的髮絲。做一點，還有就回 true
     void cast(People* p);
     void resize(int w, int h); int w() const { return W_; } int h() const { return H_; }
+    void thin(f64 to, bool now) { lean_ = now ? to : lean_ + clamp(to - lean_, -0.02, 0.02); }      // 跑不動的時候東西畫粗一點（pace.h 的 lean）：一格只換一點點，看不出是哪一刻換的
     void render(const Cam& cam, f64 t, int outW, int outH, bool fine = false, bool env = false);      // fine：時間和鏡頭都停著，每格換光圈上的一點、慢慢平均
     bool ask(f64 u, f64 v, int who);                                          // 畫面上某一點（從左下角算，0..1）的東西有多遠；上一次還沒回來就回 false
     bool answer(int* who, f64* z);                                            // 每一格叫一次（停下來不畫的時候也要叫）；有答案才回 true。z < 0：天空
@@ -38,7 +39,7 @@ private:
     // 燈、環境圖
     struct Light { const Lamp* l; f64 e, half, near, far; bool wide; int n, layer; }; struct On { const Light* l; D3 pos; f64 e; }; std::vector<Light> LP_; std::vector<On> on_; Tex lampT_, envT_, envX_; std::vector<Fbo> lampZ_; int envN_ = 0, envOld_[2] = {}; struct Todo { bool env; int a, b; View* v; }; std::vector<Todo> todo_; size_t all_ = 0;
     // 跟著解析度的畫布
-    struct Bufs { Tex A, N, E, V, Z, ao, fog, hdr, h[2], far, bl[6], acc[2], dc, dt[2], df, dn, dout, seen, gz, gback; Fbo gF, farF, aoF, fogF, hdrF, hF[2], blF[6], accF[2], dcF, dtF[2], dgF, doF, seenF, gF2, gbackF; int nb = 0; bool on = false, env = false; } T_; int W_ = 0, H_ = 0;
+    struct Bufs { Tex A, N, E, V, Z, ao, fog, hdr, h[2], far, bl[6], acc[2], dc, dt[2], df, dn, dout, seen, gz, gback; Fbo gF, farF, aoF, fogF, hdrF, hF[2], blF[6], accF[2], dcF, dtF[2], dgF, doF, seenF, gF2, gbackF; int nb = 0; bool on = false, env = false; } T_; int W_ = 0, H_ = 0; f64 lean_ = 0;
     struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame; } held_;      // 上一次挑選時的鏡頭
     struct Seen { u32 b = 0, sync = 0, n = 0; M4 vp; D3 pos, R, U, F; f64 px, py; int w, h, frame; std::vector<Vec4> locks; } ring_[3], occ_; bool hasOcc_ = false; std::vector<u8> read_;      // 上一兩格的深度讀回來（不等顯示卡：好了才拿）
     struct Probe { Tex x; Fbo f; u32 b = 0, sync = 0; bool ask = false; f64 u = 0, v = 0; int who = 0; } pr_;

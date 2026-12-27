@@ -82,7 +82,10 @@ static void hand() { P.clock(page_now()); }
 static void fitSize() { R->scr[0] = P.cw; R->scr[1] = P.ch; if (P.rw != R->w() || P.rh != R->h()) R->resize(P.rw, P.rh); }
 EX(void, start, f64 at, f64 rest, int mode) { P.t = P.t0 = at; P.rest = rest; P.begin(page_now()); if (mode >= GO_ORBIT && P.people.empty()) mode = 0; if (mode >= GO_ORBIT && some && !P.cast) wish = mode; else if (mode) P.go(mode); }
 EX(void, layout, f64 w, f64 h, f64 dpr, f64 bar) { P.layout(w, h, dpr, bar); }
-EX(u32, frame, f64 t) { int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); const int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); fitSize(); for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); return P.paint(); }
+EX(u32, frame, f64 t) {
+    const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; const int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize();
+    for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); P.busy = page_now() - a; return P.paint();
+}
 EX(void, again) { fitSize(); R->render(P.seen, P.t, P.cw, P.ch, P.fine); }     // 同一格再畫一次：存圖片之前叫（畫布的內容一交給螢幕就沒了）
 
 // ── 手 ── 名字照 player.h
@@ -100,6 +103,6 @@ static f64 cam[23]; static_assert(sizeof(Me) == 21 * 8);
 static const f64* give(const Cam& c) { f64* o = cam; for (const D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) *o++ = (*v)[i]; for (f64 x : {c.fov, c.lens, c.focus, c.exposure, c.room[0], c.room[1], c.room[2], c.room[3], c.fov0, (f64)c.shot, (f64)c.cut}) *o++ = x; return cam; }
 EX(f64*, camSpot) { return cam; } EX(const f64*, film, f64 t) { return give(P.film ? filmCamera(*P.film, t) : P.first); } EX(const f64*, camera, f64 dt) { return give(P.camera(dt)); } EX(Knobs*, knobs) { return &R->k; } EX(Me*, me) { return &P.me; } EX(const f64*, lapsOf) { return laps; }
 EX(void, render, f64 t, int w, int h, int fine) { Cam c; const f64* o = cam; for (D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) (*v)[i] = *o++; c.fov = o[0]; c.lens = o[1]; c.focus = o[2]; c.exposure = o[3]; for (int i = 0; i < 4; i++) c.room[i] = o[4 + i]; c.fov0 = o[8]; c.shot = (int)o[9]; c.cut = o[10] > 0; R->render(c, t, w, h, fine > 0); }
-EX(void, resize, int w, int h) { P.rw = w; P.rh = h; R->resize(w, h); } EX(void, screen, int w, int h) { R->scr[0] = w; R->scr[1] = h; } EX(int, width) { return R->w(); } EX(int, height) { return R->h(); }
+EX(void, resize, int w, int h) { P.rw = w; P.rh = h; R->k.age = 0; R->resize(w, h); } EX(void, screen, int w, int h) { R->scr[0] = w; R->scr[1] = h; } EX(int, width) { return R->w(); } EX(int, height) { return R->h(); }
 EX(const f64*, count) { static f64 o[LS_COUNT * 2 + 4]; for (f64& x : o) x = 0; for (auto& d : R->view->draws) { o[d.shape * 2] += drawTris(d); o[d.shape * 2 + 1]++; } f64* e = o + LS_COUNT * 2; e[0] = R->view->tris; e[1] = R->view->n; e[2] = R->view->seen; e[3] = gCalls; gCalls = 0; return o; }
 #endif

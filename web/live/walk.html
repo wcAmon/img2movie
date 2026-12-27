@@ -25,7 +25,7 @@ button svg { width: 20px; height: 20px; fill: currentColor; flex: none }
 #head { position: fixed; left: var(--edge); top: max(12px, env(safe-area-inset-top)); max-width: calc(100vw - 90px); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; text-shadow: 0 1px 4px #000a }
 #head h1 { margin: 0; font-size: 17px; font-weight: 600 }
 #head p { margin: 0; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums }
-#hint { position: fixed; left: 50%; top: max(60px, 12vh); transform: translateX(-50%); margin: 0; padding: 8px 16px; max-width: min(92vw, 34em); text-align: center; font-size: 15px; transition: opacity .4s }
+#hint { position: fixed; left: 0; right: 0; top: max(60px, 12vh); width: fit-content; max-width: min(92vw, 34em); margin: 0 auto; padding: 8px 16px; text-align: center; font-size: 15px; transition: opacity .4s }
 #hint.off { opacity: 0; pointer-events: none }
 
 #dock { position: fixed; left: var(--edge); right: var(--edge); bottom: max(12px, env(safe-area-inset-bottom)); padding: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px var(--gap); align-items: center; transition: opacity .3s }
