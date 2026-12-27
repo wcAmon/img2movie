@@ -1,4 +1,4 @@
-// 小工具：new（新影片）、palette（從參考圖取色）、motion（用 kimodo.cpp 做人的動作）、list（能用的東西）。
+// 小工具：new（新影片）、palette（從參考圖取色）、camera（從參考圖反推鏡頭）、motion（用 kimodo.cpp 做人的動作）、list（能用的東西）。
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -9,6 +9,7 @@
 
 #include "../engine/core/image.h"
 #include "../engine/gen/facelib.h"
+#include "../engine/scene/measure.h"
 #include "cli.h"
 
 namespace i2m {
@@ -43,6 +44,24 @@ int cmdPalette(const Args& a) {
     std::vector<size_t> n; for (int it = 0; it < 24; it++) { std::vector<Vec3> s(c.size()); n.assign(c.size(), 0); for (auto& p : px) { size_t b = 0; for (size_t k = 1; k < c.size(); k++) if (len2(p - c[k]) < len2(p - c[b])) b = k; s[b] += p; n[b]++; } for (size_t k = 0; k < c.size(); k++) if (n[k]) c[k] = s[k] / (f32)n[k]; }
     std::vector<size_t> o(c.size()); for (size_t i = 0; i < o.size(); i++) o[i] = i; std::sort(o.begin(), o.end(), [&](size_t x, size_t y) { return n[x] > n[y]; }); LOG("主要顏色："); for (size_t k : o) LOG("  %s  %4.1f%%", strf("#%02x%02x%02x", (int)lroundf(c[k].x * 255), (int)lroundf(c[k].y * 255), (int)lroundf(c[k].z * 255)).c_str(), 100.0 * (f64)n[k] / (f64)px.size());
     LOG("（照片的顏色含光線；材質的顏色通常要比亮部暗、比陰影亮）"); return 0;
+}
+
+// 對鏡頭：在參考圖上量幾樣站在地上的東西 → 鏡頭離地多高、低頭幾度、視角多大，以及每樣東西該放在哪裡
+int cmdCamera(const Args& a) {
+    if (a.pos.empty() || (!a.has("tall") && !a.has("ground") && !a.has("square") && !a.has("rect") && !a.has("horizon"))) { LOG("用法：img2movie camera 圖 --tall \"x,腳底y,頂端y,幾公尺; …\" [--square \"四個角的 x,y; …\"] [--rect \"四個角的 x,y,寬,深; …\"] [--ground \"x,y,x,y,幾公尺; …\"] [--horizon y] [--fov 度] [--height 公尺] [--out 檔案.png]\n  圖上的位置寫像素，或 0–1 的比例；好幾樣用 ; 隔開。\n  --tall：站在地上的東西（人、門、桌子）→ 決定鏡頭多高。不知道多高的，第四個數字不寫（會算給你）；只想知道在哪裡的，寫 x,腳底y；站在台階、人行道、桌上的，第五個數字寫那裡離地多高\n  --square、--rect：地上的正方形、長方形（地磚、地毯、停車格），四個角繞一圈 → 決定視角。不知道多大也可以；知道的話在 --rect 後面加 寬,深（公尺）\n  --ground：地上兩點實際相距多遠"); return 2; }
+    Image im; std::string e; if (!loadImage(a.pos[0], im, &e)) { LOG("%s", e.c_str()); return 1; } Measure q; q.w = im.w; q.h = im.h;
+    auto px = [&](f32 v, int n) { return v <= 1 ? v * (f32)n : v; }; auto each = [](const std::string& s, auto fn) { for (size_t i = 0; i < s.size();) { const size_t z = mmin(s.find(';', i), s.size()); auto v = nums(s.substr(i, z - i)); if (!v.empty()) fn(v); i = z + 1; } }; bool ok = true;
+    each(a.str("tall"), [&](const std::vector<f32>& v) { if (v.size() < 2) { LOG("--tall 每一樣要寫 x,腳底y,頂端y,幾公尺[,站在離地多高的地方]"); ok = false; return; } Measure::Thing t; t.x = px(v[0], im.w); t.foot = px(v[1], im.h); if (v.size() > 2) t.top = px(v[2], im.h); if (v.size() > 3) t.tall = v[3]; if (v.size() > 4) t.base = v[4]; q.things.push_back(t); });
+    each(a.str("ground"), [&](const std::vector<f32>& v) { if (v.size() < 5 || v[4] <= 0) { LOG("--ground 每一段要寫 x,y,x,y,幾公尺"); ok = false; return; } q.gaps.push_back({px(v[0], im.w), px(v[1], im.h), px(v[2], im.w), px(v[3], im.h), v[4]}); });
+    for (const char* k : {"square", "rect"}) each(a.str(k), [&](const std::vector<f32>& v) { if (v.size() < 8) { LOG("--%s 要寫四個角：x,y,x,y,x,y,x,y", k); ok = false; return; } Measure::Quad t; for (int c = 0; c < 4; c++) { t.x[c] = px(v[(size_t)c * 2], im.w); t.y[c] = px(v[(size_t)c * 2 + 1], im.h); } t.square = k[0] == 's'; if (v.size() > 8) t.wide = v[8], t.deep = t.square ? v[8] : 0; if (v.size() > 9) t.deep = v[9]; q.quads.push_back(t); });
+    if (!ok) return 2; if (a.has("horizon")) q.horizon = px(a.num("horizon", 0), im.h); q.fov = a.num("fov", 0); q.high = a.num("height", 0); MeasuredCam c; if (!solveCamera(q, &c, &e)) { LOG("%s", e.c_str()); return 1; }
+    LOG("圖 %d×%d。鏡頭離地 %.2f 公尺（±%.2f）、%s %.1f 度（±%.1f）、視角 fov %.1f（±%.1f）；量到的和算出來的平均差 %.1f 像素", im.w, im.h, c.high, c.dHigh, c.pitch < 0 ? "抬頭" : "低頭", fabsf(c.pitch), c.dPitch, c.fov, c.dFov, c.err);
+    if (c.dFov <= 5 && (c.dHigh > c.high * 0.2f || c.dPitch > 4)) LOG("  ⚠ 鏡頭的高度和低頭幾度量不準：再量一個站著的人（或門、桌子），離得愈近愈好，或用 --horizon 寫地平線在哪裡"); if (c.dFov > 5) LOG("  ⚠ 視角量不準：站直的東西只看得出鏡頭多高，看不出視角。再量一塊地上的方形（--square、--rect）或一段往遠處去的長度（--ground）；都沒有的話這是猜的，可以用 --fov 指定：手機橫拍 50–55、直拍 65、相機 25–40、畫 30–45"); if (c.err > (f32)im.h * 0.012f) LOG("  ⚠ 差得有點多：有一樣東西的高度猜錯了，或腳底沒有站在同一個平面上。拿掉一樣再算，看哪一樣讓它變差");
+    LOG("  \"at\": [0, %.2f, 0], \"look\": [0, %.2f, -10], \"fov\": %.1f", c.high, c.high - 10 * tanf(c.pitch * DEG), c.fov); int n = 0;
+    for (auto& t : q.things) { Vec3 g; n++; if (!groundAt(c, im.w, im.h, t.x, t.foot, &g, t.base)) { LOG("  第 %d 樣 (%.0f, %.0f)：腳底在地平線上面，不在地上", n, t.x, t.foot); continue; } const f32 T = tallAt(c, im.w, im.h, t); LOG("  第 %d 樣 (%.0f, %.0f)：\"at\": [%.2f, %s%.2f]%s%s", n, t.x, t.foot, g.x, t.base != 0 ? strf("%.2f, ", t.base).c_str() : "", g.z, T > 0 ? strf("，算出來高 %.2f 公尺", T).c_str() : "", t.tall > 0 && t.top >= 0 ? strf("（你說 %.2f）", t.tall).c_str() : ""); }
+    for (size_t i = 0; i < q.quads.size(); i++) { Vec3 p[4]; bool on = true; for (int k = 0; k < 4; k++) on &= groundAt(c, im.w, im.h, q.quads[i].x[k], q.quads[i].y[k], &p[k]); if (on) LOG("  地上第 %zu 塊：四個角 [%.2f, %.2f] [%.2f, %.2f] [%.2f, %.2f] [%.2f, %.2f]，寬 %.2f、深 %.2f 公尺", i + 1, p[0].x, p[0].z, p[1].x, p[1].z, p[2].x, p[2].z, p[3].x, p[3].z, dist(p[0], p[1]), dist(p[1], p[2])); }
+    for (size_t i = 0; i < q.gaps.size(); i++) { Vec3 u, w; if (groundAt(c, im.w, im.h, q.gaps[i].x0, q.gaps[i].y0, &u) && groundAt(c, im.w, im.h, q.gaps[i].x1, q.gaps[i].y1, &w)) LOG("  地上第 %zu 段：[%.2f, %.2f] 到 [%.2f, %.2f]，算出來 %.2f 公尺（你說 %.2f）", i + 1, u.x, u.z, w.x, w.z, dist(u, w), q.gaps[i].len); }
+    const std::string out = a.str("out", "out/camera.png"); drawMeasure(q, c, im); if (!save(out, im)) return 1; LOG("→ %s：黃線是地平線，藍線是地上每公尺一格（每 5 公尺一條粗的），紅框是你量的東西。打開看格子有沒有貼著地面", out.c_str()); return 0;
 }
 
 // kimodo.cpp：英文描述 → 人的骨架動作（只有動作，不生成任何 3D 模型）

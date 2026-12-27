@@ -39,12 +39,15 @@ static void easeShoulder(Quat* q, int sh, f32 side) {
 
 bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, const std::string& where, f32 sc) {
     const f32 G = HUMAN_SOLE, TOE = sk.b[HB_TOEL].at.y, LR = (sk.b[0].at.y - G) / 1.010f;      // LR：這個人的腿是標準骨架的幾倍長；骨盆的高度和步幅一起縮放
-    const int N = (int)ceilf((w.duration + 1 - t0) * fps) + 2; f.assign((size_t)N, Frame()); size_t bad = c.errors.size();
+    const int N = (int)ceilf((w.duration + 1 - t0) * fps) + 2; f.assign((size_t)N, Frame()); size_t bad = c.errors.size(); struct Step { int m, n0, n1; }; std::vector<Step> steps;
     if (j.has("motion")) {
         std::vector<Seg> S; auto one = [&](const Json& m, const std::string& at) {
             Seg s; std::string name = m.isStr() ? m.str() : m.str("clip", ""), err; if (!readRaw(motionDir(w.dir, name), s.raw, &err)) { c.error(at, err); return; } f32 L = (s.raw.n - 1) / 30.0f; s.to = L;
             if (m.isObj()) { s.t = m.f("t", 0); s.from = mclamp(m.f("from", 0), 0.0f, L); s.to = mclamp(m.f("to", L), s.from + 0.02f, L); s.speed = mmax(0.01f, m.f("speed", 1)); s.blend = mmax(0.0f, m.f("blend", 0.35f)); s.loop = m.boolean("loop", false); s.lift = m.f("lift", 0) / sc; if (m.has("at") || m.has("turn")) { s.placed = true; Vec3 v = m["at"].size() == 2 ? Vec3(m["at"][0].f(), 0, m["at"][1].f()) : m["at"].vec3(Vec3()); s.at = Vec3(v.x, v.y, -v.z) * (1 / sc); s.turn = m.f("turn", 0) * DEG; } m.str("note", ""); }
             int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); level(sk, s.raw, i0, mclamp((int)(s.to * 30), i0, s.raw.n - 1)); s.o = xz(s.raw.root[(size_t)i0]) * LR; s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
+            {   // 走路的片段本來就有一點歪（走 8 公尺偏 40 公分）：照「起點到停下的地方」擺正，停的地方才會在正前方。本來就要轉彎的不動
+                const Vec3 v = xz(s.raw.root[(size_t)mclamp((int)(s.to * 30), i0, s.raw.n - 1)] - s.raw.root[(size_t)i0]); f32 d = atan2f(-v.x, -v.z) - s.y0; d -= TAU * roundf(d / TAU); if (len(v) > 1.2f && fabsf(d) < 12 * DEG) s.y0 += d;
+            }
             // 地面：腳趾慢下來的時候應該剛好踩在地上
             for (auto& r : s.raw.root) r = r * LR; std::vector<f32> hs; Xf a[30], b[30]; for (int t = 1; t < s.raw.n; t++) { fk(sk, s.raw.root[(size_t)t - 1], &s.raw.q[(size_t)(t - 1) * 30], a); fk(sk, s.raw.root[(size_t)t], &s.raw.q[(size_t)t * 30], b); for (int z : {HB_TOEL, HB_TOER}) if (dist(a[z].p, b[z].p) * 30 < 0.25f) hs.push_back(b[z].p.y); }
             f32 up = G; if (hs.size() > 8) { std::nth_element(hs.begin(), hs.begin() + (long)(hs.size() / 8), hs.end()); up = mclamp(TOE - hs[hs.size() / 8], -0.15f, 0.15f); } for (auto& r : s.raw.root) r.y += up + s.lift; S.push_back(std::move(s));
@@ -56,7 +59,16 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
             Vec3 p = lerp(s.raw.root[(size_t)i], s.raw.root[(size_t)i + 1], u); Quat un = qy(-s.y0); p = rot(un, p - s.o); hip = s.al.pt(p); for (int k = 0; k < 30; k++) q[k] = nlerp(s.raw.q[(size_t)(i * 30 + k)], s.raw.q[(size_t)((i + 1) * 30 + k)], u); q[0] = norm(s.al.q * un * q[0]);
         };
         S[0].al = Xf(S[0].at, qy(S[0].turn));
-        for (size_t i = 1; i < S.size(); i++) { if (S[i].placed) { S[i].al = Xf(S[i].at, qy(S[i].turn)); continue; } Vec3 h; Quat q[30]; sample(S[i - 1], S[i].t, h, q); S[i].al = Xf(xz(h) + Vec3(0, S[i - 1].al.p.y, 0), qy(yawOf(q[0]))); }      // 接著上一段結束的地方與方向繼續
+        // 兩隻腳的腳趾在哪裡；回傳哪一隻踩穩了（1：左、2：右；沒踩穩＝還在走、在空中）
+        auto feet = [&](const Seg& s, f32 t, Vec3* o) { Vec3 h; Quat q[30]; Xf a[30], b[30]; sample(s, t, h, q); fk(sk, h, q, a); sample(s, t + 0.1f, h, q); fk(sk, h, q, b); int on = 0; for (int m = 0; m < 2; m++) { const int z = m ? HB_TOER : HB_TOEL; o[m] = a[z].p; if (a[z].p.y < s.al.p.y + TOE + 0.06f && dist(a[z].p, b[z].p) < 0.03f) on |= 1 << m; } return on; };
+        for (size_t i = 1; i < S.size(); i++) {
+            Seg &s = S[i], &p = S[i - 1]; if (s.placed) { s.al = Xf(s.at, qy(s.turn)); continue; } Vec3 h; Quat q[30]; sample(p, s.t, h, q); s.al = Xf(xz(h) + Vec3(0, p.al.p.y, 0), qy(yawOf(q[0])));      // 接著上一段結束的地方與方向繼續
+            // 兩段的腳常常站在不一樣的地方（走路停下來是一前一後，發呆是併著的）。直接混合，腳會貼著地滑過去。
+            // 真人是一隻腳不動，另一隻抬起來跨過去：位置差比較少的那隻對齊（整個人跟著挪幾公分），另一隻在混合的時候跨一小步
+            // 下一段馬上要走的話，只有踩著的那隻要對齊，另一隻本來就會抬起來
+            if (s.blend < 0.05f) continue; Vec3 A[2], B[2]; const int was = feet(p, s.t, A), on = was & feet(s, s.t + s.blend, B); if (!on) continue; const Vec3 D[2] = {xz(A[0] - B[0]), xz(A[1] - B[1])}; const int m = on == 1 ? 0 : on == 2 ? 1 : len(D[0]) < len(D[1]) ? 0 : 1; const f32 L = len(D[m ^ 1] - D[m]); if (len(D[m]) > 0.4f || L > 0.7f || (on == 3 && L < 0.04f)) continue;
+            s.al.p += D[m]; if (was != 3 || L < 0.04f) continue; if (on == 3 && s.blend == 0.35f) s.blend = mclamp(0.3f + L * 1.2f, 0.35f, 0.7f); steps.push_back({m ^ 1, (int)lroundf((s.t - t0) * fps), (int)lroundf((s.t + s.blend - t0) * fps)});
+        }
         for (int n = 0; n < N; n++) { f32 t = t0 + n / fps; Frame& o = f[(size_t)n]; size_t i = 0; while (i + 1 < S.size() && S[i + 1].t <= t) i++; sample(S[i], t, o.hip, o.q); if (i && t < S[i].t + S[i].blend) { Vec3 h; Quat q[30]; sample(S[i - 1], t, h, q); f32 k = ease((t - S[i].t) / S[i].blend); o.hip = lerp(h, o.hip, k); for (int z = 0; z < 30; z++) o.q[z] = nlerp(q[z], o.q[z], k); } }
     } else {                                                                  // 姿勢關鍵格
         struct K { f32 t; Vec3 hip; Quat q[30]; }; std::vector<K> ks; auto one = [&](const Json& p, const std::string& at) {
@@ -77,11 +89,15 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
     // 踩住的腳釘在同一點（離地前後幾格淡入淡出）
     std::vector<Vec3> toe[2]; for (int m = 0; m < 2; m++) toe[m].resize((size_t)N); for (int n = 0; n < N; n++) { Xf x[30]; fk(sk, f[(size_t)n].hip, f[(size_t)n].q, x); toe[0][(size_t)n] = x[HB_TOEL].p; toe[1][(size_t)n] = x[HB_TOER].p; }
     for (int m = 0; m < 2; m++) {
-        std::vector<u8> on((size_t)N, 0); for (int n = 1; n + 1 < N; n++) on[(size_t)n] = dist(toe[m][(size_t)n + 1], toe[m][(size_t)n - 1]) * fps * 0.5f < 0.28f && toe[m][(size_t)n].y < TOE + 0.045f; on[0] = on[1]; on[(size_t)N - 1] = on[(size_t)N - 2]; std::vector<Vec3> fx((size_t)N);
+        std::vector<u8> on((size_t)N, 0); for (int n = 1; n + 1 < N; n++) on[(size_t)n] = dist(toe[m][(size_t)n + 1], toe[m][(size_t)n - 1]) * fps * 0.5f < 0.28f && toe[m][(size_t)n].y < TOE + 0.045f; on[0] = on[1]; on[(size_t)N - 1] = on[(size_t)N - 2]; std::vector<Vec3> fx((size_t)N); for (auto& s : steps) if (s.m == m) for (int n = s.n0 + 1; n < s.n1 && n < N; n++) if (n >= 0) on[(size_t)n] = 0;
         for (int n = 0; n < N;) { if (!on[(size_t)n]) { n++; continue; } int e = n; Vec3 s; while (e < N && on[(size_t)e]) { s += toe[m][(size_t)e]; e++; } if (e - n < 4) { for (int z = n; z < e; z++) on[(size_t)z] = 0; n = e; continue; }
             s = s / (f32)(e - n); f32 far_ = 0; for (int z = n; z < e; z++) far_ = mmax(far_, dist(toe[m][(size_t)z], s)); if (far_ > 0.10f) { for (int z = n; z < e; z++) { Vec3 a; f32 k = 0; for (int y = -7; y <= 7; y++) if (z + y >= n && z + y < e) { a += toe[m][(size_t)(z + y)]; k++; } fx[(size_t)z] = a / k - toe[m][(size_t)z]; } } else for (int z = n; z < e; z++) fx[(size_t)z] = s - toe[m][(size_t)z];       // 慢慢挪的腳（重心轉移）只抹平抖動
             for (int z = n; z < e; z++) fx[(size_t)z].y = TOE - toe[m][(size_t)z].y; n = e; }
         for (int n = 0; n < N; n++) { if (on[(size_t)n]) { f[(size_t)n].fix[m] = fx[(size_t)n]; continue; } for (int k = 1; k <= 6; k++) { if (n + k < N && on[(size_t)(n + k)]) { f[(size_t)n].fix[m] = fx[(size_t)(n + k)] * (1 - ease(k / 7.0f)); break; } if (n - k >= 0 && on[(size_t)(n - k)]) { f[(size_t)n].fix[m] = fx[(size_t)(n - k)] * (1 - ease(k / 7.0f)); break; } } }
+        for (auto& s : steps) if (s.m == m && s.n0 >= 0 && s.n1 < N && s.n1 > s.n0 + 1) {      // 跨過去的那一步：先抬起來再往前，落地前停住
+            const Vec3 a = toe[m][(size_t)s.n0] + f[(size_t)s.n0].fix[m], b = toe[m][(size_t)s.n1] + f[(size_t)s.n1].fix[m]; const f32 up = mclamp(dist(a, b) * 0.35f, 0.03f, 0.07f);
+            for (int n = s.n0 + 1; n < s.n1; n++) { const f32 u = (f32)(n - s.n0) / (f32)(s.n1 - s.n0); f[(size_t)n].fix[m] = lerp(a, b, ease(msat((u - 0.12f) / 0.76f))) + Vec3(0, up * sinf(PI * u), 0) - toe[m][(size_t)n]; }
+        }
     }
     // 給鏡頭跟拍的平滑位置與朝向
     std::vector<f32> yw((size_t)N); for (int n = 0; n < N; n++) { yw[(size_t)n] = yawOf(f[(size_t)n].q[0]); if (n) { f32 d = yw[(size_t)n] - yw[(size_t)n - 1]; yw[(size_t)n] -= TAU * roundf(d / TAU); } }

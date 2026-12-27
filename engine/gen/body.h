@@ -63,4 +63,7 @@ private:
     f32 limbTwist(const Pose& P, int limb, Vec3* axis) const;
 };
 
+// 眼球的輪廓：離正前方（−Z）幾度的地方，表面離中心 c 多遠（61 格，0–180 度；角膜在正中央鼓起來）
+std::vector<f32> eyeProfile(const BodyBase& B, const std::vector<Vec3>& p, bool right, Vec3 c);
+inline f32 eyeRadius(const std::vector<f32>& prof, f32 a) { const f32 x = mclamp(a / PI, 0.0f, 1.0f) * (prof.size() - 1); const size_t i = mmin((size_t)x, prof.size() - 2); return mlerp(prof[i], prof[i + 1], x - i); }
 }  // namespace i2m

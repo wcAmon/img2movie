@@ -24,7 +24,7 @@
 
 | | Linux | Mac |
 |---|---|---|
-| 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列）最快；沒有光追電路的卡（Vulkan 1.2）自動改用引擎自己的包圍盒樹，畫面一樣，慢十幾倍 | Apple M3 以後有光追電路；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
+| 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列）最快；沒有光追電路的卡（Vulkan 1.2）自動改用引擎自己的包圍盒樹，畫面一樣，慢 4–20 倍（看場景） | Apple M3 以後有光追電路：M4 Pro 算遺跡的一格（1920×1080、64 次取樣）約 8 秒；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
 | 系統 | | macOS 15 以後 |
 | 編譯 | g++ 或 clang（C++20）、cmake、ninja、`glslc`（或 `glslang`）、Vulkan 標頭 | Xcode 的命令列工具，再 `brew install cmake ninja glslang spirv-cross vulkan-headers` |
 | 執行 | `ffmpeg` | `ffmpeg` |
