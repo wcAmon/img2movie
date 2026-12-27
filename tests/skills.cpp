@@ -4,6 +4,7 @@
 #include <set>
 
 #include "../engine/gen/model.h"
+#include "../engine/gfx/render.h"
 #include "../engine/scene/film.h"
 #include "../engine/scene/moves.h"
 #include "test.h"
@@ -139,4 +140,26 @@ TEST(cloth_color, "材質 布料只寫 color，織紋的第二個顏色跟著變
     const auto M = stdMaterials(); auto get = [&](const char* j, const char* from) { return parseMaterial(Json::parse(j), M.at(from)); };
     for (const char* c : {"cotton", "denim", "knit", "felt", "silk", "cloth"}) { const Material m = get(R"({"color":[0.2,0.1,0.05]})", c); CHECK(m.base2.x <= 0.2f && m.base2.x > 0.08f && fabsf(m.base2.y / m.base2.x - 0.5f * M.at(c).base2.y / M.at(c).base2.x) < 1e-3f, "%s：第二個顏色 %.3f %.3f %.3f", c, m.base2.x, m.base2.y, m.base2.z); }
     CHECK(get(R"({"color":[0.2,0.1,0.05],"color2":[0.5,0.5,0.5]})", "cotton").base2.x == 0.5f, "自己寫了 color2 就照寫的"); CHECK(get(R"({"color":[0.2,0.1,0.05]})", "wood").base2.x == M.at("wood").base2.x, "本來就有顏色的材質不動");
+}
+
+TEST(place_repeat, "擺放 place 的 repeat：排成一片、一圈，貼著地面，每一份是獨立的一件") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"ground":{"noise":0.3,"hillHeight":0},"models":{"箱":{"make":"shape","parts":[{"box":[0.4,0.2,0.4]}]}},"place":[
+        {"id":"磚","model":"箱","at":[-3,-4],"turn":10,"repeat":{"count":4,"step":[0.5,0,0],"rows":3,"rowStep":[0,0,0.6]}}, {"id":"椅","model":"箱","at":[2,0.5,0],"turn":0,"repeat":{"ring":4,"radius":1}}, {"id":"一個","model":"箱","at":[0,0,3]}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    CHECK(F.warnings.empty(), "有沒用到的欄位：%s", F.warnings.size() ? F.warnings[0].c_str() : ""); std::vector<const Film::Item*> a, b; for (auto& i : F.items) { if (i.id == "磚") a.push_back(&i); if (i.id == "椅") b.push_back(&i); }
+    CHECK(a.size() == 12 && b.size() == 4 && F.items.size() == 1 + 12 + 4 + 1, "%zu %zu %zu", a.size(), b.size(), F.items.size()); if (a.size() != 12 || b.size() != 4) return;
+    for (int w = 0; w < 3; w++) for (int k = 0; k < 4; k++) { const auto& i = *a[(size_t)(w * 4 + k)]; const Vec3 p = i.xf.col(3); CHECK(len(xz(p) - Vec3(-3 + 0.5f * (f32)k, 0, -4 + 0.6f * (f32)w)) < 1e-4f && fabsf(p.y - F.ground.height(p.x, p.z)) < 1e-4f && i.model == a[0]->model, "第 %d 排第 %d 個在 %.2f %.2f %.2f", w, k, p.x, p.y, p.z); }
+    CHECK(a[0]->seed != a[5]->seed && a[1]->seed != a[4]->seed, "每一份的紋路要不一樣"); for (int k = 0; k < 4; k++) { const Vec3 p = b[(size_t)k]->xf.col(3), f = b[(size_t)k]->xf.dir(Vec3(0, 0, -1)); CHECK(fabsf(len(p - Vec3(2, 0.5f, 0)) - 1) < 1e-4f && len(norm(p - Vec3(2, 0.5f, 0)) - f) < 1e-3f, "一圈的第 %d 個：正面朝外", k); }
+    CHECK(F.items.back().xf.col(3).z == 3, "沒寫 repeat 的還是一個");
+}
+
+TEST(bake_front, "顯示卡 烘光 空曠的平地上、箱子裡的光點：知道自己在外面還是在實心的東西裡面") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f;
+    CHECK(F.open(Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":60,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"箱":{"make":"shape","material":"灰","parts":[{"box":[2,2,2]}]}},"place":[{"model":"箱","at":[8,1.5,0],"turn":30}],"shots":[{"from":0,"to":1,"at":[0,1,5],"look":[0,1,0],"fov":40}]})"), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來");
+    Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } Stage S; if (!S.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); S.frame(0); RenderOpt ro; ro.bounces = 3;
+    std::vector<BakePoint> p(3); p[0].mode = 1; p[0].p = Vec3(0, 1, 0); p[1].mode = 1; p[1].p = Vec3(8, 1.5f, 0); p[2].p = Vec3(0, 1, 0); p[2].n = Vec3(1, 0, 0); std::vector<BakeLight> b; R.bake(p, 256, b, ro);
+    auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }; const f32 all = lum(b[0].c[0]), up = lum(b[0].c[2]) / all;      // 上半球是天空（1）、下半球是地面反上來的（反照率 0.5 上下）
+    CHECK(b[0].inside < 0.02f && b[2].inside < 0.02f, "空曠的地方：%.0f%%、%.0f%% 的光線以為自己在東西裡面", b[0].inside * 100, b[2].inside * 100); CHECK(b[1].inside > 0.95f, "箱子裡面：只有 %.0f%% 知道", b[1].inside * 100);
+    CHECK(all > 0.55f && all < 0.95f && up > 0.1f && up < 1.0f, "空曠的地方平均 %.2f（該在 0.55–0.95）、偏上 %.2f（該在 0.1–1.0）", all, up);
 }

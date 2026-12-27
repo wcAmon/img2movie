@@ -96,7 +96,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 ### 擺放
 
-`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。大量撒植物的寫法見 `films/ruins/film.json`。
+`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。`repeat: { "count": 6, "step": [0, 0, 5] }` 排成一排，加 `rows`、`rowStep` 是一片，`{ "ring": 8, "radius": 1.2 }` 是一圈。大量撒植物的寫法見 `films/ruins/film.json`。
 藤蔓、苔蘚、鋪石是「世界模型」：直接用 `on` 指定長在哪些 `id` 上，不必擺。
 
 ### 角色
