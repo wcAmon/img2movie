@@ -1,6 +1,6 @@
 // 給人用的頁面：看影片、暫停、走進去、擺鏡頭、存鏡頭。這裡只有按鈕、文字和手的動作：動作交給引擎，再照引擎說的改畫面上的字。
 // 鏡頭在哪、時間多少、怎麼畫都在 WASM 裡（engine/web/player.cpp、render.cpp）
-//   open({ files, from, store, again, keep, save })：引擎檔和場景從哪裡拿、鏡頭和圖片存到哪裡、怎麼重新載入都可以換掉，同一頁就能放進別的網站
+//   open({ files, from, at, store, again, keep, save })：引擎檔和場景從哪裡拿、鏡頭和圖片存到哪裡、怎麼重新載入都可以換掉，同一頁就能放進別的網站；at：從第幾秒開始（人物收齊的時候也回到這一秒）
 //   early：{ engine, list }，網頁一打開就先去拿的那兩個 fetch（walk.html）。不用 <link rel="preload">：WebKit 會再抓一次
 import { boot, fromWeb } from "./engine.mjs"; import { peek } from "./peek.mjs";
 
@@ -20,7 +20,7 @@ export async function folder(url = "cameras") {
 }
 const download = (blob, name) => { const a = make("a", { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
-export async function open({ early = {}, files = { engine: () => early.engine }, from = fromWeb("data/", early.list), store = undefined, again = () => location.reload(), keep = null, save = download } = {}) {
+export async function open({ early = {}, files = { engine: () => early.engine }, from = fromWeb("data/", early.list), at: at0 = 0, store = undefined, again = () => location.reload(), keep = null, save = download } = {}) {
   const cv = $("canvas"), opt = new URLSearchParams(location.search); let E = null, lost = false;
   const fail = (why, more) => { show("#fail", true); $("#why").textContent = why; $("#more").textContent = more; lost = true; }; $("#again").addEventListener("click", again);
   cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fail("畫面被系統收走了", "顯示卡太忙或記憶體不夠。按下面的按鈕再開一次；如果每次都這樣，把其他分頁關掉再試。"); });
@@ -80,6 +80,6 @@ export async function open({ early = {}, files = { engine: () => early.engine },
   // ── 開場：第一眼的畫面已經可以看；人物和細的石頭在背後繼續收 ──
   const net = (n, all) => { $("#net").textContent = n < all ? `細節還在路上 ${Math.round(n / all * 100)}%` : ""; }, sorry = (e) => { $("#net").textContent = "有些東西沒有載到：" + (e.message || e); }; net(E.got, E.all); E.more = net; E.fail = sorry; if (E.broken) sorry(E.broken); E.done.then(() => { $("#net").textContent = ""; });
   const frame = (t) => { if (lost) return; requestAnimationFrame(frame); const b = X.frame(t); if (b) paint(b); };
-  layout(); listing(); X.start(+opt.get("t") || 0, +(opt.get("rest") ?? 10) * 60, Math.max(0, ASK.indexOf(opt.get("m")))); document.body.classList.remove("busy"); $("#load").classList.add("off"); requestAnimationFrame(frame);      // ?rest=幾分鐘：沒有人碰就自己暫停；0：不停
+  layout(); listing(); X.start(Math.min(+opt.get("t") || at0, Math.max(0, M.seconds - 0.05)), +(opt.get("rest") ?? 10) * 60, Math.max(0, ASK.indexOf(opt.get("m")))); document.body.classList.remove("busy"); $("#load").classList.add("off"); requestAnimationFrame(frame);      // ?rest=幾分鐘：沒有人碰就自己暫停；0：不停
   peek(E); return { E, S: E.S, me: E.me, go: E.go, seek: E.seek, camera: E.now };
 }

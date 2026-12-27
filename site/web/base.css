@@ -1,0 +1,17 @@
+/* 首頁和管理頁共用：顏色和播放頁（web/live/walk.html）一樣 */
+:root { color-scheme: dark; --bg: #171715; --ink: #f5f1e9; --dim: #c4beb1; --key: #c9432c; --hot: #ff9079; --face: #22211e; --line: rgba(255, 255, 255, .15); --edge: max(20px, env(safe-area-inset-left)) }
+* { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent }
+html { background: var(--bg); -webkit-text-size-adjust: 100% }
+body { margin: 0; color: var(--ink); font: 16px/1.6 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; overflow-wrap: anywhere }
+[hidden] { display: none !important }
+h1, h2, p, ul, ol { margin: 0; padding: 0 } ul { list-style: none }
+h1 { font-size: clamp(32px, 6vw, 60px); line-height: 1.15; font-weight: 700; text-wrap: balance }
+a { color: inherit } p a { text-underline-offset: 3px }
+:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px }
+button, input, textarea { font: inherit; color: inherit }
+button, a.do { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: transparent; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none }
+button:hover { background: rgba(255, 255, 255, .08) } button:disabled { opacity: .4; cursor: default; background: transparent }
+.do, button.do { background: var(--key); border-color: transparent; color: #fff; font-weight: 600 } button.do:hover, a.do:hover { background: #d9523a } button.do:disabled { background: var(--key) }
+code { font: .92em/1.5 ui-monospace, Menlo, Consolas, monospace; background: #0006; border-radius: 6px; padding: 2px 6px }
+pre { margin: 0; overflow-x: auto; background: #0006; border-radius: 10px; padding: 12px 14px } pre code { background: none; padding: 0 }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
