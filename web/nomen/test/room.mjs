@@ -80,7 +80,7 @@ export async function startRoom(opts = {}) {
       send(res, 404, "not found");
     } catch (e) { try { send(res, 500, String(e && e.stack ? e.stack : e)); } catch { /* 已經回了 */ } }
   });
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); }).catch(async (e) => { await H.close(); throw e; });      // 埠有人在用：跑 server.js 的行程也要收掉
   return {
     url: origin + "/", port, H, conns,
     conn: (pid) => conns.get(pid) && conns.get(pid).p,
