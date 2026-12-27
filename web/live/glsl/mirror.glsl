@@ -40,7 +40,9 @@ vec4 envOne(int k, vec3 P, vec3 R, float lod) {
 }
 vec3 envSee(vec3 P, vec3 R, float lod) {
     vec3 sky = skyL(R); int n = int(uSkyX.z), near = 0; if (n < 1) return mix(uSkyAvg.rgb * 0.25, sky, smoothstep(-0.05, 0.05, R.y)); float w[4], s = 0.0; for (int k = 0; k < 4; k++) { vec3 e = P - uEnv[k].xyz; w[k] = k < n ? 1.0 / sq(0.3 + dot(e, e)) : 0.0; s += w[k]; if (w[k] > w[near]) near = k; }
-    vec4 c = vec4(envIn.w < 0.0 ? mix(min(envTap(near, R, 4.0).rgb, envDim), sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); } return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色，但是不比 envDim 亮；知道這裡烘好的光（envIn）就用它
+    vec4 c = vec4(envIn.w < 0.0 ? mix(min(envTap(near, R, 4.0).rgb, envDim), sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); }
+    if (c.a < 0.03) for (int k = 0; k < n; k++) if (w[k] < 0.03 * s) { vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (0.3 * e.a); }      // 近的都看不到（圖貼著一根柱子，柱子後面一整片）：問遠一點的，總比當成天空好
+    return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色，但是不比 envDim 亮；知道這裡烘好的光（envIn）就用它
 }
 vec3 march(vec3 P, vec3 D, float rnd) {                                      // 回傳：打到的東西在畫面上哪裡、可信幾成
     vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(D, 0.0), q; float far = clamp(a.w * 2.5, 2.0, 40.0), t0 = 0.0; if (b.w < 0.0) far = min(far, (a.w - ZN * 1.5) / -b.w); if (far <= 0.0) return vec3(0.0);
