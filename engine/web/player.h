@@ -11,6 +11,7 @@ const f64 EYE = 1.6;                                                          //
 enum Mode : int { GO_FILM, GO_WALK, GO_FLY, GO_ORBIT, GO_FOLLOW, GO_COUNT };
 enum Say : int { SAY_NOTHING, SAY_WALK, SAY_FLY, SAY_ORBIT, SAY_FOLLOW, SAY_HANDS, SAY_SAVED, SAY_TRACK, SAY_REST };      // 畫面上方的一句話是第幾句（文字在 walk.mjs 的 SAY）
 enum Paint : u32 { PT_KNOBS = 1, PT_SAY = 2, PT_QUIET = 4, PT_PIN = 8, PT_CLOCK = 16, PT_DIALS = 32, PT_STICK = 64, PT_RING = 128, PT_SHEET = 256, PT_NET = 512, PT_MODE = 1024 };      // 這一格有哪些東西要網頁重畫
+constexpr int FINEST = 256;                                                 // 停著的時候疊幾張就算最細，不再畫
 enum Held : u32 { HK_FORTH = 1, HK_BACK = 2, HK_LEFT = 4, HK_RIGHT = 8, HK_UP = 16, HK_DOWN = 32, HK_FAST = 64 };      // 按著的鍵
 
 // 網頁照著畫按鈕和文字的那一塊；次序和 web/live/engine.mjs 的 PANEL 一樣（tests/engine.cpp 會比對）

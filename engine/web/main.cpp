@@ -88,6 +88,9 @@ EX(u32, frame, f64 t) {
     const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); if (P.fine && n && !R->idle()) n = 0; R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize();
     for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); if (P.fine && n) R->sent(); P.busy = page_now() - a; return P.paint();
 }
+EX(int, more) {                                                              // 停著慢慢變細的時候，兩格中間也來問：上一張畫完了就馬上送下一張，不讓顯示卡空等到下一格。回傳 1：等一下再來問
+    if (!P.fine || R->k.fine >= FINEST) return 0; if (R->idle()) { R->render(P.seen, P.t, P.cw, P.ch, true); R->sent(); } return 1;
+}
 EX(void, again) { fitSize(); R->render(P.seen, P.t, P.cw, P.ch, P.fine); }     // 同一格再畫一次：存圖片之前叫（畫布的內容一交給螢幕就沒了）
 
 // ── 手 ── 名字照 player.h
