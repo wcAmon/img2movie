@@ -89,12 +89,13 @@ public:
 
     void frameScene(const std::vector<RInst>& insts, bool changed = true, bool still = false);     // 送出：上傳＋重建加速結構（不等）。still：這一格沒有東西在動
     void trace(int firstSample, int count, bool clear, const RenderOpt& o, u32 seed = 1);
-    void bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o);     // 事先算好每個點收到的天空光和反彈光；要在 frameScene 之後
+    void bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o, size_t first = 0);     // 事先算好每個點收到的天空光和反彈光；要在 frameScene 之後。first：pts[0] 是全部裡面的第幾點（亂數照它挑，分成幾批算結果都一樣）
     void finish(int samples, const RenderOpt& o, int outW, int outH, bool resetHistory = false);     // 去噪、後製、準備讀回
     void readback(Image& out);                              // 等顯示卡做完，拿到 8 位元畫面
     // 即時播放用：finish 之後先 flip，CPU 就能去準備下一格；等下一格也送出了再 collect 上一格
     int flip() { int s = slot_; slot_ ^= 1; return s; }
     void collect(int ticket, Image& out);
+    bool thrift = false;                                    // 省記憶體（打包用：一次只有一格，每一格都等做完）：動態網格的上傳區只留一份、不留上一格的位置，建加速結構的暫存大家共用一塊。加東西之前就要設
     int maxRefit = 10;                                      // 動態網格的加速結構最多連續「更新」幾次就重建一次（0＝每次都重建）
     void rebuildAll() { for (auto& g : gm_) g.refits = 1 << 20; }                          // 跳時間：形狀差太多，下一格全部重建
     void wait();
@@ -111,7 +112,7 @@ private:
         VkAccelerationStructureKHR as = VK_NULL_HANDLE;
         VkDeviceAddress asAddr = 0;
         u32 nv = 0, nt = 0;
-        bool dynamic = false, built = false, dirty = false; int refits = 0;
+        bool dynamic = false, built = false, dirty = false; int refits = 0; VkDeviceSize need = 0;      // need：建加速結構要多少暫存
         std::unique_ptr<Mesh> host;                         // 還沒上傳的靜態網格／動態網格的初始內容
         Buf up[2];                                          // 動態：上傳區，兩格輪流
         bool hair = false; HairDesc hd; Buf strands, guide; // 髮絲
@@ -119,7 +120,7 @@ private:
         Buf node, tri, par[2]; std::vector<u32> level, ix; Box3 box;      // vk.soft：樹、照樹葉排好的三角形、更新時的參數；每一層的起點、三角形（重排樹要用）、這一刻的範圍
     };
     std::vector<GMesh> gm_;
-    Buf mats_, insts_[2], tinst_[2], tlasBuf_, tlasScratch_, frameU_[2], out_, read_[2], instGpu_;
+    Buf mats_, insts_[2], tinst_[2], tlasBuf_, tlasScratch_, scratch_, frameU_[2], out_, read_[2], instGpu_;
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     u32 tlasCap_ = 0, instCap_ = 0, matCount_ = 0;
     Img img_[24], noiseN_, noiseW_, sky_;

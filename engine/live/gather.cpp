@@ -208,7 +208,7 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
               p = x.pt(p); n = norm(x.dir(n)); tr.push_back({m, g, ao, pts.size(), p, n}); two(p, n, r);
           }
       } }
-    Renderer R; if (!R.init(err)) return false; Stage St; if (!St.attach(R, F, err)) return false; R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> B; const f64 t1 = nowSec(); std::vector<BakeLight> C; R.bake(vp, mmax(32, o.rays / 3), C, ro); R.bake(pts, o.rays, B, ro); const f64 t2 = nowSec();
+    Renderer R; if (!R.init(err)) return false; R.thrift = true; R.resize(64, 64); Stage St; if (!St.attach(R, F, err)) return false; Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> B; const f64 t1 = nowSec(); std::vector<BakeLight> C; R.bake(vp, mmax(32, o.rays / 3), C, ro); R.bake(pts, o.rays, B, ro); const f64 t2 = nowSec();
     const bool lamps = !F.lamps.empty() || St.glowing(); if (lamps) {
         parallelFor((nv + 255) / 256, [&](size_t bl) { for (size_t i = bl * 256; i < mmin(nv, bl * 256 + 256); i++) calm(&C[i * VERT], VERT); }); for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) calm(&B[w.at + i * OWN + 1], OWN - 1);
         size_t at = 0; for (auto& g : S.grid) {                               // 光點：和上下左右前後的比
