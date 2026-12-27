@@ -23,6 +23,7 @@
     "stone": { "color": "#aea084", "color2": "#5a5140", "color3": "#4a5520" },
     "paving": { "from": "stone", "color": "#b09a78", "color2": "#75634a", "rough": 0.8 },
     "white": { "from": "petal", "color": "#e8e6da", "color2": "#e8e6da" },
+    "hairBrown": { "from": "hair", "color": "#3a2818", "color2": "#553a22" },                  // 棕髮：太陽從後面照，太淺會變成金髮
     "soil": { "color": "#66523a", "color2": "#382c1d", "color3": "#46521f" }
   },
   "models": {
@@ -135,8 +136,8 @@
     { "id": "horse", "make": "horse", "path": "walk", "start": -0.38, "side": 0.55, "speed": 1.13, "stride": 1.60 },
     { "id": "woman", "make": "human", "dress": true, "path": "walk", "motion": "motion/stroll-s2", "start": 0.90, "speed": 1.13, "strideScale": 0.90,
       "height": 1.72, "seed": 12, "vary": 0.6, "hairline": 0, "body": { "shoulders": 36.5, "neckLength": 15, "neck": 29.5, "chest": 85, "waist": 63, "hips": 92, "upperArm": 24.5 },
-      "face": { "from": { "woman-2": 0.7, "woman-4": 0.3 } }, "browColor": "#8a6750", "browHairs": 400,
-      "hairVolume": 2.1, "hairWave": 0.026, "hairWaveLength": 0.11, "hairFrizz": 0.013, "expression": { "smile": 0.2 }, "gaze": [{ "t": 0, "at": [-0.3, 1.5, 6] }],
+      "face": { "from": { "woman-1": 0.55, "woman-2": 0.45 } }, "browColor": "#8a6750", "browHairs": 400,
+      "hair": "hairBrown", "hairPart": 0.03, "hairLength": 0.42, "hairVolume": 1.4, "hairWave": 0.022, "hairWaveLength": 0.13, "hairFrizz": 0.006, "expression": { "smile": 0.2 }, "gaze": [{ "t": 0, "at": [-0.3, 1.5, 6] }],
       "hands": { "right": { "near": "horse.bit.L", "offset": [-0.10, -0.16, 0.16], "follow": 0.6 }, "left": { "at": [-0.27, 0.84, 0.18] } } },
     { "id": "reins", "make": "reins", "from": ["horse.bit.L", "horse.bit.R"], "hold": "woman.R", "end": "woman.L" }
   ],

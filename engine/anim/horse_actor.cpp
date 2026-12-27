@@ -96,8 +96,8 @@ struct HorseActor : Actor {
                 f32 r = mlerp(mlerp(T(u, an), T(u, an + 1), a1), mlerp(T(u + 1, an), T(u + 1, an + 1), a1), a0) + 0.004f; if (l < r) x += q.dir(v * ((r - l) / l));
             }
         };
-        HairSimOpt o; o.damp = 3.0f; o.wind = 0.55f; if (!(w.useCache && cm.load(a, na, w))) { buildTubes(); auto cc = col(caps); simHair(B.mane, B.m.skel, w, pf, [&](const Pose& P, Vec3& x) { cc(P, x); neck(P, x); }, o, cm); if (w.useCache) cm.save(a); }
-        HairSimOpt p; p.damp = 2.2f; p.wind = 0.8f; p.sub = 7; if (!(w.useCache && ct.load(b, nb, w))) { simHair(B.tail, B.m.skel, w, pf, col(bc), p, ct); if (w.useCache) ct.save(b); }
+        HairSimOpt o; o.damp = 3.0f; o.wind = 0.55f; if (!(w.useCache && cm.load(a, na, w))) { buildTubes(); auto cc = col(caps); simHair(B.mane, B.m.skel, w, pf, [&](const Pose& P, const HairRoot&, Vec3& x) { cc(P, x); neck(P, x); }, o, cm); if (w.useCache) cm.save(a); }
+        HairSimOpt p; p.damp = 2.2f; p.wind = 0.8f; p.sub = 7; if (!(w.useCache && ct.load(b, nb, w))) { { auto cc = col(bc); simHair(B.tail, B.m.skel, w, pf, [&](const Pose& P, const HairRoot&, Vec3& x) { cc(P, x); }, p, ct); } if (w.useCache) ct.save(b); }
     }
     std::vector<DynPart> parts() const override { return {{B.m.mesh.p.size(), &B.m.mesh}, {mm.p.size(), &mm, &md}, {tm.p.size(), &tm, &td}}; }
     void writeGuides(int part, HairMap o) override { if (part == 1) hairGuides(B.mane, gm, cur, o); else hairGuides(B.tail, gt, cur, o); }

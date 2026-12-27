@@ -107,7 +107,7 @@ void CastHair::roll(u32 n, std::vector<CastStrand>& out) const {
         } else {
             s.w[1] = Q(0, R(1)); s.w[2] = s.w[1] * Q(1, R(2)); if (s.w[1] + s.w[2] > 0.98f) { const f32 k2 = 0.98f / (s.w[1] + s.w[2]); s.w[1] *= k2; s.w[2] *= k2; } s.w[0] = 1 - s.w[1] - s.w[2]; s.off = Vec3(Q(2, R(3)), Q(3, R(4)), Q(4, R(5))); rt = G[0] * s.w[0] + G[1] * s.w[1] + G[2] * s.w[2] + s.off;
         }
-        s.len = Q(5, R(6)); s.wave = Q(6, R(7)); s.fz = Q(7, R(8)); s.curl = R(9) * TAU; s.tw = R(10) * TAU; s.wp = 5.0f * gnoise(rt * 11.0f, 3) + 0.45f * (hashf(h) - 0.5f); s.rnd = (u32)(R(11) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u); out.push_back(s);
+        s.len = Q(5, R(6)); s.wave = Q(6, R(7)); s.fz = Q(7, R(8)); s.curl = R(9) * TAU; s.tw = R(10) * TAU; s.wp = 5.0f * gnoise((clump > 1 ? G[0] : rt) * 11.0f, 3) + 0.45f * (hashf(h) - 0.5f); s.rnd = (u32)(R(11) * 255 + 0.5f) | (t.matte ? 255u << 8 : 0u); out.push_back(s);
     }
 }
 
