@@ -1,0 +1,34 @@
+// 找麻煩的訪客。房間的網頁誰都能進，訊息也可以不經過網頁、自己寫程式送：什麼內容都可能來。
+// 平台的規矩是連續三次超過 100 毫秒，整個房間的程式就停掉，所以「一個人能不能害到大家」要一項一項試過。e2e.mjs 會把這裡的項目一起跑（--only 惡意）。
+import { rowsOf, sizeOf, wideOf } from "../code.mjs";
+const layers = (n, wrap = (x) => [x]) => { let x = 1; for (let i = 0; i < n; i++) x = wrap(x); return x; };
+export const hex = (n) => (n * 2654435761 >>> 0).toString(16).padStart(8, "0") + (n * 40503 + 7 >>> 0).toString(16).padStart(8, "0") + n.toString(16).padStart(8, "0");
+// 每一個欄位都換成這些試一遍
+export const ODD = (h) => ({ null: null, true: true, 負數: -1, 小數: 0.5, 很大: 1e308, 整數放不下: 9007199254740993, 空字: "", 長字: "x".repeat(3600), 中文: "中".repeat(1150), 都要跳脫: "\"\\".repeat(900), 零字元: "\u0000", 陣列: [], 物件: {}, 變不成字: { toString: 1 }, 變不成數: { toString: 1, valueOf: 1 }, 原型: JSON.parse('{"__proto__":{"toString":1}}'), 很多層: layers(1800), 很多層的物件: layers(600, (a) => ({ a })), "__proto__": "__proto__", constructor: "constructor", 包在陣列裡: [h], 假的長度: { length: 1e9 } });
+
+// 內容最多的房間：40 個場景（標題、說明都寫滿中文，各有封面）、最大的一個 800 包、四份 800 包的傳到一半，共 10,900 列。回傳最大那個場景的包
+export function crowded(H, { scenes = 40, jobs = 4 } = {}) {
+  const text = "0123456789".repeat(400), about = "這是一個很長的說明，寫滿一百六十個字。".repeat(9), title = "很長的標題寫滿八十個字".repeat(8).slice(0, 80), all = (list) => { H.sql("BEGIN"); for (const x of list) H.sql(...x); H.sql("COMMIT"); };
+  const put = (h, n, k = rowsOf(n)) => Array.from({ length: k }, (_, s) => ["INSERT OR IGNORE INTO piece(hash, seq, data) VALUES(?, ?, ?)", h, s, text.slice(0, wideOf(sizeOf(n, s)))]);
+  const scene = (id, P, first, i) => { const cover = hex(90000 + i), list = JSON.stringify({ format: 2, seconds: 30, first, pieces: P.map(([h, n], j) => [0, j, j * 3, h, n]), shots: Array.from({ length: 60 }, (_, j) => ({ name: "shot " + j, from: j, to: j + 1 })) }); all([...put(cover, 25000), ...P.flatMap(([h, n]) => put(h, n)), ["INSERT INTO scene(id, title, list, meta, bytes, ord, at) VALUES(?, ?, ?, ?, ?, ?, ?)", id, title, list, JSON.stringify({ about, cover, x_cover: 25000, x_sec: 30, x_key: hex(5000 + i) }), 1e6, i, 1.7e12 + i], ...[...P, [cover]].map(([h]) => ["INSERT OR IGNORE INTO uses(scene, hash) VALUES(?, ?)", id, h])]); };
+  const big = Array.from({ length: 800 }, (_, i) => [hex(i + 1), 28000]); scene("big", big, 48, 0); for (let i = 1; i < scenes; i++) scene("s" + i, [[hex(2000 + i), 60000]], 1, i);
+  for (let j = 0; j < jobs; j++) { const P = Array.from({ length: 800 }, (_, i) => [hex(20000 + j * 1000 + i), 3000 + (i % 7) * 900]); all([["INSERT INTO x_job(id, k, title, list, meta, pieces, bytes, at) VALUES(?, ?, ?, '{}', '{}', ?, 7, ?)", "job" + j, hex(700 + j), title, JSON.stringify(P), Date.now()], ...P.slice(0, 400).flatMap(([h, n]) => put(h, n, 1))]); } return big;
+}
+
+export default ({ add, ok, inRoom, talker, clean, scene, sendScene }) => {
+  const calm = (H) => { ok(H.serverState === "up", "房間的程式被停掉了"); clean(H); }, first = (H) => H.sql("SELECT hash FROM uses ORDER BY hash LIMIT 1")[0].hash;
+
+  add("惡意：一個人連送二十則很多層的，房間不會停", () => inRoom(async (H) => {      // 平台把一千九百層的陣列變成文字要一百多毫秒：以前連送三則整個房間就停了
+    await sendScene(H, scene("blender"), { fast: true }); const { b } = talker(H, "bad", {}), h = first(H), D = layers(1900); await H.idle(); const kinds = [{ op: "get", r: [[h, 0, 1]], q: D }, { op: "x", q: D }, { op: D }, { op: "cam", id: "blender", k: "a", d: D }, { op: "cam", id: "blender", k: "b", d: { a: layers(1800) } }, { op: "open", id: D }, { op: "get", r: D }, { op: "get", r: [[layers(600), layers(600), layers(600)]] }, { op: "cams", id: "blender", from: D }, D];
+    for (const m of kinds) { for (let i = 0; i < 20; i++) b.send(m); await H.idle(); H.ahead += 5100; } calm(H); ok(!H.sql("SELECT 1 FROM x_cam").length, "很多層的鏡頭也存了"); const g = talker(H, "good", {}); ok((await g.say({ op: "open", id: "blender" })).some((m) => m.t === "end"), "別人打不開場景");
+  }));
+
+  add("惡意：每一個欄位都換成奇怪的東西，不會出錯，也不會拖累別人", () => inRoom(async (H) => {      // 以前送一則就會讓伺服器以為自己壞了：把記得的東西丟掉、接下來十二則都只做最少的，別人一次只收得到一列
+    await sendScene(H, scene("blender"), { fast: true }); const h = first(H), O = ODD(h), { b } = talker(H, "bad", {}), g = talker(H, "good", {}), rows = Math.min(5, H.sql("SELECT COUNT(*) AS n FROM piece WHERE hash = ?", h)[0].n), wrong = []; await H.idle();
+    const base = { open: { id: "blender", from: 0 }, get: { r: [[h, 0, 5]] }, cams: { id: "blender", from: 0 }, cam: { id: "blender", k: "c1", d: { a: 1 } }, uncam: { id: "blender", k: "c1" }, up: { k: h, c: [h, 1] }, dir: { k: h, i: 0, of: 1, d: "{}" }, put: { k: h, r: [[0, 0, "x"]] }, more: { k: h }, drop: { k: h }, del: { id: "blender" }, top: { id: "blender" }, room: {} };
+    let k = 0; const send = async (what, m) => { b.clear(); if (typeof m === "string" && m[0] === "!") b.raw(m.slice(1)); else b.send(m); H.ahead += 400; await H.idle(); const f = H.faults.length + H.logs.length; if (f > k) { k = f; wrong.push(`${what}：${(H.faults.at(-1) || {}).detail || H.logs.at(-1)}`); } if (b.msgs().some((x) => x.q !== undefined && !Number.isSafeInteger(x.q))) wrong.push(`${what}：編號原樣送回來`); const n = (await g.say({ op: "get", r: [[h, 0, 5]] })).reduce((a, x) => a + (x.r || []).length, 0); if (n < rows) wrong.push(`${what}：別人只收到 ${n} 列`); };
+    for (const [n, v] of Object.entries(O)) { await send("整則是" + n, v); await send("op 是" + n, { op: v }); await send("q 是" + n, { op: "open", id: "blender", q: v }); } for (const [op, B] of Object.entries(base)) for (const f of Object.keys(B)) { for (const [n, v] of Object.entries(O)) await send(`${op} 的 ${f} 是${n}`, { op, ...B, [f]: v }); const c = { op, ...B }; delete c[f]; await send(`${op} 沒有 ${f}`, c); } for (const i of [0, 1, 2]) for (const [n, v] of Object.entries(O)) { const r = [h, 0, 5]; r[i] = v; await send(`get 第 ${i} 格是${n}`, { op: "get", r: [r] }); }
+    for (const t of ['{"op":"get","r":[["' + h + '",1e999,-1e999]],"q":1e999}', '{"op":"open","id":"blender","from":1e999,"q":3}', '{"op":"cam","id":"blender","k":"z","d":{"t":1e999},"q":4}', '{"op":"get","op":"del","id":"blender","q":5}', "[]", "0", '""']) await send(t, "!" + t);      // 瀏覽器寫不出來的 JSON：無限大、同一個欄位寫兩次
+    ok(!wrong.length, `${wrong.length} 種有問題：${wrong.slice(0, 6).join("；")}`); ok(H.sql("SELECT 1 FROM scene WHERE id = 'blender'").length === 1, "場景不見了"); calm(H);
+  }));
+};

@@ -37,7 +37,11 @@ const all = async (sql, ...a) => { asked++; return (await db.prepare(sql).bind(.
 const one = async (sql, ...a) => (await all(sql, ...a))[0] || null;
 const batch = async (list) => { asked += list.length; return list.length ? db.batch(list) : []; };
 const q = (sql, ...a) => db.prepare(sql).bind(...a);
-const int = (x, a, b) => { x = Math.floor(Number(x)); return x >= a && x <= b ? x : -1; }, may = (p) => p.operator === true || p.test === true;
+const may = (p) => p.operator === true || p.test === true;
+// 訪客送來的：房間的網頁誰都能進，訊息也可以不經過網頁、自己寫程式送。每一格都先看是不是該有的樣子，不是就不碰它：
+//   不變成文字、不送回去、不放進查詢。平台把一千九百層的陣列變成文字就要一百多毫秒，有人連送三則，整個房間的程式就停了。
+const int = (x, a, b) => { if (typeof x !== "number") return -1; x = Math.floor(x); return x >= a && x <= b ? x : -1; }, hash = (x) => typeof x === "string" && HASH.test(x) ? x : "", sceneOf = (x) => typeof x === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(x) ? x : "";
+const flat = (x, n) => typeof x !== "object" || x === null || (n > 0 && Object.values(x).every((v) => flat(v, n - 1)));      // 最多 n 層
 const clean = (s, most) => typeof s === "string" ? s.replace(/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, most) : "";
 const json = (s, other) => { try { return JSON.parse(s); } catch { return other; } };
 const plain = (s) => /[^\x00-\x7f]/.test(s) ? s.replace(/[^\x00-\x7f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")) : s;      // JSON 文字裡的中文寫成 \u 開頭的六個字：全部是 ASCII，讀回來一樣
@@ -65,21 +69,21 @@ async function waiting(dig) { const o = []; for (const r of await all("SELECT id
 // ── 下載。只送正在用的包（傳到一半的別人看不到）。一個 callback 最多送 64 KiB，每一次都盡量塞滿：訪客 5 秒只能問 20 次 ──
 // R：[[哪一包, 從第幾列, 幾列]…]；left：這個 callback 還能送幾個位元組。時間不夠就只送前面的，最後一則寫 c＝1：後面的還有，再來問
 async function rows(R, say, left, last) {
-  const st = []; let n = [40, 16, 1][weak], more = false; for (const r of R.slice(0, 16)) { const h = r && r[0], a = int(r && r[1], 0, 1e5), ask = int(r && r[2], 1, 40), k = Math.min(n, ask); if (!HASH.test(h) || a < 0 || ask < 1) continue; if (k < ask) more = true; if (k < 1) continue; n -= k; st.push(q("SELECT hash, seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? AND EXISTS (SELECT 1 FROM uses WHERE hash = piece.hash) ORDER BY seq", h, a, a + k)); }
+  const st = []; let n = [40, 16, 1][weak], more = false; for (const r of R.slice(0, 16)) { const h = hash(r && r[0]), a = int(r && r[1], 0, 1e5), ask = int(r && r[2], 1, 40), k = Math.min(n, ask); if (!h || a < 0 || ask < 1) continue; if (k < ask) more = true; if (k < 1) continue; n -= k; st.push(q("SELECT hash, seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? AND EXISTS (SELECT 1 FROM uses WHERE hash = piece.hash) ORDER BY seq", h, a, a + k)); }
   let r = [], d = "", sent = 0; const size = () => d.length + r.length * 40 + 48, flush = (e) => { if (r.length || e) { sent += size() + 64; say(Object.assign({ t: "d", r, d }, e)); } r = []; d = ""; };
   send: for (const a of await batch(st)) for (const x of a.results) { const w = x.data.length + 40; if (size() + w > OUT) { flush(); if (late()) { more = true; break send; } } if (sent + size() + w + 64 > left) { more = true; break send; } r.push([x.hash, x.seq, x.data.length]); d += x.data; }
   flush(last && more ? { ...last, c: 1 } : last);
 }
 const get = (p, m, say) => rows(Array.isArray(m.r) ? m.r : [], (x) => say(x, true), ALL, { e: 1 });
 // 這幾包（[雜湊, 位元組數]）從頭開始，left 個位元組放得下哪幾列
-function fit(P, left) { const r = [], seen = new Set(), into = crate(left); for (const [h, n] of P) { if (seen.has(h) || !HASH.test(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && into(wideOf(sizeOf(n, k)))) k++; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
+function fit(P, left) { const r = [], seen = new Set(), into = crate(left); for (const [h, n] of P) { if (seen.has(h) || !hash(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && into(wideOf(sizeOf(n, k)))) k++; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
 // 打開一個場景：目錄、這個人存的鏡頭、第一眼的前面幾包，一次給。目錄打開過就留在記憶體裡（最多八份）
 async function listOf(id) {
   if (lists.has(id)) return lists.get(id); const r = await one("SELECT list, length(list) = length(CAST(list AS BLOB)) AS a FROM scene WHERE id = ?", id); if (!r) return null; const text = r.a ? r.list : plain(r.list), M = text.length < 40000 ? json(text, {}) : {}, o = { text, first: Array.isArray(M.pieces) ? M.pieces.slice(0, Math.min(M.first || 0, 48)).map((x) => [x[3], x[4]]) : [] };
   if (lists.size > 7) lists.delete(lists.keys().next().value); lists.set(id, o); return o;
 }
 async function open(p, m, say) {
-  const id = String(m.id), from = int(m.from || 0, 0, 1e4), S = await listOf(id); if (!S || from < 0) return say({ t: "no", why: "NONE" }); const L = S.text, of = Math.ceil(L.length / PART); let left = ALL, k = from; const out = (x) => { left -= wide(x) + 90; say(x, true); };
+  const id = sceneOf(m.id), from = int(m.from || 0, 0, 1e4), S = id && from >= 0 ? await listOf(id) : null; if (!S) return say({ t: "no", why: "NONE" }); const L = S.text, of = Math.ceil(L.length / PART); let left = ALL, k = from; const out = (x) => { left -= wide(x) + 90; say(x, true); };
   for (; k < of && k < from + 5 && (k === from || !late()); k++) out({ t: "list", k, of, d: L.slice(k * PART, (k + 1) * PART) }); if (from) return say({ t: "end" });
   const C = await shots(p, id, 0); if (C.length <= 3) for (const c of C) out(shot(c)); else out({ t: "cams", n: C.length }); if (k === of && left > 6000 && !late()) await rows(fit(S.first, left - 100), (x) => say(x, true), left - 100); say({ t: "end" });
 }
@@ -90,7 +94,7 @@ async function open(p, m, say) {
 //   J.i、J.s：下一個還沒分出去的；J.lent：分出去還沒到的（先分的在前面）；J.back：收回來要重分的；J.out：每個人手上幾列；J.sure：剛從資料庫數過，之後還沒收過新的
 const PARTS = `WITH n AS MATERIALIZED (SELECT j.key AS i, json_extract(j.value, '$[0]') AS h, (json_extract(j.value, '$[1]') + ${ROW - 1}) / ${ROW} AS size, (SELECT COUNT(*) FROM piece WHERE hash = json_extract(j.value, '$[0]')) AS have FROM x_job, json_each(x_job.pieces) AS j WHERE x_job.k = ?) `;
 async function jobOf(k) {
-  if (jobs.has(k)) return jobs.get(k); const r = typeof k === "string" && HASH.test(k) ? await one("SELECT id, title, meta, pieces, bytes FROM x_job WHERE k = ?", k) : null; if (!r) return null;
+  if (jobs.has(k)) return jobs.get(k); const r = hash(k) ? await one("SELECT id, title, meta, pieces, bytes FROM x_job WHERE k = ?", k) : null; if (!r) return null;
   const n = await one(PARTS + "SELECT group_concat(have, ',' ORDER BY i) AS have, SUM(size) AS total, SUM(size - have) AS need, SUM(have > 0 AND have < size) AS some FROM n", k), J = { id: r.id, k, title: r.title, bytes: r.bytes, meta: json(r.meta, {}), P: json(r.pieces, []), have: json(`[${n.have}]`, []), got: new Map(), all: n.total, left: n.need, i: 0, s: 0, lent: new Map(), back: [], out: new Map(), sure: true };
   if (n.some) { for (const x of await all(PARTS + "SELECT i, (SELECT group_concat(seq) FROM piece WHERE hash = n.h) AS s FROM n WHERE have > 0 AND have < size LIMIT 200", k)) { const g = new Uint8Array(1024); for (const s of json(`[${x.s}]`, [])) g[s] = 1; J.got.set(x.i, g); } if (n.some > 200) J.P.forEach((p, i) => { const h = J.have[i]; if (h && h < rowsOf(p[1]) && !J.got.has(i)) { J.have[i] = 0; J.left += h; } }); }      // 傳到一半的包太多，查不完的當作還沒傳：重複的列資料庫會略過
   jobs.set(k, J); return J;
@@ -109,7 +113,7 @@ const state = (J, who, n) => ({ t: "ok", left: J.left, all: J.all, r: n > 0 ? gi
 
 const madeOf = (k) => one("SELECT id FROM scene WHERE instr(meta, ?) > 0", `"x_key":"${k}"`);      // 已經上架的場景裡，有沒有就是這個檔的
 async function up(p, m, say) {
-  const k = String(m.k), c = Array.isArray(m.c) && HASH.test(m.c[0]) && int(m.c[1], 1, 400000) > 0 ? [m.c[0], m.c[1]] : null; if (!HASH.test(k)) return say({ t: "no", why: "FILE" });
+  const k = hash(m.k), c = Array.isArray(m.c) && hash(m.c[0]) && int(m.c[1], 1, 400000) === m.c[1] ? [m.c[0], m.c[1]] : null; if (!k) return say({ t: "no", why: "FILE" });
   const s = m.again ? null : await madeOf(k); if (s) return say({ t: "done", id: s.id, same: true }); let J = await jobOf(k); if (!J) return say({ t: "send" });
   if (c && J.meta.cover && J.P[0][0] === J.meta.cover && J.have[0] < rowsOf(J.P[0][1]) && J.P[0][0] !== c[0]) {      // 封面的縮圖是上一個人的瀏覽器做的，還沒傳完就走了：換成這個人的
     J.meta.cover = c[0]; J.meta.x_cover = c[1]; await batch([q("UPDATE x_job SET pieces = json_set(pieces, '$[0]', json(?)), meta = ? WHERE k = ?", JSON.stringify(c), JSON.stringify(J.meta), k)]); jobs.delete(k); J = await jobOf(k);
@@ -118,7 +122,7 @@ async function up(p, m, say) {
 }
 // 目錄（{ id, title, about, list, cover, pieces: [[雜湊, 位元組數]…] }）：一段一段存進資料庫，到齊了由資料庫自己接起來、檢查：一千包的目錄有十萬個字，搬進來看一遍就超時了
 async function dir(p, m, say) {
-  const of = int(m.of, 1, 80), i = int(m.i, 0, of - 1), k = String(m.k); if (of < 0 || i < 0 || typeof m.d !== "string" || !m.d || !HASH.test(k)) return say({ t: "no", why: "FILE" });
+  const of = int(m.of, 1, 80), i = int(m.i, 0, of - 1), k = hash(m.k); if (of < 0 || i < 0 || typeof m.d !== "string" || !m.d || !k) return say({ t: "no", why: "FILE" });
   await batch([q("INSERT OR REPLACE INTO x_dir(k, i, d) VALUES(?, ?, ?)", k, i, m.d)]); if ((await one("SELECT COUNT(*) AS n FROM x_dir WHERE k = ? AND i >= 0 AND i < ?", k, of)).n < of) return say({ t: "part" });
   const why = await begin(k, of); await batch([q("DELETE FROM x_dir WHERE k = ?", k)]); if (why) return say({ t: "no", why }); if (late()) return say({ t: "part" }); return up(p, { k, again: 1 }, say);      // 時間用完了：頁面看到每一段都收到了，會再問一次 up
 }
@@ -142,7 +146,7 @@ async function put(p, m, say) {
   await more(p, m, say, J, (J.out.get(p.id) || 0) <= LEND / 2 ? LEND / 2 : 0);
 }
 async function more(p, m, say, J, n = LEND) { J = J || await jobOf(m.k); if (!J) return gone(m, say); if (J.left <= 0) return finish(p, J, say); say(state(J, p.id, n)); }
-async function gone(m, say) { const s = HASH.test(m.k) ? await madeOf(m.k) : null; say(s ? { t: "done", id: s.id } : { t: "no", why: "NOJOB" }); }      // 沒有這一份：可能是一起傳的人剛好傳完最後一列
+async function gone(m, say) { const s = hash(m.k) ? await madeOf(m.k) : null; say(s ? { t: "done", id: s.id } : { t: "no", why: "NOJOB" }); }      // 沒有這一份：可能是一起傳的人剛好傳完最後一列
 
 // 上架。先請資料庫自己數一次每一包是不是都齊了，再用一筆交易換上去：看的人不會看到換到一半的場景
 async function finish(p, J, say) {
@@ -153,9 +157,9 @@ async function finish(p, J, say) {
 }
 const changed = (id) => { shelf = null; lists.delete(id); news = tidy = true; };      // 清單換了：這一則做完要是還有時間就告訴大家，沒有就等下一則
 async function forget(k) { jobs.delete(k); await batch([q("DELETE FROM x_job WHERE k = ?", k)]); tidy = true; }
-async function drop(p, m, say) { if (HASH.test(m.k)) await forget(m.k); say({ t: "ok" }); }
-async function del(p, m, say) { const id = String(m.id); await batch([q("DELETE FROM scene WHERE id = ?", id), q("DELETE FROM uses WHERE scene = ?", id), q("DELETE FROM x_card WHERE scene = ?", id)]); changed(id); say({ t: "ok" }); }
-async function top(p, m, say) { await batch([q("UPDATE scene SET ord = (SELECT COALESCE(MIN(ord), 0) - 1 FROM scene) WHERE id = ?", String(m.id))]); shelf = null; news = true; say({ t: "ok" }); }
+async function drop(p, m, say) { if (hash(m.k)) await forget(m.k); say({ t: "ok" }); }
+async function del(p, m, say) { const id = sceneOf(m.id); if (!id) return say({ t: "no", why: "NONE" }); await batch([q("DELETE FROM scene WHERE id = ?", id), q("DELETE FROM uses WHERE scene = ?", id), q("DELETE FROM x_card WHERE scene = ?", id)]); changed(id); say({ t: "ok" }); }
+async function top(p, m, say) { await batch([q("UPDATE scene SET ord = (SELECT COALESCE(MIN(ord), 0) - 1 FROM scene) WHERE id = ?", sceneOf(m.id))]); shelf = null; news = true; say({ t: "ok" }); }
 async function room4(p, m, say) { const J = await waiting(true); say({ t: "ok", rows: await count(), tidy: tidy || J.some((j) => !j.all), jobs: J }); }      // tidy：還有事沒做完，再問一次
 
 // 沒有人用的包（刪掉的場景、換掉的舊版、放棄的上傳）一次刪一點，沒刪完的下一則訊息再刪。找和刪都是資料庫自己做
@@ -165,22 +169,24 @@ async function sweep() {
 }
 
 // ── 每個人自己存的鏡頭（只有自己看得到） ──
+const camOf = (k) => typeof k === "string" && /^[a-z0-9]{1,16}$/.test(k) ? k : "";
 const shots = (p, id, from) => all("SELECT k, data, length(data) = length(CAST(data AS BLOB)) AS a FROM x_cam WHERE who = ? AND scene = ? ORDER BY at LIMIT ? OFFSET ?", p.id, id, MOST.cams, from), shot = (r) => ({ t: "cam", k: r.k, j: r.a ? r.data : plain(r.data) });
-async function cams(p, m, say) { let k = int(m.from || 0, 0, 99), left = ALL - 200; const from = k; for (const r of k < 0 ? [] : await shots(p, String(m.id), k)) { const x = shot(r); left -= wide(x) + 90; if (left < 0 || (k > from && late())) return say({ t: "ok", more: k }); say(x, true); k++; } say({ t: "ok" }); }
+async function cams(p, m, say) { let k = int(m.from || 0, 0, 99), left = ALL - 200; const from = k; for (const r of k < 0 || !sceneOf(m.id) ? [] : await shots(p, m.id, k)) { const x = shot(r); left -= wide(x) + 90; if (left < 0 || (k > from && late())) return say({ t: "ok", more: k }); say(x, true); k++; } say({ t: "ok" }); }
 async function cam(p, m, say) {
-  const k = String(m.k), d = m.d && typeof m.d === "object" ? plain(JSON.stringify(m.d)) : ""; if (!/^[a-z0-9]{1,16}$/.test(k) || d[0] !== "{" || d.length > 3900) return say({ t: "no", why: "CAM" }); const id = String(m.id).slice(0, 40), n = await one("SELECT (SELECT COUNT(*) FROM x_cam WHERE who = ? AND scene = ? AND k <> ?) AS mine, (SELECT COUNT(*) FROM x_cam) AS total", p.id, id, k); if (n.mine >= MOST.cams) return say({ t: "no", why: "CAMS" });
+  const id = sceneOf(m.id), k = camOf(m.k), d = id && k && m.d && typeof m.d === "object" && flat(m.d, 4) ? plain(JSON.stringify(m.d)) : ""; if (d[0] !== "{" || d.length > 3900) return say({ t: "no", why: "CAM" }); const n = await one("SELECT (SELECT COUNT(*) FROM x_cam WHERE who = ? AND scene = ? AND k <> ?) AS mine, (SELECT COUNT(*) FROM x_cam) AS total", p.id, id, k); if (n.mine >= MOST.cams) return say({ t: "no", why: "CAMS" });
   const st = [q("INSERT INTO x_cam(who, scene, k, data, at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(who, scene, k) DO UPDATE SET data = excluded.data", p.id, id, k, d, Date.now())]; if (n.total >= MOST.camsAll) st.push(q("DELETE FROM x_cam WHERE rowid IN (SELECT rowid FROM x_cam ORDER BY at LIMIT 20)")); await batch(st); say({ t: "ok" });
 }
-async function uncam(p, m, say) { await batch([q("DELETE FROM x_cam WHERE who = ? AND scene = ? AND k = ?", p.id, String(m.id), String(m.k))]); say({ t: "ok" }); }
+async function uncam(p, m, say) { if (sceneOf(m.id) && camOf(m.k)) await batch([q("DELETE FROM x_cam WHERE who = ? AND scene = ? AND k = ?", p.id, m.id, m.k)]); say({ t: "ok" }); }
 
 const OPS = { open, get, cams, cam, uncam }, OWN = { up, dir, put, more: (p, m, say) => more(p, m, say), drop, del, top, room: room4 }, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const oops = (what, e) => { console.log("錯誤", String(what), String((e && e.message) || e).slice(0, 200)); };      // began 不清掉：下一個會把記憶體裡的丟掉，也會少做一點
+const oops = (what, e) => { console.log("錯誤", what, String((e && e.message) || e).slice(0, 200)); };
 export async function onStart() { start(); await prepare(); await batch([q("DELETE FROM x_job WHERE at < ?", Date.now() - KEEP), q("DELETE FROM x_dir")]); stop(); }
-export async function onPlayerJoin(p) { start(); try { await prepare(); await hello(p); stop(); } catch (e) { oops("進場", e); room.sendTo(p.id, { t: "no", why: "ERROR" }); } }
+export async function onPlayerJoin(p) { start(); try { await prepare(); await hello(p); } catch (e) { oops("進場", e); room.sendTo(p.id, { t: "no", why: "ERROR" }); } stop(); }
 export function onPlayerLeave(p) { for (const J of jobs.values()) back(J, p.id); }
+// 出錯的時候：上傳的那幾種可能帳記到一半，began 不清掉，下一個就會把記憶體裡的丟掉、從資料庫再讀。一般訪客的不會改到帳，只算這一則沒做成——不然有人一直送會出錯的，別人就一直慢
 export async function onMessage(p, m) {
-  start(); const now = Date.now(), t = (recent.get(p.id) || []).filter((a) => now - a < 6000); t.push(now); recent.delete(p.id); recent.set(p.id, t); if (recent.size > 300) recent.delete(recent.keys().next().value);
-  if (!m || typeof m !== "object") return stop(); const say = (x, ascii) => { x.q = m.q; if (ascii) send(p.id, x); else room.sendTo(p.id, x); }, f = own(OWN, m.op) ? OWN[m.op] : own(OPS, m.op) ? OPS[m.op] : null;
-  if (!f || (own(OWN, m.op) && !may(p))) { say({ t: "no", why: f ? "DENIED" : "OP" }); return stop(); }
-  try { await prepare(); await f(p, m, say); if (news && !late()) { news = false; await catalogue(null); } if (tidy && !weak && !late() && asked < 40) await sweep(); stop(); } catch (e) { oops(m.op, e); say({ t: "no", why: "ERROR" }); }
+  start(); const now = Date.now(), t = (recent.get(p.id) || []).filter((a) => now - a < 6000); t.push(now); recent.delete(p.id); recent.set(p.id, t); if (recent.size > 300) recent.delete(recent.keys().next().value); if (!m || typeof m !== "object") return stop();
+  const n = Number.isSafeInteger(m.q) ? m.q : 0, say = (x, ascii) => { x.q = n; if (ascii) send(p.id, x); else room.sendTo(p.id, x); }, op = typeof m.op === "string" ? m.op : "", mine = own(OWN, op), f = mine ? OWN[op] : own(OPS, op) ? OPS[op] : null;
+  if (!f || (mine && !may(p))) { say({ t: "no", why: f ? "DENIED" : "OP" }); return stop(); }
+  try { await prepare(); await f(p, m, say); if (news && !late()) { news = false; await catalogue(null); } if (tidy && !weak && !late() && asked < 40) await sweep(); stop(); } catch (e) { oops(op, e); say({ t: "no", why: "ERROR" }); if (!mine) stop(); }
 }

@@ -78,6 +78,8 @@ add("協定：四份大的都傳到一半，剛重開就進場", () => inRoom(as
 }));
 add("協定：鏡頭只有自己看得到", () => inRoom(async (H) => { await sendScene(H, scene("blender"), { fast: true }); const a = talker(H, "u1", {}), b = talker(H, "u2", {}), cam = { name: "鏡頭", t: 1, pic: "x".repeat(2000) }; for (let i = 0; i < 18; i++) ok((await a.say({ op: "cam", id: "blender", k: "c" + i, d: cam }))[0].t === "ok", "存不了"); ok((await a.say({ op: "cam", id: "blender", k: "c99", d: cam }))[0].why === "CAMS", "沒有上限"); ok((await a.say({ op: "cams", id: "blender" })).filter((m) => m.t === "cam").length === 18, "拿不回來"); ok((await a.say({ op: "open", id: "blender" })).some((m) => m.t === "cams" && m.n === 18), "打開時沒說有幾個"); ok((await b.say({ op: "cams", id: "blender" })).length === 1, "看到別人的鏡頭"); await a.say({ op: "uncam", id: "blender", k: "c0" }); ok(H.sql("SELECT COUNT(*) AS n FROM x_cam")[0].n === 17, "刪不掉"); clean(H); }));
 
+(await import("./evil.mjs")).default({ add, ok, wait, until, inRoom, talker, tiny, temp, clean, whole, worst, scene, sendScene, readScene, DIR });      // 找麻煩的訪客（名字都是「惡意」開頭）
+
 // ── 瀏覽器 ──
 const pw = KINDS.length && createRequire(path.join(process.env.PLAYWRIGHT_DIR || ".", "/"))("playwright"), browsers = {};
 const inBrowser = (name, scenes, f, net = { rtt: 40, rate: 12.5e6 }) => { for (const k of KINDS) add(`${k}：${name}`, async (port) => {
