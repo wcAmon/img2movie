@@ -32,7 +32,7 @@ private:
     Uses uses_; Kit gbuf_, shadowKit_; Prog *solidS_ = nullptr, *castK_[32] = {}, *castZ_[32] = {}, *lining_ = nullptr, *castS_ = nullptr, *slabP_ = nullptr, *fillP_ = nullptr, *underP_ = nullptr, *glowP_ = nullptr, *hairPt_ = nullptr, *hair_ = nullptr, *hairS_ = nullptr, *veilP_ = nullptr, *who_ = nullptr; struct Comb { Fbo f; Tex x, z; struct { u32 b = 0, sync = 0; } ring[3]; std::vector<u32> hit; std::vector<u8> px; int at = 0, got = 0; } comb_;
     Prog *ao_, *far_, *fog_, *light_, *taa_, *acc_, *dofa_, *doft_, *dofg_, *dofu_, *down_, *up_, *post_, *probe_, *env_ = nullptr; struct Glass { Prog *tint = nullptr, *add = nullptr, *solid = nullptr, *back = nullptr; } still_, moving_; Defs defs_;
     // 太陽和場景
-    struct Box { D3 c; f64 h, z, uv[2]; }; struct Job { Stage* s; Box box; Tex x; Fbo f; View* view; size_t at = 0; std::vector<f64> tri; bool cut = false; }; Job* job_ = nullptr; Stage* S_ = nullptr; View* side_ = nullptr; Tex shadow_; D3 sun_, sx_, sy_;
+    struct Box { D3 c; f64 h, z, uv[2]; }; struct Job { Stage* s; Box box; Tex x; Fbo f; View* view; size_t at = 0; std::vector<f64> tri; bool cut = false, far = false; }; Job* job_ = nullptr; Stage* S_ = nullptr; View* side_ = nullptr; Tex shadow_; D3 sun_, sx_, sy_;
     // 會動的東西自己的影子圖、腳下擋住多少天空光
     Tex castD_, castH_, veil_, slab_, body_, under_, blankD_, blankR_, blankA_; Fbo castF_, castHF_, veilF_, slabF_, bodyF_, underF_;      // castD_：只有身體和衣服；castH_：再加頭髮；veil_：頭髮擋掉多少
     f64 half_ = 0, zr_ = 0, wide_ = 0, low_[4] = {};

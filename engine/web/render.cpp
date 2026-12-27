@@ -55,20 +55,23 @@ std::vector<Prog*> Renderer::programs(Want w, const Stage* s) const {
 }
 
 // ── 太陽的影子圖 ── 太陽不動，所以只畫一次；三角形很多，每一格畫一小份（一口氣送太多，手機會以為顯示卡當了）。框子蓋住走得到的範圍，再往外十六公尺
+// 框子外面（遠處的房子）另外有一張粗的：範圍大四倍，只畫實心的東西，放在同一張貼圖上面多出來的那四分之一（shadow.glsl 的 sunFar）。沒有它，遠處的房子不會擋住自己的窗框，逆光時會有幾條很亮的直線
+const f64 WIDE = 4;
 void Renderer::constants(const Box& b) {
     put(D_.sun, W.sunDir, W.sunSize * RAD); put(D_.sunE, W.sunE, 0); put(D_.avg, W.skyAvg, 0); const f64* f = W.fog; put(D_.fogA, f[0], f[1], f[2], f[3]); put(D_.fogB, f[4], f[5], f[6], f[7]); const f64 h = b.h, z = b.z, u = b.uv[0], v = b.uv[1];
-    const M4 M = {{(f32)(sx_.x / (2 * h)), (f32)(sy_.x / (2 * h)), (f32)(-sun_.x / (2 * z)), 0, (f32)(sx_.y / (2 * h)), (f32)(sy_.y / (2 * h)), (f32)(-sun_.y / (2 * z)), 0, (f32)(sx_.z / (2 * h)), (f32)(sy_.z / (2 * h)), (f32)(-sun_.z / (2 * z)), 0, (f32)(0.5 - u / (2 * h)), (f32)(0.5 - v / (2 * h)), (f32)(0.5 + dot(sun_, b.c) / (2 * z)), 1}}; put(D_.sunVP, M); put(D_.shadow, 2 * h / Q.shadow, Q.shadow, 2 * z, 0);
+    const M4 M = {{(f32)(sx_.x / (2 * h)), (f32)(sy_.x / (2 * h)), (f32)(-sun_.x / (2 * z)), 0, (f32)(sx_.y / (2 * h)), (f32)(sy_.y / (2 * h)), (f32)(-sun_.y / (2 * z)), 0, (f32)(sx_.z / (2 * h)), (f32)(sy_.z / (2 * h)), (f32)(-sun_.z / (2 * z)), 0, (f32)(0.5 - u / (2 * h)), (f32)(0.5 - v / (2 * h)), (f32)(0.5 + dot(sun_, b.c) / (2 * z)), 1}}; put(D_.sunVP, M); put(D_.shadow, 2 * h / Q.shadow, Q.shadow, 2 * z, 1 / WIDE);
 }
 void Renderer::scene(Stage* s) {
     noise();                                                                  // 先畫好：畫到一半才第一次用，會把畫布換掉
     if (job_) { drop(job_->x); drop(job_->f); delete job_->view; if (job_->s != S_) job_->s->free(); delete job_; } sun_ = norm(W.sunDir); sx_ = norm(cross(D3(0, 1, 0), sun_)); sy_ = cross(sun_, sx_);
     const Land::Grid& g = W.land.grid[0]; const f64 ex = (g.n[0] - 1) * g.step / 2, ez = (g.n[2] - 1) * g.step / 2, h = fmax(ex, ez) + 16; Box b; b.c = D3(g.lo[0] + ex, W.land.mean + 2, g.lo[1] + ez); const bool own = W.sunBox[2] > 0; b.h = own ? W.sunBox[2] : h; b.z = h * 1.5; b.uv[0] = own ? W.sunBox[0] : dot(sx_, b.c); b.uv[1] = own ? W.sunBox[1] : dot(sy_, b.c);
-    job_ = new Job{s, b, tex(Q.shadow, Q.shadow, F_D24), Fbo(), new View(s, 1, &W)}; job_->f = fbo({}, &job_->x);
+    job_ = new Job{s, b, tex(Q.shadow, Q.shadow * 5 / 4, F_D24), Fbo(), new View(s, 1, &W)}; job_->f = fbo({}, &job_->x);
 }
 f64 Renderer::shadowStep(f64 most) {
-    if (!job_) return 1; Job& J = *job_; const Frame keep = D_; constants(J.box); D_.cam[3] = 0; send();
-    if (!J.cut) { const f64 h = J.box.h, u = J.box.uv[0], v = J.box.uv[1]; auto P = [](D3 n, f64 w) { return Plane{{n.x, n.y, n.z, w}}; }; const Plane pl[4] = {P(sx_, h - u), P(-sx_, h + u), P(sy_, h - v), P(-sy_, h + v)}; const LiveQuality q{3.5f, 1e9f, 1e9f, 1e9f, 0.9f, 12, 1e9f, 0.15f, 1, 1, 0}; J.view->cull(pl, 4, nullptr, Q.shadow / (2 * h), q, 2, Q.cull.soft); J.tri = J.view->split(most); J.cut = true; }
-    W.blow(0); to(J.f); state(ST_DEPTH | ST_WRITE | ST_OFFSET); if (!J.at) gl_clear(GL_DEPTH_BUFFER_BIT); size_t e = J.at; f64 n = 0; while (e < J.tri.size() && (e == J.at || n + J.tri[e] <= most)) n += J.tri[e++]; J.view->draw(shadowKit_, J.at, e); J.at = e; if (J.at < J.tri.size()) { D_ = keep; return (f64)J.at / (f64)J.tri.size() * 0.999; }
+    if (!job_) return 1; Job& J = *job_; const Frame keep = D_; Box box = J.box; if (J.far) box.h *= WIDE, box.z *= WIDE; constants(box); D_.cam[3] = 0; send();
+    if (!J.cut) { const f64 h = box.h, u = J.box.uv[0], v = J.box.uv[1]; auto P = [](D3 n, f64 w) { return Plane{{n.x, n.y, n.z, w}}; }; const Plane pl[4] = {P(sx_, h - u), P(-sx_, h + u), P(sy_, h - v), P(-sy_, h + v)}; const LiveQuality q{3.5f, 1e9f, 1e9f, 1e9f, 0.9f, 12, 1e9f, 0.15f, 1, 1, 0}; J.view->cull(pl, 4, nullptr, Q.shadow / (2 * h) / (J.far ? 2 : 1), q, 2, Q.cull.soft); J.tri = J.view->split(most); J.cut = true; }
+    Kit kit = shadowKit_; if (J.far) for (Prog*& p : kit.plant) p = nullptr;
+    W.blow(0); to(J.f); state(ST_DEPTH | ST_WRITE | ST_OFFSET); if (!J.at && !J.far) gl_clear(GL_DEPTH_BUFFER_BIT); if (J.far) viewAt(0, Q.shadow, Q.shadow, Q.shadow / 4); else viewAt(0, 0, Q.shadow, Q.shadow); size_t e = J.at; f64 n = 0; while (e < J.tri.size() && (e == J.at || n + J.tri[e] <= most)) n += J.tri[e++]; J.view->draw(kit, J.at, e); J.at = e; if (J.at < J.tri.size()) { D_ = keep; return ((J.far ? 0.8 : 0) + (f64)J.at / (f64)J.tri.size() * (J.far ? 0.2 : 0.8)) * 0.999; } if (!J.far) { J.far = true; J.cut = false; J.at = 0; D_ = keep; return 0.8; } constants(J.box);
     Stage* old = S_; S_ = J.s; for (int i = 0; i < 28; i++) D_.vol[i] = (f32)W.volU[i]; delete view; view = new View(S_, 0, &W); held_.on = false; occForget(); drop(shadow_); shadow_ = J.x; todo_.clear(); delete side_; side_ = J.view; lampsUp(side_); envUp(); drop(J.f); delete job_; job_ = nullptr; k.age = mmin(k.age, 3); if (old) old->free(); return 1;
 }
 
