@@ -24,7 +24,7 @@ EX(const void*, pk_build, u32 fence) { if (!Cr) Cr = new Crater; Cr->build(fence
 EX(u32, pk_size) { return Cr ? (u32)Cr->out.size() : 0; }
 
 // ── 場景 ──
-static Renderer* R; static Player P; static People K; static Stage Z[2]; static Crate* box[2]; static u32 boxes, first; struct Piece { u32 kind; void* p; u32 n; }; static std::vector<Piece> folk; static size_t folkAt, folkAll; static std::vector<u32> kinds; static bool allIn, sceneUp, some; static int wish;
+static Renderer* R; static Player P; static People K; static Stage Z[2]; static Crate* box[2]; static u32 boxes, first; struct Piece { u32 kind; void* p; u32 n; }; static std::vector<Piece> folk; static size_t folkAt, folkAll; static std::vector<u32> kinds; static bool allIn, sceneUp, some; static int wish;      // wish：網址指定要繞著人看，可是人還沒到。等人到了再換；這之前自己選過看法就不換
 static f64 laps[10], t0; enum { LAP_LIST, LAP_OPEN, LAP_SCENE, LAP_CODE, LAP_SUN, LAP_LAMPS, LAP_PEOPLE, LAP_OPEN2, LAP_FINE, LAP_ALL }; static void lap(int k) { laps[k] = round0(page_now() - t0); }
 static bool body(u32 k) { return k >= PK_TIME && k <= PK_HAIR; } static bool own(u32 k) { return body(k) || k == PK_WALK; }      // own：不必進背景執行緒的
 
@@ -55,7 +55,7 @@ static Task mirrors() { while (!P.panel.up) co_await W_NEWS; do co_await W_FRAME
 static Task casting() {                                                      // 人物
     while (!sceneUp) co_await W_NEWS; for (;;) { while (folkAt < folk.size()) { const Piece q = folk[folkAt++]; if ((q.kind == PK_TIME || some) && !K.take(q.kind - PK_TIME, q.p, q.n)) fail("人物的資料解不開"); free(q.p); co_await W_BREATH; } if (folkAt == folkAll) break; co_await W_NEWS; }      // 人物的包到齊就開始做，不等細的石頭和樹
     if (some) { while (K.step(R->W.mats, R->W.castMat, R->Q.hairMax)) co_await W_BREATH; const auto v = R->programs(Renderer::CAST); while (readyOf(v) < v.size()) co_await W_NAP; for (size_t i = 0; openSome(v, i);) co_await W_BREATH; while (R->comb(K)) co_await W_BREATH; }
-    while (!P.panel.up) co_await W_NEWS; if (some) { R->cast(&K); P.cast = &K.C; P.now = &K.now; lap(LAP_PEOPLE); } if (K.timed) P.film = &K.C; P.dirty = true; if (!P.touched) { P.t = P.t0; P.cut = true; } if (wish) P.go(wish); wish = 0;
+    while (!P.panel.up) co_await W_NEWS; if (some) { R->cast(&K); P.cast = &K.C; P.now = &K.now; lap(LAP_PEOPLE); } if (K.timed) P.film = &K.C; P.dirty = true; if (!P.touched) { P.t = P.t0; P.cut = true; } if (wish && P.mode == GO_FILM) P.go(wish); wish = 0;
 }
 static Task finer() {                                                        // 細的石頭和樹
     while (!box[1]) { if (allIn && boxes < 2) co_return; co_await W_NEWS; } lap(LAP_OPEN2); R->W.take(*box[1]); while (Z[1].step(*box[1])) co_await W_BREATH; free(box[1]); while (!P.panel.up) co_await W_NEWS; { const auto v = R->programs(Renderer::REST, &Z[1]); while (readyOf(v) < v.size()) co_await W_NAP; for (size_t i = 0; openSome(v, i);) co_await W_BREATH; }
@@ -94,13 +94,13 @@ EX(int, more) {                                                              // 
 EX(void, again) { fitSize(); R->render(P.seen, P.t, P.cw, P.ch, P.fine); }     // 同一格再畫一次：存圖片之前叫（畫布的內容一交給螢幕就沒了）
 
 // ── 手 ── 名字照 player.h
-EX(void, go, int m) { hand(); if (m >= GO_FILM && m < GO_COUNT && (m < GO_ORBIT || !P.people.empty())) P.go(m); }
+EX(void, go, int m) { hand(); wish = 0; if (m >= GO_FILM && m < GO_COUNT && (m < GO_ORBIT || !P.people.empty())) P.go(m); }
 EX(int, actor, u32 i) { return i < P.people.size() ? P.people[i].i : -1; }      // 第 i 顆「看誰」的按鈕是哪一個角色；-1：沒有了
 EX(void, pick, int i) { hand(); P.pick(i); } EX(void, toggle) { hand(); P.toggle(); } EX(void, play, int on) { P.play = on > 0; } EX(void, seek, f64 t) { hand(); P.seek(t); } EX(void, step, int n) { hand(); P.step(n); } EX(void, nextSpeed) { P.nextSpeed(); } EX(void, turnBack) { P.turnBack(); } EX(void, scrub, int phase, f64 k) { hand(); P.scrub(phase, k); }
 EX(void, dial, int k, f64 v) { P.dial(k, v); } EX(void, reset) { P.reset(); } EX(void, sheet, int k) { P.open(k); } EX(void, tell, int k) { hand(); P.tell(k); } EX(void, show, int on) { P.shown = on < 0 ? !P.shown : on > 0; } EX(void, wake) { hand(); P.wake(); } EX(void, dirty) { P.dirty = true; }
 EX(void, key, u32 k, int on) { P.key(k, on > 0); } EX(void, letGo) { P.letGo(); } EX(void, lift, f64 v) { P.lift = v; } EX(void, wheel, f64 d) { hand(); P.wheel(d); } EX(void, look, f64 dx, f64 dy, f64 k) { hand(); P.look(dx, dy, k); }
 EX(void, down, int id, f64 x, f64 y, int mouse, f64 sx, f64 sy, f64 sw) { const f64 s[3] = {sx, sy, sw}; hand(); P.down(id, x, y, mouse > 0, s); } EX(void, drag, int id, f64 x, f64 y) { hand(); P.drag(id, x, y); } EX(void, up, int id, int ok, f64 u, f64 v) { hand(); P.up(id, ok > 0, u, v); }
-static std::vector<Key> keys; EX(Key*, keysOf, u32 n) { keys.resize(n); return keys.data(); } EX(const Key*, here) { keys.assign(1, P.here()); return keys.data(); } EX(void, recall) { hand(); P.recall(keys[0]); } EX(void, run) { hand(); P.run(keys); }      // 存好的鏡頭：先要一塊放得下 n 個的地方，寫好再叫。一個十一個數：秒、站哪、看哪、視角、光圈、對焦、曝光
+static std::vector<Key> keys; EX(Key*, keysOf, u32 n) { keys.resize(n); return keys.data(); } EX(const Key*, here) { keys.assign(1, P.here()); return keys.data(); } EX(void, recall) { hand(); wish = 0; P.recall(keys[0]); } EX(void, run) { hand(); wish = 0; P.run(keys); }      // 存好的鏡頭：先要一塊放得下 n 個的地方，寫好再叫。一個十一個數：秒、站哪、看哪、視角、光圈、對焦、曝光
 EX(const Panel*, panel) { return &P.panel; } EX(int, folk) { return P.cast ? 1 : 0; }      // folk：人物到了沒有
 
 // ── 檢查用 ── 照指定的鏡頭畫一張、問影片在第幾秒的鏡頭……（web/live/peek.mjs）
