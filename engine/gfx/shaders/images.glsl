@@ -1,5 +1,6 @@
 // 所有的儲存影像放在同一個陣列（一律 GENERAL 配置）。編號要和 render.cpp 的 enum 一致
-#ifdef METAL                                                        // Metal 不能用編號挑可讀寫的影像：一張一張宣告（編號對應參數緩衝區的位置，見 tools/msl.py）
+#ifdef METAL                                                        // Metal 不能用編號挑可讀寫的影像：一張一張宣告（編號對應參數緩衝區的位置，見 tools/msl.cmake）
+layout(set = 0, binding = 6) uniform sampler2D tHdr;
 #define I(n) layout(set = 0, binding = 100 + n) uniform image2D
 #define T(n) layout(set = 0, binding = 130 + n) uniform sampler2D
 I(0) img0; I(1) img1; I(2) img2; I(3) img3; I(4) img4; I(5) img5; I(6) img6; I(7) img7; I(8) img8; I(9) img9; I(10) img10; I(11) img11;
@@ -32,6 +33,7 @@ ivec2 bloomTexSize(int i) { switch (i) { case 0: return textureSize(tBloom0, 0);
 #define hisM img17
 #else
 layout(set = 0, binding = 5) uniform image2D img[24];
+layout(set = 0, binding = 6) uniform sampler2D tHdr;
 layout(set = 0, binding = 7) uniform sampler2D tBloom[6];
 #define bloomSize(i) imageSize(img[BLOOM0 + (i)])
 #define bloomLoad(i, p) imageLoad(img[BLOOM0 + (i)], p).rgb
@@ -57,6 +59,5 @@ layout(set = 0, binding = 7) uniform sampler2D tBloom[6];
 #define hisN img[16]
 #define hisM img[17]
 #endif
-layout(set = 0, binding = 6) uniform sampler2D tHdr;
 layout(set = 0, binding = 8, scalar) buffer OutB { uint px[]; } outB;
 #define BLOOM0 18

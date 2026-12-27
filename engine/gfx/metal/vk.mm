@@ -6,6 +6,7 @@
 #import <Metal/Metal.h>
 #include <stdlib.h>
 
+#include <algorithm>
 #include <map>
 #include <stdexcept>
 
@@ -15,19 +16,20 @@ namespace i2m {
 namespace {
 
 struct Blk { id<MTLBuffer> b; u64 addr = 0, size = 0, used = 0; int live = 0; int kind = 0; };                       // 一大塊記憶體；小的緩衝區擠在一起
-struct MBuf { Blk* k = nullptr; u64 off = 0, size = 0, addr = 0; id<MTLBuffer> shadow; };                         // shadow：實體清單換成 Metal 的排法
+struct MBuf { Blk* k = nullptr; u64 off = 0, size = 0, addr = 0; };
 struct MImg { id<MTLTexture> t; u64 bytes = 0; };
 struct MSamp { id<MTLSamplerState> s; };
 struct MPipe { id<MTLComputePipelineState> p; MTLSize local, tg; };
 struct MMod { std::string src; };
 struct MSet { id<MTLBuffer> arg; };
 struct MAcc { id<MTLAccelerationStructure> a; u64 size = 0; };
-struct MFence { std::vector<id<MTLCommandBuffer>> cb; bool done = false; };
+struct MFence { std::vector<id<MTLCommandBuffer>> cb; bool done = false; f64 ms = 0; };                                  // ms：最近等到的那一批跑了多久
 struct Stamp { id<MTLCommandBuffer> cb; bool end = false; };
 struct MPool { std::vector<Stamp> v; id<MTLBuffer> sizes; };
 struct MDev {
     id<MTLDevice> d; id<MTLCommandQueue> q; id<MTLFence> fence; id<MTLResidencySet> res; bool dirty = false;
     std::map<u64, std::unique_ptr<Blk>> blk;                 // 位址 → 大塊
+    std::vector<id<MTLCommandBuffer>> sent;                  // 送出去、還不確定做完了沒有的
     Vk* vk = nullptr;
     void add(id<MTLAllocation> a) { [res addAllocation:a]; dirty = true; }
     void del(id<MTLAllocation> a) { [res removeAllocation:a]; dirty = true; }
@@ -76,7 +78,7 @@ MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructur
         parallelFor(count, [&](size_t i) {
             const VkAccelerationStructureInstanceKHR& a = s[i]; MTLIndirectAccelerationStructureInstanceDescriptor q; memset(&q, 0, sizeof q);
             for (int c = 0; c < 4; c++) q.transformationMatrix.columns[c] = MTLPackedFloat3Make(a.transform.matrix[0][c], a.transform.matrix[1][c], a.transform.matrix[2][c]);
-            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionTriangleFrontFacingWindingCounterClockwise | MTLAccelerationStructureInstanceOptionOpaque;
+            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionOpaque;      // 哪一面是正面：照預設，和 Vulkan 一樣（外面看是逆時針的那一面）。烘光靠它分辨起點是不是埋在東西裡
             q.mask = a.mask; q.userID = a.instanceCustomIndex; q.accelerationStructureID._impl = a.accelerationStructureReference; o[i] = q;
         }, 2048);
         p.instanceDescriptorBuffer = out;
@@ -85,7 +87,8 @@ MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructur
 }
 
 // ───────────── 引擎直接呼叫的函式 ─────────────
-VkResult okDev(VkDevice) { return VK_SUCCESS; }
+bool finished(id<MTLCommandBuffer> c) { return c.status == MTLCommandBufferStatusCompleted || c.status == MTLCommandBufferStatusError; }
+VkResult mDeviceWaitIdle(VkDevice d) { MDev* D = dv(d); for (auto c : D->sent) [c waitUntilCompleted]; D->sent.clear(); return VK_SUCCESS; }
 VkResult mCreateShaderModule(VkDevice, const VkShaderModuleCreateInfo* i, const VkAllocationCallbacks*, VkShaderModule* o) { auto* m = new MMod; m->src.assign((const char*)i->pCode, i->codeSize); while (!m->src.empty() && !m->src.back()) m->src.pop_back(); *o = (VkShaderModule)m; return VK_SUCCESS; }
 void mDestroyShaderModule(VkDevice, VkShaderModule m, const VkAllocationCallbacks*) { delete as<MMod>(m); }
 VkResult mCreateComputePipelines(VkDevice dev, VkPipelineCache, u32 n, const VkComputePipelineCreateInfo* ci, const VkAllocationCallbacks*, VkPipeline* out) {
@@ -146,11 +149,12 @@ VkResult mWaitForFences(VkDevice, u32 n, const VkFence* fs, VkBool32, u64) {
     VkResult r = VK_SUCCESS;
     for (u32 i = 0; i < n; i++) {
         MFence* f = as<MFence>(fs[i]); for (auto c : f->cb) { [c waitUntilCompleted]; if (c.status == MTLCommandBufferStatusError) { LOG("顯示卡回報錯誤：%s", c.error.localizedDescription.UTF8String); r = VK_ERROR_DEVICE_LOST; } }
+        if (!f->cb.empty()) { f64 a = 1e30, b = 0; for (auto c : f->cb) { a = mmin(a, c.GPUStartTime); b = mmax(b, c.GPUEndTime); } f->ms = mmax(0.0, b - a) * 1e3; }
         f->cb.clear(); f->done = true;
     }
     return r;
 }
-VkResult mGetFenceStatus(VkDevice, VkFence x) { MFence* f = as<MFence>(x); for (auto c : f->cb) if (c.status != MTLCommandBufferStatusCompleted && c.status != MTLCommandBufferStatusError) return VK_NOT_READY; return f->done || !f->cb.empty() ? VK_SUCCESS : VK_NOT_READY; }
+VkResult mGetFenceStatus(VkDevice, VkFence x) { MFence* f = as<MFence>(x); for (auto c : f->cb) if (!finished(c)) return VK_NOT_READY; return f->done || !f->cb.empty() ? VK_SUCCESS : VK_NOT_READY; }
 VkResult mAllocateCommandBuffers(VkDevice dev, const VkCommandBufferAllocateInfo* i, VkCommandBuffer* o) { for (u32 k = 0; k < i->commandBufferCount; k++) { auto* c = new MCmd; c->D = dv(dev); o[k] = (VkCommandBuffer)c; } return VK_SUCCESS; }
 void mFreeCommandBuffers(VkDevice, VkCommandPool, u32 n, const VkCommandBuffer* c) { for (u32 i = 0; i < n; i++) if (c[i]) { as<MCmd>(c[i])->stop(); delete as<MCmd>(c[i]); } }
 VkResult mBeginCommandBuffer(VkCommandBuffer c, const VkCommandBufferBeginInfo*) { @autoreleasepool { as<MCmd>(c)->begin(); } return VK_SUCCESS; }
@@ -160,7 +164,8 @@ VkResult mQueueSubmit(VkQueue, u32 n, const VkSubmitInfo* si, VkFence fence) {
     @autoreleasepool {
         for (u32 i = 0; i < n; i++) for (u32 k = 0; k < si[i].commandBufferCount; k++) {
             MCmd* c = as<MCmd>(si[i].pCommandBuffers[k]); if (c->D->dirty) { [c->D->res commit]; c->D->dirty = false; }
-            for (auto p : c->part) [p commit];
+            auto& sent = c->D->sent; sent.erase(std::remove_if(sent.begin(), sent.end(), finished), sent.end());
+            for (auto p : c->part) { [p commit]; sent.push_back(p); }
             if (fence) { MFence* f = as<MFence>(fence); f->cb.insert(f->cb.end(), c->part.begin(), c->part.end()); }
         }
         return VK_SUCCESS;
@@ -233,17 +238,18 @@ bool Vk::init(std::string* err) {
         auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
         NSArray<id<MTLDevice>>* all = MTLCopyAllDevices(); id<MTLDevice> d = nil; const char* w = getenv("I2M_GPU"); std::string seen; f64 best = -1;
         for (NSUInteger i = 0; i < all.count; i++) {
-            const bool rt = all[i].supportsRaytracing, hw = [all[i] supportsFamily:MTLGPUFamilyApple9]; seen += strf("\n  [%d] %s：%s，可以用 %.1f GB", (int)i, all[i].name.UTF8String, !rt ? "不能光追" : hw ? "硬體光追" : "能光追，但沒有專用的電路（會慢很多）", all[i].recommendedMaxWorkingSetSize / 1e9);
-            const f64 s = !rt ? -1 : w ? (atoi(w) == (int)i ? 1 : -1) : (hw ? 1000 : 0) + all[i].recommendedMaxWorkingSetSize / 1e9; if (s > best) { best = s; d = all[i]; }
+            const bool rt = all[i].supportsRaytracing, hw = [all[i] supportsFamily:MTLGPUFamilyApple9]; seen += strf("\n  [%d] %s：%s，可以用 %.1f GB", (int)i, all[i].name.UTF8String, !rt ? "沒有光追，可以自己走包圍盒樹（慢很多）" : hw ? "硬體光追" : "能光追，但沒有專用的電路（會慢很多）", all[i].recommendedMaxWorkingSetSize / 1e9);
+            const f64 s = w ? (atoi(w) == (int)i ? 1 : -1) : (hw ? 1000 : rt ? 500 : 0) + all[i].recommendedMaxWorkingSetSize / 1e9; if (s > best) { best = s; d = all[i]; }
         }
-        if (!d) return fail("沒有能做光線追蹤的顯示卡：" + seen);
+        if (!d) return fail("沒有可以用的顯示卡：" + seen);
         if (@available(macOS 15.0, *)) {} else return fail("要 macOS 15 以後的版本");
         VLOG("顯示卡：%s", seen.c_str());
         auto* D = new MDev; D->d = d; D->vk = this; D->q = [d newCommandQueue]; D->fence = [d newFence]; NSError* e = nil; D->res = [d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&e]; if (!D->res) { delete D; return fail("常駐清單建不起來"); }
         [D->q addResidencySet:D->res]; dev = (VkDevice)D; name = d.name.UTF8String; tsPeriod = 1; scratchAlign = 256; budgetCap = (VkDeviceSize)(freeOnDevice() * 0.85); if (const char* m = getenv("I2M_VRAM_MB")) budgetCap = (VkDeviceSize)atoll(m) << 20;
-        sliceMs = 25; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m);
+        soft = !d.supportsRaytracing || (getenv("I2M_SOFT") && atoi(getenv("I2M_SOFT"))); sliceMs = 25; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m);
+        if (!d.supportsRaytracing) LOG("這張顯示卡（%s）沒有光追電路：改用自己走包圍盒樹的方法，畫面一樣，會慢很多", name.c_str());
     }
-    vkDeviceWaitIdle = okDev; vkCreateShaderModule = mCreateShaderModule; vkDestroyShaderModule = mDestroyShaderModule; vkCreateComputePipelines = mCreateComputePipelines; vkDestroyPipeline = mDestroyPipeline;
+    vkDeviceWaitIdle = mDeviceWaitIdle; vkCreateShaderModule = mCreateShaderModule; vkDestroyShaderModule = mDestroyShaderModule; vkCreateComputePipelines = mCreateComputePipelines; vkDestroyPipeline = mDestroyPipeline;
     vkCreateDescriptorSetLayout = mCreateDescriptorSetLayout; vkDestroyDescriptorSetLayout = mDestroyDescriptorSetLayout; vkCreatePipelineLayout = mCreatePipelineLayout; vkDestroyPipelineLayout = mDestroyPipelineLayout;
     vkCreateDescriptorPool = mCreateDescriptorPool; vkDestroyDescriptorPool = mDestroyDescriptorPool; vkAllocateDescriptorSets = mAllocateDescriptorSets; vkUpdateDescriptorSets = mUpdateDescriptorSets; vkCreateSampler = mCreateSampler; vkDestroySampler = mDestroySampler;
     vkCreateFence = mCreateFence; vkDestroyFence = mDestroyFence; vkResetFences = mResetFences; vkWaitForFences = mWaitForFences; vkGetFenceStatus = mGetFenceStatus; vkAllocateCommandBuffers = mAllocateCommandBuffers; vkFreeCommandBuffers = mFreeCommandBuffers;
@@ -256,6 +262,7 @@ bool Vk::init(std::string* err) {
     return true;
 }
 void Vk::destroy() { if (!dev) return; MDev* D = dv(dev); [D->q removeResidencySet:D->res]; delete D; dev = VK_NULL_HANDLE; }
+f64 Vk::gpuMs(VkFence f) const { return as<MFence>(f)->ms; }
 VkDeviceSize Vk::freeOnDevice() const { MDev* D = dv(dev); const u64 a = D->d.recommendedMaxWorkingSetSize, b = D->d.currentAllocatedSize; return a > b ? a - b : 0; }
 Buf Vk::buffer(VkDeviceSize size, VkBufferUsageFlags usage, MemKind kind) {
     Buf r; r.size = mmax<VkDeviceSize>(size, 16); auto* m = new MBuf; m->size = r.size; r.b = (VkBuffer)m;

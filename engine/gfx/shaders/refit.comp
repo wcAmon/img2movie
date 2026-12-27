@@ -1,0 +1,28 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+// 會動的網格（人物、布、髮絲）在沒有光追電路的顯示卡上：樹的排法不變，把這一格的三角形照樹葉的順序抄好，再從最底層往上重算包圍盒。
+layout(local_size_x = 64) in;
+const uint S_NONE = 0xffffffffu, S_LEAF = 0x80000000u;               // 和 engine/gfx/soft.h 一樣
+struct Node { vec4 lx, hx, ly, hy, lz, hz; uvec4 c; };
+struct Tri { vec3 a, b, c; uint prim; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer NodeBuf { Node v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer TriBuf { Tri v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer PosBuf { vec3 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer IdxBuf { uint v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Par { NodeBuf n; TriBuf t; PosBuf p; IdxBuf i; };
+layout(push_constant, scalar) uniform PC { Par p; uint mode, first, count, pad; } pc;      // mode 0：三角形；1：這一層的節點
+void main() {
+    uint k = gl_GlobalInvocationID.x; if (k >= pc.count) return; k += pc.first; Par P = pc.p;
+    if (pc.mode == 0u) { uint q = P.t.v[k].prim * 3u; P.t.v[k].a = P.p.v[P.i.v[q]]; P.t.v[k].b = P.p.v[P.i.v[q + 1u]]; P.t.v[k].c = P.p.v[P.i.v[q + 2u]]; return; }
+    Node n = P.n.v[k];
+    for (uint j = 0u; j < 4u; j++) {
+        uint r = n.c[j]; if (r == S_NONE) continue; vec3 lo = vec3(1e30), hi = vec3(-1e30);
+        if ((r & S_LEAF) != 0u) for (uint i = r & 0x07ffffffu, e = i + (r >> 27 & 15u); i <= e; i++) { Tri t = P.t.v[i]; lo = min(lo, min(t.a, min(t.b, t.c))); hi = max(hi, max(t.a, max(t.b, t.c))); }
+        else { Node q = P.n.v[r]; lo = vec3(min(min(q.lx.x, q.lx.y), min(q.lx.z, q.lx.w)), min(min(q.ly.x, q.ly.y), min(q.ly.z, q.ly.w)), min(min(q.lz.x, q.lz.y), min(q.lz.z, q.lz.w))); hi = vec3(max(max(q.hx.x, q.hx.y), max(q.hx.z, q.hx.w)), max(max(q.hy.x, q.hy.y), max(q.hy.z, q.hy.w)), max(max(q.hz.x, q.hz.y), max(q.hz.z, q.hz.w))); }
+        n.lx[j] = lo.x; n.ly[j] = lo.y; n.lz[j] = lo.z; n.hx[j] = hi.x; n.hy[j] = hi.y; n.hz[j] = hi.z;
+    }
+    P.n.v[k] = n;
+}
