@@ -27,7 +27,7 @@ description: 用 img2movie 把一張圖（照片、畫、插圖）或一段描�
 
 每一輪都是同一個動作：**改一類東西 → `check` → `look --compare` → 真的打開圖看（`out/look.png`；好幾個時刻寫 `--t "0 2 4"`，好幾個機位把 `--cam` 寫好幾次，加 `--sheet` 會拼成一張）→ 寫下最不像的三個地方 → 改最大的那個。** 不要一次改很多再看，不要沒看圖就說做好了。
 
-**先找一個最像的例子**，打開它的 `film.json` 和 `notes.md`：正面的店門口 `examples/cinema`、有人走路的街 `examples/street`、照一張人物圖做 `examples/runner`；其他的在 `pieces.md`〈先抄這些〉。
+**先找一個最像的例子**，打開它的 `film.json` 和 `notes.md`：正面的店門口 `examples/cinema`、有人走路的街 `examples/street`、照一張人物圖做 `examples/runner`、好幾個人各自走進來做事 `films/restaurant`；其他的在 `pieces.md`〈先抄這些〉。
 
 鏡頭看不到的背面先不用做。（要讓人走進去的場景，最後要補，見 [`walkin`](../walkin/SKILL.md)。）
 
