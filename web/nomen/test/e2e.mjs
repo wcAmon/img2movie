@@ -78,8 +78,6 @@ add("協定：四份大的都傳到一半，剛重開就進場", () => inRoom(as
 }));
 add("協定：鏡頭只有自己看得到", () => inRoom(async (H) => { await sendScene(H, scene("blender"), { fast: true }); const a = talker(H, "u1", {}), b = talker(H, "u2", {}), cam = { name: "鏡頭", t: 1, pic: "x".repeat(2000) }; for (let i = 0; i < 18; i++) ok((await a.say({ op: "cam", id: "blender", k: "c" + i, d: cam }))[0].t === "ok", "存不了"); ok((await a.say({ op: "cam", id: "blender", k: "c99", d: cam }))[0].why === "CAMS", "沒有上限"); ok((await a.say({ op: "cams", id: "blender" })).filter((m) => m.t === "cam").length === 18, "拿不回來"); ok((await a.say({ op: "open", id: "blender" })).some((m) => m.t === "cams" && m.n === 18), "打開時沒說有幾個"); ok((await b.say({ op: "cams", id: "blender" })).length === 1, "看到別人的鏡頭"); await a.say({ op: "uncam", id: "blender", k: "c0" }); ok(H.sql("SELECT COUNT(*) AS n FROM x_cam")[0].n === 17, "刪不掉"); clean(H); }));
 
-(await import("./evil.mjs")).default({ add, ok, wait, until, inRoom, talker, tiny, temp, clean, whole, worst, scene, sendScene, readScene, DIR });      // 找麻煩的訪客（名字都是「惡意」開頭）
-
 // ── 瀏覽器 ──
 const pw = KINDS.length && createRequire(path.join(process.env.PLAYWRIGHT_DIR || ".", "/"))("playwright"), browsers = {};
 const inBrowser = (name, scenes, f, net = { rtt: 40, rate: 12.5e6 }) => { for (const k of KINDS) add(`${k}：${name}`, async (port) => {
@@ -90,6 +88,8 @@ const inBrowser = (name, scenes, f, net = { rtt: 40, rate: 12.5e6 }) => { for (c
 const playing = (r) => r.waitForFunction(() => window.scene && document.querySelector("#load").classList.contains("off"), null, { timeout: 60000 }), text = (r, s) => r.evaluate((s) => { const e = document.querySelector(s); return e && !e.closest("[hidden]") ? e.textContent : ""; }, s), card = (r, t) => r.click(`.card:has(.name:text-is("${t}"))`);
 // 右上角 52×52 不能有任何可以按的東西，畫面不能左右捲
 const corner = (r, extra = 0) => r.evaluate((x) => { for (let i = 2; i < 52 + x; i += 6) for (let j = 2; j < 52; j += 6) { const e = document.elementFromPoint(innerWidth - i, j); if (e && e.closest("button,input,a,h1,p")) return e.outerHTML.slice(0, 120); } return document.documentElement.scrollWidth > innerWidth + 1 ? "畫面比螢幕寬" : ""; }, extra);
+
+(await import("./evil.mjs")).default({ add, ok, wait, until, inRoom, inBrowser, talker, tiny, temp, clean, whole, worst, scene, sendScene, readScene, text, card, playing, DIR });      // 找麻煩的訪客、壞掉的場景（名字都是「惡意」開頭）
 
 inBrowser("大廳、播放、存鏡頭、存圖片、分享、回大廳", ["people", "blender", "ruins"], async ({ H, visit }) => {
   const p = await visit(), r = p.room(); await r.waitForFunction(() => document.querySelectorAll(".card img:not([hidden])").length === 3 && [...document.querySelectorAll(".card img")].every((i) => i.naturalWidth >= 640)); await wait(500); await p.shot("大廳"); ok(await text(r, "#manage") === "", "一般訪客看到了場景管理"); ok(!(await corner(r, 30)), "大廳右上角：" + await corner(r, 30)); ok((await text(r, ".card .long")) === "32 秒", "長度不對");

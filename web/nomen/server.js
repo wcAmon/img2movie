@@ -48,6 +48,8 @@ const plain = (s) => /[^\x00-\x7f]/.test(s) ? s.replace(/[^\x00-\x7f]/g, (c) => 
 const wide = (x) => JSON.stringify(x).length;                                 // 一則訊息幾個位元組（只有 ASCII 的時候才對）
 
 async function prepare() { if (ready) return; await batch(SCHEMA.map((s) => q(s))); ready = true; }
+// 資料庫還有幾頁（一頁 4 KiB，差不多一列）可以用：全部的上限，減掉已經用的，再留下鏡頭之後會長到的。查不到就只看列數
+async function space() { const r = await one("SELECT (SELECT max_page_count FROM pragma_max_page_count()) - (SELECT page_count FROM pragma_page_count()) + (SELECT freelist_count FROM pragma_freelist_count()) AS n, (SELECT COUNT(*) FROM x_cam) AS cams").catch(() => null); return r && r.n !== null ? r.n - Math.max(0, MOST.camsAll - r.cams) - 40 : Infinity; }
 async function count() { if (held < 0) held = (await one("SELECT COUNT(*) AS n FROM piece")).n; return held; }
 
 // ── 大廳的清單 ── 每個場景一張卡片，上架的時候就做好；整份清單也留在記憶體裡，上架、刪掉、排順序才重做
@@ -59,7 +61,7 @@ function card(id, title, m, bytes, at) {
   return q("INSERT OR REPLACE INTO x_card(scene, at, j, w, cover, size) VALUES(?, ?, ?, ?, ?, ?)", id, at, j, w, c.cover, c.size);
 }
 async function shelves() {
-  if (shelf) return shelf; let whole = false; for (let k = 0; k < 4; k++) { const old = await all("SELECT id, title, meta, bytes, at FROM scene WHERE NOT EXISTS (SELECT 1 FROM x_card WHERE scene = scene.id AND at = scene.at AND w <= ?) LIMIT 3", WIDE); if (!old.length) { whole = true; break; } await batch(old.map((s) => card(s.id, s.title, json(s.meta, {}), s.bytes, s.at))); if (late()) break; }      // 以前的版本放的場景沒有卡片，或是太長：補上，來不及的下一次再補
+  if (shelf) return shelf; let whole = false; for (let k = 0; k < 4; k++) { const old = await all("SELECT id, title, meta, bytes, at FROM scene WHERE NOT EXISTS (SELECT 1 FROM x_card WHERE scene = scene.id AND at = scene.at AND w <= ?) LIMIT 3", WIDE); if (!old.length) { whole = true; break; } try { await batch(old.map((s) => card(s.id, s.title, json(s.meta, {}), s.bytes, s.at))); } catch (e) { if (!/full/.test(e.message)) throw e; whole = true; break; } if (late()) break; }      // 以前的版本放的場景沒有卡片，或是太長：補上，來不及的下一次再補；資料庫滿了補不進去，就先給有的（屋主才進得來刪東西）
   const parts = [[]], pics = []; let n = 0, size = 0; for (const c of await all("SELECT j, w, cover, size FROM scene AS s JOIN x_card AS c ON c.scene = s.id AND c.at = s.at ORDER BY s.ord, s.at DESC")) { if (size + c.w > 52000) break; if (n + c.w > 11800) { parts.push([]); n = 0; } parts[parts.length - 1].push(c.j); n += c.w + 1; size += c.w + 1; if (c.cover) pics.push([c.cover, c.size]); }
   const S = { parts: parts.map((p) => `[${p.join(",")}]`), pics, size: size + parts.length * 130 }; if (whole) shelf = S; else news = true; return S;
 }
@@ -144,12 +146,14 @@ async function begin(k, of) {
   const now = await one("SELECT (SELECT COUNT(*) FROM scene WHERE id <> ?) AS scenes, (SELECT COUNT(*) FROM x_job WHERE id <> ?) AS jobs, (SELECT meta FROM scene WHERE id = ?) AS meta", id, id, id); if (now.scenes >= MOST.scenes || now.jobs >= MOST.jobs) return "MANY";
   const about = typeof D.about === "string" ? D.about : json(now.meta, {}).about, meta = { about: clean(about, 600), cover: N.cover ? D.cover : "", x_cover: N.cover, x_sec: Math.max(0, Math.min(3600, Number(D.sec) || 0)), x_key: k }; for (const [o, J] of jobs) if (J.id === id) jobs.delete(o);      // 同一個場景的另一個檔傳到一半：這一份取代它（一樣的包都還在，會接著用）
   await batch([q("INSERT INTO x_job(id, k, title, list, meta, pieces, bytes, at) SELECT ?, ?, ?, json_extract(d, '$.list'), ?, json_extract(d, '$.pieces'), ?, ? FROM x_dir WHERE k = ? AND i = -1 ON CONFLICT(id) DO UPDATE SET k = excluded.k, title = excluded.title, list = excluded.list, meta = excluded.meta, pieces = excluded.pieces, bytes = excluded.bytes, at = excluded.at", id, k, title, JSON.stringify(meta), N.bytes, Date.now(), k)]);
-  const J = await jobOf(k); let more = J.left; for (const [o, x] of jobs) if (o !== k) more += x.left; if (await count() + more > MOST.rows) { await forget(k); return "FULL"; } return "";
+  const J = await jobOf(k); let more = J.left; for (const [o, x] of jobs) if (o !== k) more += x.left;
+  if (await count() + more > MOST.rows || more * 1.02 + D.w / 4096 + N.n / 22 > await space()) { await forget(k); return "FULL"; } return "";      // 目錄上架時會再抄一份，每一包在 uses 裡佔一百多個位元組
 }
 // 收下幾列：只看列數、長度、用的字，內容頁面上傳前已經核對過（下載的人收到還會再核對一次）
 async function put(p, m, say) {
   const J = await jobOf(m.k); if (!J) return gone(m, say); const st = [], fresh = [];
   for (const r of Array.isArray(m.r) ? m.r.slice(0, 24) : []) { const i = int(r && r[0], 0, J.P.length - 1), P = J.P[i], s = P ? int(r[1], 0, rowsOf(P[1]) - 1) : -1, d = r && r[2]; if (s < 0 || typeof d !== "string" || d.length !== wideOf(sizeOf(P[1], s)) || !TEXT.test(d)) return say({ t: "no", why: "ROW" }); const id = i * 1024 + s; land(J, id); if (has(J, id)) continue; st.push(q("INSERT OR IGNORE INTO piece(hash, seq, data) VALUES(?, ?, ?)", P[0], s, d)); fresh.push(id); }
+  if (await count() + st.length > MOST.rows) return say({ t: "no", why: "FULL" });      // 剛重開的時候，別人傳到一半的還沒算進去：這裡一定擋得住
   for (const a of await batch(st)) if (held >= 0) held += a.meta.changes; for (const id of fresh) { if (has(J, id)) continue; J.sure = false; const i = id >> 10; let g = J.got.get(i); if (!g) J.got.set(i, g = new Uint8Array(1024)); g[id & 1023] = 1; J.left--; if (++J.have[i] >= rowsOf(J.P[i][1])) J.got.delete(i); }      // 同一列在一則裡可能出現兩次（兩個人快傳完時互相幫忙）：只能算一次，不然會跳過 0，永遠不上架
   await more(p, m, say, J, (J.out.get(p.id) || 0) <= LEND / 2 ? LEND / 2 : 0);
 }

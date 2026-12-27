@@ -15,7 +15,7 @@ export function crowded(H, { scenes = 40, jobs = 4 } = {}) {
   for (let j = 0; j < jobs; j++) { const P = Array.from({ length: 800 }, (_, i) => [hex(20000 + j * 1000 + i), 3000 + (i % 7) * 900]); all([["INSERT INTO x_job(id, k, title, list, meta, pieces, bytes, at) VALUES(?, ?, ?, '{}', '{}', ?, 7, ?)", "job" + j, hex(700 + j), title, JSON.stringify(P), Date.now()], ...P.slice(0, 400).flatMap(([h, n]) => put(h, n, 1))]); } return big;
 }
 
-export default ({ add, ok, inRoom, talker, clean, scene, sendScene }) => {
+export default ({ add, ok, wait, until, inRoom, inBrowser, talker, tiny, temp, clean, scene, sendScene, text, card, playing }) => {
   const calm = (H) => { ok(H.serverState === "up", "房間的程式被停掉了"); clean(H); }, first = (H) => H.sql("SELECT hash FROM uses ORDER BY hash LIMIT 1")[0].hash;
 
   add("惡意：一個人連送二十則很多層的，房間不會停", () => inRoom(async (H) => {      // 平台把一千九百層的陣列變成文字要一百多毫秒：以前連送三則整個房間就停了
@@ -49,5 +49,13 @@ export default ({ add, ok, inRoom, talker, clean, scene, sendScene }) => {
     { const b = talker(H, "first", {}); await H.idle(); b.b.leave(); await H.idle(); } const big = crowded(H, { scenes: 20, jobs: 0 }); await H.restart(); const w = talker(H, "w", {}), g = talker(H, "v", {}), G = []; await H.idle();      // 清單的卡片一次只補幾張：前面幾次都還沒補完，補完了要告訴大家
     for (let i = 0; i < 12; i++) G.push((await g.say({ op: "get", r: big.slice(20 + i * 5, 25 + i * 5).map(([h]) => [h, 0, 9]) })).reduce((a, m) => a + (m.r || []).length, 0)); ok(G.every((n) => n >= 8), "收場景的人沒收到：" + G); await g.say({ op: "get", r: [[big[0][0], 0, 1]] });
     const M = w.b.msgs().filter((m) => m.t === "cat"), last = M.slice(M.findLastIndex((m) => !m.k)); ok(last.length === last[0].of && last.flatMap((m) => JSON.parse(m.j)).length === 20, "在大廳的人沒有收到補齊的清單"); calm(H);
+  }));
+
+  add("資料庫快滿了：放不下的一開始就說，滿了也一樣進得來、刪得掉", () => inRoom(async (H) => {      // 以前只數場景的列，不算目錄和鏡頭：收到一半資料庫就滿了，之後每一則都出錯，頁面一直重試
+    await sendScene(H, scene("blender"), { fast: true }); const text = "0123456789".repeat(400), put = (n, sql, f) => { H.sql("BEGIN"); for (let i = 0; i < n; i++) H.sql(sql, ...f(i)); H.sql("COMMIT"); }, pages = () => H.sql("SELECT page_count - freelist_count AS n FROM pragma_page_count(), pragma_freelist_count()")[0].n;
+    put(30, "INSERT INTO scene(id, title, list, meta, bytes, ord, at) VALUES(?, 'x', ?, '{}', 1, ?, ?)", (i) => ["s" + i, JSON.stringify({ x: text.repeat(29) }), i + 1, i]); put(1200, "INSERT INTO x_cam(who, scene, k, data, at) VALUES('u' || ?, 'blender', 'c', ?, ?)", (i) => [i, JSON.stringify({ x: text.slice(0, 3800) }), i]); const n = Math.max(0, 12640 - pages()); put(n, "INSERT INTO piece(hash, seq, data) VALUES('f00000000000000000000000', ?, ?)", (i) => [i, text]); H.sql("INSERT INTO uses(scene, hash) VALUES('s1', 'f00000000000000000000000')"); await H.restart(); ok(H.sql("SELECT COUNT(*) AS n FROM piece")[0].n < 10600, "這一項要列數還沒滿、資料庫先滿"); const F = temp("full.i2m", tiny("full", "放不下的", [960000]));
+    let why = ""; await sendScene(H, F, { fast: true }).catch((e) => { why = e.message; }); ok(why === "FULL", "放不下的也開始收：" + why); clean(H);
+    H.sql("DELETE FROM x_card"); try { for (let i = 0; ; i++) H.sql("INSERT INTO piece(hash, seq, data) VALUES('f00000000000000000000000', ?, ?)", 20000 + i, text.slice(0, i % 2 ? 4000 : 10)); } catch { /* 真的滿了 */ } await H.restart(); const g = talker(H, "v", {}), o = talker(H, "owner", { operator: true }); await H.idle(); ok(g.b.msgs()[0]?.t === "hi", "滿了就進不來"); ok((await g.say({ op: "open", id: "blender" })).some((m) => m.t === "d"), "滿了就打不開場景");
+    H.logs.length = 0; ok((await o.say({ op: "del", id: "s1" })).at(-1).t === "ok", "滿了就刪不掉"); for (let i = 0; i < 400 && (await o.say({ op: "room" })).at(-1).tidy; i++); await sendScene(H, F, { fast: true }); clean(H);
   }));
 };

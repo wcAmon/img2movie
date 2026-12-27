@@ -16,6 +16,7 @@ const ROWS = /^\s*(select|with|values|explain)\b|\breturning\b/i;
 
 export function openD1(file, { wal = true, over = () => false } = {}) {      // over：這個 callback 的時間用完了沒有。用完了，平台連查詢都不讓做
   const raw = new DatabaseSync(file);
+  raw.exec(`PRAGMA max_page_count = ${DB_LIMITS.size / 4096}`);      // 平台就是這樣擋 50 MB 的：滿了，寫進去的那一句會出錯
   raw.exec("PRAGMA busy_timeout = 3000"); if (wal) raw.exec("PRAGMA journal_mode = WAL");      // 同一個檔會有兩個行程開著：server.js 那邊和測試這邊
   // 這個 callback 用掉多少：roomhost 在每個 callback 開始前歸零
   const use = { queries: 0, ms: 0, slow: 0, enabled: true };
