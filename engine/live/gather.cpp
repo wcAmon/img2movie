@@ -81,13 +81,19 @@ void focusLive(Film& F, LiveSrc& S, const WalkMap& W, const LiveGather& o) {
         LiveSrcModel& M = S.models[m]; if (M.clear || M.limbs.size() > 1 || M.f.count() || M.solid.idx.empty() || of[m].empty() || eye.empty()) continue; f32 big = 1e-6f; for (auto* t : of[m]) big = mmax(big, len(t->xf.col(0)));
         const size_t n = thicken(M.solid, 0.003f / big, [&](const std::vector<u32>& T) {
             const u32 k0 = M.solid.aux[M.solid.idx[T[0]]] & 255, k = k0 < M.kinds.size() ? M.kinds[k0] : 0u; if (liveClear(k) || k == K_HAIR || k == K_LEAF || k == K_GRASS || k == K_PETAL) return false;
-            std::vector<f32> sum; f32 all = 0; for (u32 i : T) { const Vec3 a = M.solid.p[M.solid.idx[i]]; all += len(cross(M.solid.p[M.solid.idx[i + 1]] - a, M.solid.p[M.solid.idx[i + 2]] - a)); sum.push_back(all); } const size_t I = mmin<size_t>(of[m].size(), 4); auto ask = [&](size_t Q) { std::atomic<int> all{0}, see{0};
+            std::vector<f32> sum; f32 all = 0; for (u32 i : T) { const Vec3 a = M.solid.p[M.solid.idx[i]]; all += len(cross(M.solid.p[M.solid.idx[i + 1]] - a, M.solid.p[M.solid.idx[i + 2]] - a)); sum.push_back(all); } const size_t I = mmin<size_t>(of[m].size(), 4);
+            auto spot = [&](u32 h, const Mat34& x, Vec3& p, Vec3& g) {        // 這一片上隨便一點，和它的正面朝哪
+                const u32 i = T[mmin(T.size() - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), sum.back() * hashf(h)) - sum.begin()))], *t = &M.solid.idx[i]; f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v;
+                const Vec3 a = M.solid.p[t[0]]; p = x.pt(a + (M.solid.p[t[1]] - a) * u + (M.solid.p[t[2]] - a) * v); g = norm(x.nrm(M.solid.n[t[0]] + M.solid.n[t[1]] + M.solid.n[t[2]])); };
+            auto from = [&](Vec3 e, Vec3 p, Vec3 g) { const Vec3 d = e - p; const f32 l = len(d); return dot(d, g) > -0.12f * l ? -1 : B.ray(p - g * 0.0005f, d / mmax(l, 1e-4f), l - 0.05f).ok() ? 0 : 1; };      // 這隻眼睛從背面看不看得到這一點：-1 不在背面。只往後退半公釐：退多了，紙和薄字（一兩公釐厚）的背面會從正面穿出去，被當成單片的殼
+            auto put = [&](size_t q) -> const Mat34& { return of[m][q % I * of[m].size() / I]->xf; }; std::vector<u32> who; auto ask = [&](size_t Q) { std::atomic<int> all{0}, see{0}; who.assign(Q * I, ~0u);      // who：每一點被哪隻眼睛看到
             parallelFor(Q * I, [&](size_t q) {
-                const Mat34& x = of[m][q % I * of[m].size() / I]->xf; const u32 h = hash3((u32)q, (u32)m, 21), i = T[mmin(T.size() - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), sum.back() * hashf(h)) - sum.begin()))], *t = &M.solid.idx[i]; f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v;
-                const Vec3 a = M.solid.p[t[0]], p = x.pt(a + (M.solid.p[t[1]] - a) * u + (M.solid.p[t[2]] - a) * v), g = norm(x.nrm(M.solid.n[t[0]] + M.solid.n[t[1]] + M.solid.n[t[2]]));
-                for (u32 e = 0; e < 24; e++) { const Vec3 d = eye[hash3(h, e, 5) % eye.size()] - p; const f32 l = len(d); if (dot(d, g) > -0.12f * l) continue; all++; if (!B.ray(p - g * 0.0005f, d / mmax(l, 1e-4f), l - 0.05f).ok()) see++; } }, 8); return all ? (f32)see / (f32)all : 0.0f; };      // 只往後退半公釐：退多了，紙和薄字（一兩公釐厚）的背面會從正面穿出去，被當成單片的殼
+                const u32 h = hash3((u32)q, (u32)m, 21); Vec3 p, g; spot(h, put(q), p, g);
+                for (u32 e = 0; e < 24; e++) { const u32 k = hash3(h, e, 5) % (u32)eye.size(); const int w = from(eye[k], p, g); if (w < 0) continue; all++; if (w) see++, who[q] = k; } }, 8); return all ? (f32)see / (f32)all : 0.0f; };
+            // 走得進去的小屋，天花板是單片的：站在屋裡整片都看得到，可是外面的空地大，屋裡的眼睛佔不到 2%。所以再問看得到的那幾隻眼睛：有一隻從背面看得到這一片的三成，就要做成兩層。從石縫裡看，一次只看得到一小條
+            auto wide = [&]() { std::vector<u32> L; for (u32 q = 0; q < (u32)who.size(); q++) if (who[q] != ~0u) L.push_back(q); for (size_t k = 0; k < mmin<size_t>(L.size(), 16); k++) { const u32 q = L[k * L.size() / mmin<size_t>(L.size(), 16)]; int n = 0; for (u32 i = 0; i < 64; i++) { Vec3 p, g; spot(hash3(i, q, 23), put(q), p, g); n += from(eye[who[q]], p, g) > 0; } if (n >= 20) return true; } return false; };
             // 站在背後的眼睛，有幾分之幾看得到。單片的布、燈罩、紙是 6% 以上；石牆、櫃子是實心的，只是有縫，1% 以下。不能數「有哪隻眼睛看得到的點」：一整面石牆有 5% 的點剛好從縫裡看得到，會整面做成兩層，黑的那層減面後戳到前面，像破了洞
-            const f32 near = ask(48); return near > 0.1f || (near > 0 && ask(480) > 0.02f); });
+            const f32 near = ask(48); return near > 0.1f || (near > 0 && (ask(480) > 0.02f || wide())); });
         two += n; if (!n) continue; if (byName.count(M.name)) byName[M.name]->mesh = M.solid; if (o.verbose) printf("  開口的薄殼做成兩層：%s，%zu 片\n", M.name.c_str(), n); }
       if (two) { p.clear(); idx.clear(); worldTris(S, p, idx, nullptr); B.build(p, idx); } }
     for (size_t m = 0; m < S.models.size(); m++) {

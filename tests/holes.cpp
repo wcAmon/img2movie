@@ -44,6 +44,15 @@ TEST(hole_wall, "打包 石塊疊的牆、鋪地的石頭、空心的石牆，�
     CHECK(seen == 6, "只找到 %d 種東西", seen);
 }
 
+TEST(hole_ceiling, "打包 走得進去的小屋，天花板是單片的：外面的空地再大，也要做成裡外兩層") {
+    // 站在屋裡，整片天花板都看得到背面；可是眼睛可能在的地方多半在外面，看得到的不到 2%，會被當成「實心的，只是有縫」。只剩一層的話，屋裡看到的天花板就用上面曬太陽那一面的光，亮五倍
+    std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0,"size":50},"explore":{"area":[-15,-15,15,15]},"shots":[{"name":"一","from":0,"to":1,"at":[3.2,1.6,7],"look":[0,1.6,0],"fov":50}],"models":{
+        "牆":{"make":"shape","parts":[{"box":[5.2,4,0.2],"at":[0,2,-2]},{"box":[0.2,4,4],"at":[-2.5,2,0]},{"box":[0.2,4,4],"at":[2.5,2,0]},{"box":[2,4,0.2],"at":[-1.5,2,2]},{"box":[2,4,0.2],"at":[1.5,2,2]},{"box":[1.02,1.9,0.2],"at":[0,3.05,2]}]},"天花板":{"make":"shape","parts":[{"sheet":[4.8,3.8],"at":[0,3.95,0]}]}},"place":[{"model":"牆"},{"model":"天花板"}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S; LiveGather o; viewLive(F, S); gatherLive(F, S, o); std::map<std::string, f64> area; for (auto& M : S.models) area[M.name] = areaOf(M.solid); focusLive(F, S, walkLive(F, S), o); int seen = 0;
+    for (auto& M : S.models) if (const f64 more = areaOf(M.solid) / mmax(1e-9, area[M.name]); M.name == "天花板") { CHECK(more > 1.7, "天花板只有一層（面積 %.2f 倍）", more); seen++; } else if (M.name == "牆") { CHECK(more < 1.1, "牆是實心的，卻做成兩層（面積 %.2f 倍）", more); seen++; } CHECK(seen == 2, "只找到 %d 種東西", seen);
+}
+
 TEST(hole_strip, "顯示卡 打包 兩塊板子蓋住大半面牆：中間露出來的那一條，打包後和直接烘的一樣亮") {
     // 板子離牆一、兩公分，或像《電影院門口》的相框，背板貼著牆；中間露出十三公分多。切細的額度給得很小，像《電影院門口》那樣切到最粗的一級：最細十五公分，中間那一條可能一個頂點都沒有
     for (const char* gap : {"0.02", "0.01", "相框"}) {
