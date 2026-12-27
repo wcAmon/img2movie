@@ -1,6 +1,7 @@
 #include "people.h"
 #include "../live/source.h"
 #include "page.h"
+#include <algorithm>
 
 namespace i2m {
 namespace {
@@ -25,13 +26,13 @@ void People::build(const std::vector<f32>& mats, u32 castMat) {               //
     }
     face(mats); f64 gd = 0; for (size_t i = 0; i < C.hairs.size(); i++) { const CastHair& h = C.hairs[i]; Hair q{}; q.mat = h.mat + castMat; q.mat2 = h.mat2 + castMat; q.pts = (int)h.pts; q.segs = (int)h.segs; q.bone = (int)h.bone; q.clump = h.clump; q.wave = h.waveLen; q.width = q.w = h.shown(); q.taper = h.taper; q.guide = gd; q.root = (f64)Rt_.size(); q.count = h.count; q.actor = h.actor; q.lit = gh[i]; for (size_t k = 0; k < h.n.size(); k++) Rt_.push_back(Vec4(h.n[k], h.len[k])); gd += (f64)h.rest.size(); for (f32 l : h.len) q.seg += l; q.seg /= fmax(1, (f64)h.len.size()) * q.segs; hairs.push_back(q); }
 }
-// 臉上兩個光照不進去、打包時的點又太少的地方：嘴裡（找出嘴唇正中間的上下兩點，之後每一格看張開多少）、鼻孔（塗成深色的那幾點，記在顏色的第四格：光剩幾成）
+// 臉上兩個光照不進去、打包時的點又太少的地方：嘴裡（嘴唇正中間的上下兩點，之後每一格看張開多少）、鼻孔（塗成深色的那幾點，記在顏色的第四格：光剩幾成）
 void People::face(const std::vector<f32>& mats) {
-    lips_.assign(C.actors.size(), Lips()); std::vector<f32> best(C.actors.size(), 0.02f); auto L = [](u32 c) { return luma(Vec3(srgbToLin((c & 255) / 255.0f), srgbToLin((c >> 8 & 255) / 255.0f), srgbToLin((c >> 16 & 255) / 255.0f))); };
+    lips_.assign(C.actors.size(), Lips()); auto L = [](u32 c) { return luma(Vec3(srgbToLin((c & 255) / 255.0f), srgbToLin((c >> 8 & 255) / 255.0f), srgbToLin((c >> 16 & 255) / 255.0f))); };
     for (size_t i = 0; i < parts.size(); i++) {
-        const Part& P = parts[i]; if (P.cloth || (size_t)P.actor >= lips_.size()) continue; const Mesh& M = C.parts[i].mesh; const Vec3 h = C.actors[(size_t)P.actor].at; std::vector<u32> up, low, nose; std::vector<f32> tone;      // 靜止的時候臉朝 -z，h 在兩眼中間
-        for (u32 v = 0; v < (u32)M.p.size(); v++) { CastVtx& q = Vb_[P.first + v]; if (castGroup((u32)mats[(P.mat + (q.aux & 255)) * 24 + 20], &mats[(P.mat + (q.aux & 255)) * 24]) != 6) continue; q.c |= 0xff000000u; const Vec3 d = q.p - h; if (fabsf(d.x) > 0.05f || d.y > 0 || d.y < -0.12f || d.z > 0.03f) continue; tone.push_back(L(q.c)); if (fabsf(d.x) < 0.022f && d.y > -0.065f && d.y < -0.02f) nose.push_back(P.first + v); if ((q.aux >> 16 & 255) > 100 && fabsf(d.x) < 0.012f) { if (M.n[v].y < -0.2f) up.push_back(v); else if (M.n[v].y > 0.2f) low.push_back(v); } }
-        for (u32 a : up) for (u32 b : low) { const Vec3 d = M.p[a] - M.p[b]; const f32 s = len(d) + 0.3f * (fabsf(M.p[a].x - h.x) + fabsf(d.x)); if (d.y > -0.002f && s < best[(size_t)P.actor]) { best[(size_t)P.actor] = s; Lips& l = lips_[(size_t)P.actor]; l.part = (int)i; l.up = a; l.low = b; l.shut = len(d); } }
+        const Part& P = parts[i]; if (P.cloth || (size_t)P.actor >= lips_.size()) continue; const Mesh& M = C.parts[i].mesh; std::vector<u8> skin(M.p.size()); for (size_t v = 0; v < skin.size(); v++) { const f32* m = &mats[(P.mat + (M.aux[v] & 255)) * 24]; skin[v] = castGroup((u32)m[20], m) == 6; }
+        const CastFace F = faceOf(M, skin, C.actors[(size_t)P.actor].at); if (F.bone >= 0) { Lips& l = lips_[(size_t)P.actor]; l.bone = F.bone; l.eye = F.eye; if (F.up >= 0) { l.part = (int)i; l.up = (u32)F.up; l.low = (u32)F.low; l.shut = F.shut; } }
+        std::vector<u32> nose; std::vector<f32> tone; for (u32 v = 0; v < (u32)M.p.size(); v++) if (skin[v]) { CastVtx& q = Vb_[P.first + v]; q.c |= 0xff000000u; const Vec3 d = q.p - F.eye; if (F.bone < 0 || fabsf(d.x) > 0.05f || d.y > 0 || d.y < -0.12f || d.z > 0.03f) continue; tone.push_back(L(q.c)); if (fabsf(d.x) < 0.022f && d.y > -0.065f && d.y < -0.02f) nose.push_back(P.first + v); }
         if (tone.size() > 20) { std::nth_element(tone.begin(), tone.begin() + (long)tone.size() / 2, tone.end()); const f32 mid = tone[tone.size() / 2]; for (u32 v : nose) { const f32 k = msmooth(0.3f, 0.85f, L(Vb_[v].c) / mmax(1e-4f, mid)); Vb_[v].c = (Vb_[v].c & 0xffffffu) | (u32)(255 * mlerp(0.08f, 1.0f, k) + 0.5f) << 24; } }
     }
 }
@@ -61,7 +62,7 @@ bool People::pose(f64 t, bool jump) {
         t_ = t; cur_ ^= 1; C.eval((f32)t, now); const size_t B = now.bone.size(), R = (B + 255) / 256 * 256; Bn_.resize(R * 3); memcpy((void*)Bn_.data(), now.bone.data(), B * sizeof(Mat34)); Mv_.resize(now.p.size() * 4); for (size_t v = 0; v < now.p.size(); v++) { memcpy(&Mv_[v * 4], &now.p[v], 12); Mv_[v * 4 + 3] = oct16(now.n[v]); } Gd_.resize(now.guide.size()); for (size_t v = 0; v < Gd_.size(); v++) Gd_[v] = Vec4(now.guide[v], 0);
         rows(bone_[cur_], Bn_.data(), Bn_.size()); if (!Mv_.empty()) rows(move_[cur_], Mv_.data(), now.p.size()); if (!Gd_.empty()) rows(guide_, Gd_.data(), Gd_.size());
     }
-    prev_ = jump || prev_ < 0 ? cur_ : cur_ ^ 1; heads.clear(); mids_.clear(); necks_.clear(); for (auto& a : C.actors) { const Mat34& b = now.bone[(size_t)a.bone]; heads.push_back(D3(b.pt(a.at))); necks_.push_back(D3(b.dir(Vec3(0, -0.2f, 0.01f)))); mids_.push_back(D3(b.pt(a.at + Vec3(0, 0.01f, 0.035f)))); }      // 靜止的時候臉朝 -z，a.at 在兩眼中間往前四公分
+    prev_ = jump || prev_ < 0 ? cur_ : cur_ ^ 1; heads.clear(); mids_.clear(); necks_.clear(); for (size_t i = 0; i < C.actors.size(); i++) { const CastActor& a = C.actors[i]; const bool f = i < lips_.size() && lips_[i].bone >= 0; const Mat34& b = now.bone[(size_t)(f ? lips_[i].bone : a.bone)]; heads.push_back(D3(now.bone[(size_t)a.bone].pt(a.at))); necks_.push_back(D3(b.dir(Vec3(0, -0.2f, 0.01f)))); mids_.push_back(D3(b.pt((f ? lips_[i].eye : a.at) + Vec3(0, 0.01f, 0.035f)))); }      // 靜止的時候臉朝 -z，eye 在兩眼中間往前四公分
     for (Lips& l : lips_) if (l.part >= 0) { const Part& P = parts[(size_t)l.part]; const Mesh& M = C.parts[(size_t)l.part].mesh; auto at = [&](u32 v) { const Vec3 p = v < P.moving ? now.p[P.move + v] : M.p[v]; Vec3 o; for (int e = 0; e < 4; e++) if (M.skin[v].w[e] > 0) o += now.bone[M.skin[v].j[e]].pt(p) * M.skin[v].w[e]; return o; }; const Vec3 a = at(l.up), b = at(l.low); l.at = D3((a + b) * 0.5f); l.open = msmooth(0.0005f, 0.004f, len(a - b) - l.shut); }
     for (auto& h : hairs) { const Vec3* g = &now.guide[(size_t)h.guide]; for (Lock& l : h.locks) { Box3 b; for (u32 i : l.g) for (int k = 0; k < h.pts; k++) b.add(g[i * (u32)h.pts + (u32)k]); const Vec3 m = b.center(); f32 r = 0; for (u32 i : l.g) for (int k = 0; k < h.pts; k++) r = mmax(r, len2(g[i * (u32)h.pts + (u32)k] - m)); l.c = D3(m); l.r = sqrtf(r) + l.more; } } return true;
 }
@@ -78,7 +79,7 @@ void People::points(Prog* p, int most) {
     }
 }
 void People::begin() { bindArray(va_); bind(tBone, bone_[cur_]); bind(tMove, move_[cur_]); bind(tBone0, bone_[prev_]); bind(tMove0, move_[prev_]); bind(tLit, lit_); }
-void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); if (r.kind == 6) { const D3 &h = mids_[(size_t)p.actor], &n = necks_[(size_t)p.actor]; q->set(uHead, h.x, h.y, h.z).set(uNeck, n.x, n.y, n.z); } if (r.kind == 0 || r.kind == 6) { const Lips& l = lips_[(size_t)p.actor]; q->set(uMouth, l.at.x, l.at.y, l.at.z, l.open); } gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
+void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); if (r.kind == 6) { const D3 &h = mids_[(size_t)p.actor], &n = necks_[(size_t)p.actor]; q->set(uHead, h.x, h.y, h.z).set(uNeck, n.x, n.y, n.z); } if (r.kind == 0 || r.kind == 6) { const Lips& l = lips_[(size_t)p.actor]; q->set(uMouth, l.at.x, l.at.y, l.at.z, l.part < 0 ? 2 : l.open); } gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
 void People::ribbon(Prog* p, const Hair& h, const Lock& l, int n, int step) { p->set(uH2, step, l.at, l.from, l.max); gl_drawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((h.segs + step - 1) / step + 1) * 2, n); gCalls++; }
 static void bare() { static u32 none = gl_createVertexArray(); bindArray(none); }      // 沒有頂點資料：每一點都從貼圖拿
 void People::strands(Prog* p) {

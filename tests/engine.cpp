@@ -226,6 +226,12 @@ TEST(w_lens, "引擎 停下來細修的景深：不管疊了幾次，糊掉的�
     for (int n : {4, 8, 16, 32, 64, 128, 256}) { const f64 now = worst(n, lensPt), was = worst(n, [](int i) { const f64 r = sqrt(halton(i + 1, 5)), a = 2 * PI * halton(i + 1, 7); return LensPt{r * cos(a), r * sin(a), 0}; }); LOG("    疊 %d 次：最空的地方剩 %.2f（以前 %.2f）", n, now, was); CHECK(now > 0.5, "疊 %d 次還有縫：最空的地方只剩 %.2f", n, now); }
 }
 
+TEST(w_face, "引擎 看唇色就找得到臉和嘴：跟拍的代表點偏了、記在別的骨頭上也一樣") {
+    Mesh m; std::vector<u8> skin; auto put = [&](Vec3 p, Vec3 n, int lip, bool is, u16 bone) { m.vert(p, norm(n), Vec2(), 0x00ffffff, (u32)lip << 16); Skin4 k; memset(&k, 0, sizeof k); k.j[0] = bone; k.w[0] = 1; m.skin.push_back(k); skin.push_back(is); };
+    for (int i = -5; i <= 5; i++) { const f32 x = i * 0.005f, z = -0.150f + x * x * 20; put(Vec3(x, 1.613f, z), Vec3(0, -0.6f, -0.8f), 255, true, 7); put(Vec3(x, 1.610f, z), Vec3(0, 0.6f, -0.8f), 255, true, 7); put(Vec3(x, 1.623f, z), Vec3(0, 0.3f, -1), 0, true, 7); put(Vec3(x, 0.9f, 0.1f), Vec3(0, 1, 0), 255, false, 2); }      // 嘴唇上下兩排、鼻子底下、不是皮膚的東西
+    const Vec3 real(0, 1.68f, -0.08f); for (const Vec3 at : {real, Vec3(-0.06f, 1.67f, -0.08f), Vec3(-0.07f, 0.06f, -0.04f)}) { const CastFace f = faceOf(m, skin, at); CHECK(f.bone == 7 && len(f.eye - real) < 0.015f, "代表點 %.2f %.2f %.2f：跟著第 %d 根骨頭，臉差了 %.3f 公尺", at.x, at.y, at.z, f.bone, len(f.eye - real)); CHECK(f.up >= 0 && f.low >= 0 && f.up % 4 == 0 && f.low % 4 == 1 && fabsf(m.p[(size_t)mmax(0, f.up)].x) < 0.003f && fabsf(f.shut - 0.003f) < 1e-4f, "嘴：第 %d、%d 點，閉著離 %.4f", f.up, f.low, f.shut); }
+    for (u32& a : m.aux) a = 0; CHECK(faceOf(m, skin, real).bone < 0, "沒有嘴唇就沒有臉");
+}
 TEST(w_eyes, "引擎 在暗處、亮處來回換看法：調亮的曝光不會一次一次疊上去，存好的鏡頭也一樣") {
     Room r; Player& P = r.P; r.land.avg.assign(21 * 4 * 21 * 3, 1.0f); for (int k = 0; k < 21; k++) for (int y = 0; y < 4; y++) for (int i = 0; i < 9; i++) for (int e = 0; e < 3; e++) r.land.avg[(size_t)(((k * 4 + y) * 21 + i) * 3 + e)] = 0.02f;      // 左半邊是樹叢裡面，暗五十倍
     r.person(Vec3(5, 0.5f, 0), 1.6f); P.first.exposure = 2; r.open(GO_WALK); auto stand = [&](f64 x, int frames = 420) { P.me.foot = D3(x, 0.5, 0); P.me.p = D3(x, 0.5 + EYE, 0); P.me.yaw = P.me.pitch = 0; r.put(0, Vec3((f32)x, 0.5f, 0)); r.run(frames); return P.seen.exposure; };
