@@ -85,9 +85,9 @@ TEST(hole_cover, "顯示卡 打包 葉子後面的東西不會變亮；貼在牆
 }
 TEST(hole_probe, "顯示卡 打包 放很多次的樓由空間光點照：牆斜斜切過光點的格子，牆上不會有一塊一塊的暗") {
     { Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } }
-    // 《雨後的巴黎街口》右邊的樓：同一個模型放十次，不在頂點上存光。牆和格子差七度，三十公尺裡一定有光點落在牆的裡面和正好在牆上。上下兩塊疊著、樓底沉進地面：從裡面往上往下看到的都是別的東西的正面，只看「打到幾成背面」會以為沒埋住
-    std::string place; for (int i = 0; i < 9; i++) place += ",{\"model\":\"樓\",\"at\":[" + std::to_string((i % 3 - 1) * 34) + ",0," + std::to_string(-26 - 9 * (i / 3)) + "]}"; std::string e;
-    const Json d = Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":120,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"},"漆":{"from":"paint","color":"#a0a0a0"}},"explore":{"area":[-3,4,3,8]},"models":{
+    // 很長一排的樓：同一個模型放超過二十四次，不在頂點上存光。牆和格子差七度，三十公尺裡一定有光點落在牆的裡面和正好在牆上。上下兩塊疊著、樓底沉進地面：從裡面往上往下看到的都是別的東西的正面，只看「打到幾成背面」會以為沒埋住
+    std::string place; for (int i = 0; i < 30; i++) place += ",{\"model\":\"樓\",\"at\":[" + std::to_string((i % 5 - 2) * 34) + ",0," + std::to_string(-26 - 9 * (i / 5)) + "]}"; std::string e;
+    const Json d = Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":200,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"},"漆":{"from":"paint","color":"#a0a0a0"}},"explore":{"area":[-3,4,3,8]},"models":{
         "樓":{"make":"shape","material":"漆","parts":[{"box":[30,3.2,6],"at":[0,1.3,0],"round":0},{"box":[30,5,6.1],"at":[0,5.3,0],"round":0}]}},"place":[{"model":"樓","at":[0,0,-8],"turn":7})" + place + R"(],"shots":[{"from":0,"to":1,"at":[0,1.6,7],"look":[0,2,-5],"fov":50}]})", &e);
     CHECK(e.empty(), "%s", e.c_str()); Film F; F.world.useCache = false; F.world.simTo = 0.1f; if (!F.open(d, I2M_ROOT)) { CHECK(false, "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來"); return; }
     LiveSrc S; LiveGather o; o.rays = 192; viewLive(F, S); gatherLive(F, S, o); focusLive(F, S, walkLive(F, S), o); CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
