@@ -114,7 +114,7 @@ async function up(p, m, say) {
   if (c && J.meta.cover && J.P[0][0] === J.meta.cover && J.have[0] < rowsOf(J.P[0][1]) && J.P[0][0] !== c[0]) {      // 封面的縮圖是上一個人的瀏覽器做的，還沒傳完就走了：換成這個人的
     J.meta.cover = c[0]; J.meta.x_cover = c[1]; await batch([q("UPDATE x_job SET pieces = json_set(pieces, '$[0]', json(?)), meta = ? WHERE k = ?", JSON.stringify(c), JSON.stringify(J.meta), k)]); jobs.delete(k); J = await jobOf(k);
   }
-  if (!J.left) return finish(p, J, say); back(J, p.id); const x = state(J, p.id, LEND); x.n = J.P.length; say(x);
+  if (J.left <= 0) return finish(p, J, say); back(J, p.id); const x = state(J, p.id, LEND); x.n = J.P.length; say(x);
 }
 // 目錄（{ id, title, about, list, cover, pieces: [[雜湊, 位元組數]…] }）：一段一段存進資料庫，到齊了由資料庫自己接起來、檢查：一千包的目錄有十萬個字，搬進來看一遍就超時了
 async function dir(p, m, say) {
@@ -138,9 +138,10 @@ async function begin(k, of) {
 async function put(p, m, say) {
   const J = await jobOf(m.k); if (!J) return gone(m, say); const st = [], fresh = [];
   for (const r of Array.isArray(m.r) ? m.r.slice(0, 24) : []) { const i = int(r && r[0], 0, J.P.length - 1), P = J.P[i], s = P ? int(r[1], 0, rowsOf(P[1]) - 1) : -1, d = r && r[2]; if (s < 0 || typeof d !== "string" || d.length !== wideOf(sizeOf(P[1], s)) || !TEXT.test(d)) return say({ t: "no", why: "ROW" }); const id = i * 1024 + s; land(J, id); if (has(J, id)) continue; st.push(q("INSERT OR IGNORE INTO piece(hash, seq, data) VALUES(?, ?, ?)", P[0], s, d)); fresh.push(id); }
-  for (const a of await batch(st)) if (held >= 0) held += a.meta.changes; for (const id of fresh) { J.sure = false; const i = id >> 10; let g = J.got.get(i); if (!g) J.got.set(i, g = new Uint8Array(1024)); if (!g[id & 1023]) { g[id & 1023] = 1; J.left--; if (++J.have[i] >= rowsOf(J.P[i][1])) J.got.delete(i); } } await more(p, m, say, J, (J.out.get(p.id) || 0) <= LEND / 2 ? LEND / 2 : 0);
+  for (const a of await batch(st)) if (held >= 0) held += a.meta.changes; for (const id of fresh) { if (has(J, id)) continue; J.sure = false; const i = id >> 10; let g = J.got.get(i); if (!g) J.got.set(i, g = new Uint8Array(1024)); g[id & 1023] = 1; J.left--; if (++J.have[i] >= rowsOf(J.P[i][1])) J.got.delete(i); }      // 同一列在一則裡可能出現兩次（兩個人快傳完時互相幫忙）：只能算一次，不然會跳過 0，永遠不上架
+  await more(p, m, say, J, (J.out.get(p.id) || 0) <= LEND / 2 ? LEND / 2 : 0);
 }
-async function more(p, m, say, J, n = LEND) { J = J || await jobOf(m.k); if (!J) return gone(m, say); if (!J.left) return finish(p, J, say); say(state(J, p.id, n)); }
+async function more(p, m, say, J, n = LEND) { J = J || await jobOf(m.k); if (!J) return gone(m, say); if (J.left <= 0) return finish(p, J, say); say(state(J, p.id, n)); }
 async function gone(m, say) { const s = HASH.test(m.k) ? await madeOf(m.k) : null; say(s ? { t: "done", id: s.id } : { t: "no", why: "NOJOB" }); }      // 沒有這一份：可能是一起傳的人剛好傳完最後一列
 
 // 上架。先請資料庫自己數一次每一包是不是都齊了，再用一筆交易換上去：看的人不會看到換到一半的場景
