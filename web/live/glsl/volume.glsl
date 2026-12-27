@@ -10,6 +10,7 @@ float floorAt(vec2 p) {                                                       //
     vec2 q = (p - uVol[0].xy) * uVol[0].z, m = min(q, uVol[1].xz - 1.0 - q); int k = min(m.x, m.y) > 0.0 ? 0 : 3; if (k == 3) q = (p - uVol[3].xy) * uVol[3].z; vec4 n = uVol[k + 1]; return textureLod(tFloor, (clamp(q, vec2(0.0), n.xz - 1.0) + vec2(0.5, 0.5 + uVol[k].w)) * uVol[6].xz, 0.0).r;
 }
 float lopen(vec3 P, float rnd) { return textureLod(tVS, lat(P, rnd), 0.0).r; }      // 這裡看得到多少天空（霧用的）
+float toSky(vec3 P, vec3 N, vec3 R, float rnd) { return smoothstep(0.0, 0.35, R.y - 1.0 + sat((lopen(P, rnd) - 0.06) / (0.22 + 0.22 * N.y))); }      // 從朝 N 的面往 R 看出去，是不是天空：四周的東西擋到多高，從看得到多少天空反推（什麼都沒擋的時候，牆看得到四分之一圈、地面看得到一半）
 Lv lvol(vec3 P, float rnd) {
     vec3 uv = lat(P, rnd); Lv l; l.r = textureLod(tVR, uv, 0.0); l.g = textureLod(tVG, uv, 0.0); l.b = textureLod(tVB, uv, 0.0); return l;
 }

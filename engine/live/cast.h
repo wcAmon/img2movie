@@ -69,6 +69,8 @@ struct LiveCast {
     f32 seconds() const { return frames > 1 ? (frames - 1) / fps : 0; }
     void eval(f32 t, CastFrame& o) const;
     CastCam camera(f32 t, int* shot = nullptr) const;                         // 換鏡頭的地方不內插
+    bool takeTime(const void* d, size_t n);                                   // 收下時間軸那一包；比它先到的表面和頭髮留著
+    bool linked(const std::vector<f32>& mats, u32 castMat) const;             // 全部收齊之後、播放之前看一次：骨頭、角色、曲線、材質的編號都有這個東西
 };
 // 三種包：時間軸（骨頭、曲線、鏡頭）、一塊表面、一叢頭髮。各自解得開，先到的先用
 struct CastTimeCost { f64 turn = 0, slide = 0, curve = 0, path = 0, cam = 0, glow = 0; };

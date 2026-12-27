@@ -166,6 +166,10 @@ TEST(w_play, "引擎 播放、倒轉、一格一格、拖時間軸、慢動作�
     P.seek(3); P.step(1); CHECK(!P.play && fabs(P.t - 73 / 24.0) < 1e-9, "進一格：%.4f", P.t); P.step(-1); P.step(-1); CHECK(fabs(P.t - 71 / 24.0) < 1e-9, "退兩格：%.4f", P.t); P.toggle(); P.scrub(0, 0.5); CHECK(!P.play); P.scrub(1, 0.8); q.run(5); CHECK(fabs(P.t - 8) < 1e-9, "拖著的時候時間不走：%.3f", P.t); P.scrub(2, 0); q.run(6); CHECK(P.play && P.t > 8.05 && P.panel.shot == 1, "放開接著播：%.3f、第 %.0f 個鏡頭", P.t, P.panel.shot); P.seek(99); CHECK(P.t == 10); { Try n; CHECK(!n.P.touched); n.P.seek(6); CHECK(n.P.touched, "用方向鍵換了時間，人物收齊的時候就不能再跳回開場"); }
 }
 
+TEST(w_slow, "引擎 顯示卡慢五倍：兩秒內畫小到每秒 50 格以上，停下來還是算到最大，再播回到剛才的大小") {
+    Try q; Player& P = q.P; auto play = [&](f64 sec) { const f64 from = q.now; int n = 0; while (q.now - from < sec * 1000) { q.run(1, fmax(1000 / 60.0, 13 + 14e-6 * P.rw * P.rh)); n++; } return n / sec; }; play(2.5); const f64 fps = play(10); CHECK(fps >= 50, "只有 %.1f 格（%d×%d）", fps, P.rw, P.rh);
+    const int w = P.rw; P.toggle(); q.run(200); CHECK(P.fine && (f64)P.rw * P.rh > 1280 * 720 * 0.94, "停下來：%d×%d", P.rw, P.rh); P.toggle(); play(1); CHECK(abs(P.rw - w) < 8, "停一下再播，大小從 %d 變成 %d", w, P.rw);
+}
 TEST(w_rest, "引擎 停下來會細修到最細然後不再畫；沒有人碰就自己暫停") {
     Try q; Player& P = q.P; P.toggle(); CHECK(q.run(10) == 1 && !P.fine); q.run(400); CHECK(P.fine && q.fine >= 256 && q.fine < 262 && q.run(5) == 0, "細修了 %d 次", q.fine); CHECK((f64)P.rw * P.rh > 1280 * 720 * 0.94, "停下來要算到最大：%d×%d", P.rw, P.rh); P.seek(5); CHECK(q.run(1) == 1 && !P.fine, "一動就要重畫");
     Try r; Player& Q = r.P; Q.rest = 5; r.run(290); CHECK(Q.play); r.run(20); CHECK(!Q.play && Q.say == SAY_REST, "五秒沒有人碰：%s", Q.play ? "還在播" : "停了"); r.run(900); CHECK(Q.say == SAY_REST, "這句話要留到有人回來"); Q.wake(); r.run(400); CHECK(Q.say == SAY_NOTHING && !Q.play); Q.rest = 0; Q.toggle(); r.run(3000); CHECK(Q.play, "0 是不停"); Try s; s.P.rest = 5; for (int i = 0; i < 30; i++) { s.run(30); s.P.wake(); } CHECK(s.P.play, "有人在動就不停");

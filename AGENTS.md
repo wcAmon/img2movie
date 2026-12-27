@@ -25,7 +25,7 @@ img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：
 img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
 img2movie palette 圖.jpg --at "0.2,0.6 0.7,0.3"          # 讀圖上的顏色；去背的圖，透明的地方印「（透明）」
 img2movie check film.json                                # 哪裡寫錯；「沒有用到的欄位」多半是拼錯
-img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西；列出從哪裡走到哪裡
+img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西、和別人疊在一起；列出從哪裡走到哪裡
 img2movie check film.json --at "2 4.5"                   # 第幾秒每個角色在哪裡、面向哪裡、頭手腳在哪裡（不算圖，很快）
 img2movie look film.json --t 3 --compare                 # 算一格，和參考圖並排，印出 4×3 格的亮度和顏色
 img2movie look film.json --t 3 --quick                   # 只模擬那一刻附近（快；布料樣子和正式的略有不同）

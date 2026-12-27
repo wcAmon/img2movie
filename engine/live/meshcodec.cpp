@@ -26,13 +26,19 @@ inline int angleClass(const i32* p, u32 at, u32 b, u32 x) {                    /
 }
 
 constexpr i64 FAR = 1 << 27;                                                  // 位置最多離原點幾步
+constexpr u32 NV_MOST = 1 << 20, NT_MOST = 1 << 21; constexpr u64 STEPS_MOST = 1 << 26;      // 一塊最多幾個頂點、幾個三角形（真的場景最大的一塊是八萬七千、十七萬）；找缺口總共走幾步（每個三角形都碰同一個頂點的話，步數是個數的平方）
+#ifdef FUZZ_MAIN
+constexpr bool CHECK = false;                                                 // 亂數測試（tools/fuzz.sh）：不看檢查碼，改壞的資料才走得到後面
+#else
+constexpr bool CHECK = true;
+#endif
 template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u32 nt) {
     Models* M = new Models; std::unique_ptr<Models> hold(M); M->at.resize((size_t)g.chans * 3);
     GeoQ src; Adj A; std::vector<u32> ren; size_t scan = 0; f64 t0 = 0;
     auto bytes = [&]() -> f64 { if constexpr (C::W) return (f64)(c.out.size() + c.pend) + (32 - __builtin_clz(c.range | 1)) * -0.125; else return 0; };
     if constexpr (C::W) { src = std::move(g); g.x.clear(); g.n.clear(); g.at.clear(); g.idx.clear(); A.done.assign(nt, 0); ren.assign(nv, ~0u); A.m.reserve(nt * 3); for (u32 t = 0; t < nt; t++) for (int k = 0; k < 3; k++) A.m[Adj::key(src.idx[t * 3 + (u32)k], src.idx[t * 3 + (u32)(k + 1) % 3])].push_back(t); if (order) order->clear(); }
     g.x.reserve(nv * 3); g.n.reserve(nv * 2); g.at.reserve(nv * (size_t)g.chans); g.idx.reserve(nt * 3);
-    std::vector<Gate> G; std::vector<i32> hOut(nv, -1), hIn(nv, -1); std::vector<u32> stack; const int NM = (1 << (g.nbits - 1)) - 1, K = g.chans; u32 have = 0; bool wild = false;      // wild：位置跑到幾十公里外，這包資料壞了（擋在這裡，後面的整數運算就不會溢位）
+    std::vector<Gate> G; std::vector<i32> hOut(nv, -1), hIn(nv, -1); std::vector<u32> stack; const int NM = (1 << (g.nbits - 1)) - 1, K = g.chans; u32 have = 0; u64 steps = 0; bool wild = false;      // wild：位置跑到幾十公里外，這包資料壞了（擋在這裡，後面的整數運算就不會溢位）
     auto vecN = [&](u32 v) { return octX((f32)g.n[v * 2] / NM, (f32)g.n[v * 2 + 1] / NM); };
     // 新頂點：s＝原本的編號（只有編碼端知道）；a、b、o＝已知的鄰居（~0：沒有），pred＝猜的位置
     auto attrs = [&](u32 s, u32 a, u32 b, const i32* pred, int nctx, int len) {
@@ -49,12 +55,13 @@ template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u3
         return v;
     };
     auto open = [&](u32 a, u32 b, u32 o) { G.push_back({a, b, o, hOut[a], hIn[b], true}); hOut[a] = hIn[b] = (i32)G.size() - 1; stack.push_back((u32)G.size() - 1); };
-    auto outOf = [&](u32 v) { i32& h = hOut[v]; while (h >= 0 && !G[(size_t)h].live) h = G[(size_t)h].nOut; return h; };
+    auto outOf = [&](u32 v) { i32& h = hOut[v]; while (h >= 0 && !G[(size_t)h].live) h = G[(size_t)h].nOut; return h; };      // 每一格只會跳過一次，不必算步數
     auto into = [&](u32 v) { i32& h = hIn[v]; while (h >= 0 && !G[(size_t)h].live) h = G[(size_t)h].nIn; return h; };
-    auto edge = [&](u32 u, u32 v, u32 o) { for (i32 h = outOf(u); h >= 0; h = G[(size_t)h].nOut) if (G[(size_t)h].live && G[(size_t)h].b == v) { G[(size_t)h].live = false; return; } open(v, u, o); };      // 新三角形的一條邊：剛好接上等著的就收掉，不然變成新的缺口
+    auto edge = [&](u32 u, u32 v, u32 o) { for (i32 h = outOf(u); h >= 0; h = G[(size_t)h].nOut, steps++) if (G[(size_t)h].live && G[(size_t)h].b == v) { G[(size_t)h].live = false; return; } open(v, u, o); };      // 新三角形的一條邊：剛好接上等著的就收掉，不然變成新的缺口
     auto oldRef = [&](u32 s) { i32 r = 0; if constexpr (C::W) r = (i32)(have - 1 - ren[s]); (void)s; r = M->ref.io(c, r); const u32 v = have - 1 - (u32)r; return v < have ? v : 0u; };
     if constexpr (C::W) t0 = bytes();
     while (g.idx.size() < (size_t)nt * 3) {
+        if (!C::W && (steps > STEPS_MOST || c.dry())) return false;
         // 一塊新的：三個頂點直接寫
         u32 tri[3] = {0, 0, 0}, vs[3];
         if constexpr (C::W) { while (scan < nt && A.done[scan]) scan++; for (int k = 0; k < 3; k++) tri[k] = src.idx[scan * 3 + (size_t)k]; A.done[scan] = 1; }
@@ -65,7 +72,7 @@ template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u3
         for (u32 v : vs) g.idx.push_back(v);
         edge(vs[2], vs[0], vs[1]); edge(vs[1], vs[2], vs[0]); edge(vs[0], vs[1], vs[2]);
         while (!stack.empty()) {
-            const u32 gi = stack.back(); stack.pop_back(); if (!G[gi].live) continue; const Gate q = G[gi]; G[gi].live = false;
+            if (!C::W && (steps > STEPS_MOST || c.dry())) return false; const u32 gi = stack.back(); stack.pop_back(); if (!G[gi].live) continue; const Gate q = G[gi]; G[gi].live = false;
             const i32 li = into(q.a), ri = outOf(q.b); const u32 L = li >= 0 ? G[(size_t)li].a : ~0u, R = ri >= 0 ? G[(size_t)ri].b : ~0u; const i32* P = g.x.data();
             const int cl = L == ~0u ? 8 : angleClass(P, q.a, q.b, L), cr = R == ~0u ? 8 : angleClass(P, q.b, q.a, R);
             u32 s = ~0u, t = ~0u;
@@ -112,9 +119,9 @@ std::string encodeGeo(GeoQ g, std::vector<u32>* order) {
 }
 bool decodeGeo(const void* data, size_t n, GeoQ& g) {
     Head h; if (n < sizeof h) return false; memcpy(&h, data, sizeof h);
-    if (h.ver != 1 || h.nbits < 4 || h.nbits > 8 || h.chans > 32 || h.nv > (1u << 24) || h.nt > (1u << 25)) return false;
+    if (h.ver != 1 || h.nbits < 4 || h.nbits > 8 || h.chans > 32 || h.nv > NV_MOST || h.nt > NT_MOST || !(h.step > 0 && h.step <= 1) || !sane(h.org[0]) || !sane(h.org[1]) || !sane(h.org[2])) return false;
     g = GeoQ(); g.org = Vec3(h.org[0], h.org[1], h.org[2]); g.step = h.step; g.nbits = h.nbits; g.chans = h.chans;
-    Dec d((const u8*)data + sizeof h, n - sizeof h); return geoIO(d, g, nullptr, h.nv, h.nt) && checkOf(g) == h.check;
+    Dec d((const u8*)data + sizeof h, n - sizeof h); if (!geoIO(d, g, nullptr, h.nv, h.nt) || (CHECK && checkOf(g) != h.check)) return false; i64 far = 0; for (i32 v : g.x) far = mmax(far, (i64)(v < 0 ? -v : v)); return (f32)far * h.step <= 1e5f;
 }
 
 }  // namespace i2m

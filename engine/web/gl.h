@@ -8,9 +8,9 @@
 // 東西
 GLI(unsigned, createTexture); GLI(unsigned, createBuffer); GLI(unsigned, createFramebuffer); GLI(unsigned, createVertexArray); GLI(unsigned, createSampler);
 GLI(void, deleteTexture, unsigned id); GLI(void, deleteBuffer, unsigned id); GLI(void, deleteFramebuffer, unsigned id); GLI(void, deleteVertexArray, unsigned id);
-// 程式。createProgram 只是送出去編；programCheck：連結好了沒有出錯（出錯就把訊息丟給網頁）；activeUniform：第 i 個用到的名字，回傳幾個字（-1：沒有了）
+// 程式。createProgram 只是送出去編；programCheck：連結好了沒有出錯（出錯就把訊息丟給網頁）
 GLI(unsigned, createProgram, const char* vs, int nv, const char* fs, int nf); GLI(int, programReady, unsigned p); GLI(void, programCheck, unsigned p);
-GLI(int, activeUniform, unsigned p, int i, char* name, int cap); GLI(unsigned, uniformLocation, unsigned p, const char* name, int n); GLI(void, uniformBlock, unsigned p, const char* name, int n, int slot);
+GLI(unsigned, uniformLocation, unsigned p, const char* name, int n); GLI(void, uniformBlock, unsigned p, const char* name, int n, int slot);
 GLI(void, useProgram, unsigned p); GLI(void, uniform1i, unsigned l, int x); GLI(void, uniform1f, unsigned l, float x); GLI(void, uniform2f, unsigned l, float x, float y); GLI(void, uniform3f, unsigned l, float x, float y, float z); GLI(void, uniform4f, unsigned l, float x, float y, float z, float w); GLI(void, uniform4fv, unsigned l, const float* v, int n);
 // 接上去
 GLI(void, activeTexture, unsigned e); GLI(void, bindTexture, unsigned target, unsigned id); GLI(void, bindSampler, unsigned unit, unsigned id); GLI(void, samplerParameteri, unsigned id, unsigned k, unsigned v);
@@ -59,6 +59,7 @@ Fbo fbo(std::initializer_list<const Tex*> cs, const Tex* dep = nullptr);
 Fbo layerOf(const Tex& t, int k, bool deep);                                  // 一疊貼圖裡的一張
 void to(const Fbo& f); void toScreen(int w, int h); void viewAt(int x, int y, int w, int h);      // viewAt：只畫這一塊（下一次 to 會畫回整張）
 void copy(const Fbo& from, const Fbo& to, bool deep = false);                 // 顏色（deep：深度）照抄一份（一樣大）
+void stretch(const Fbo& from, const Fbo& to);                                 // 縮放成另一個大小
 void full();                                                                  // 一個蓋滿畫面的三角形
 
 // 畫法：每一道寫出自己要的全部設定，只有和現在不一樣的才送
@@ -66,7 +67,7 @@ enum GlState : u32 { ST_DEPTH = 1, ST_WRITE = 2, ST_COLOR = 4, ST_OFFSET = 8, ST
 void state(u32 want); void blend(u32 src, u32 dst);
 
 struct Prog {
-    u32 id = 0; bool open = false; std::string name; u32 loc[UNI_COUNT] = {}; f32 val[UNI_COUNT][4] = {};
+    u32 id = 0; bool open = false; std::string name; u32 loc[UNI_COUNT] = {}; f32 val[UNI_COUNT][4] = {}; u64 uni = 0, smp = 0;      // 原始碼裡宣告了哪幾個名字（names.h 的第幾個）
     bool ready() const { return open || gl_programReady(id); }
     Prog& use();                                                              // 第一次：檢查編好了沒有、問出每個名字在哪裡
     Prog& set(Uni k, f64 x, f64 y = 0, f64 z = 0, f64 w = 0);                 // 沒有這個名字、或和上次一樣：不送
@@ -78,7 +79,7 @@ void bindArray(u32 vao); void bindBuffer(u32 target, u32 b);                  //
 struct Ubo { u32 b = 0; void make(size_t bytes, int slot); void up(const void* p, size_t n); };
 
 void glStart(bool floatTargets);                                              // floatTargets：畫得到 11、10 位元的浮點貼圖（有些手機只能 16 位元）
-struct Noise { Tex n, w; }; const Noise& noise();                             // 材質用的兩塊噪聲：整個頁面只做一次
+struct Noise { Tex n, w; }; const Noise& noise(); Prog* noiseCode();         // 材質用的兩塊噪聲：整個頁面只做一次。noiseCode：先把它的程式送出去編
 extern u32 gMatBlocks; inline int matSlot(u32 i) { return i ? 2 + (int)i : 1; }      // 材質表分成幾塊、第 i 塊接在哪一格（0 是每一格的數值，2 是燈）
 extern int gCalls;                                                            // 檢查用：過了幾次橋（只算繪製和接貼圖）
 

@@ -4,15 +4,17 @@
 namespace i2m {
 namespace {
 const f32 UP = 0.34f, DOWN = 0.6f, QH = 100;                                  // 一步跨得上、跨得下多高；高度存到公分
+const u32 MOST = 1 << 22;                                                     // 最多幾格、一共幾層（真的場景最多八萬）
 template <class C> bool walkIO(C& c, WalkMap& w, std::vector<i32>& H) {
-    Num hd, n[4], first[3], more; for (f32* p : {&w.x, &w.z, &w.step}) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); } w.nx = hd.io(c, w.nx); w.nz = hd.io(c, w.nz); if (w.nx < 0 || w.nz < 0 || (u64)w.nx * (u64)w.nz > 1u << 24) return false;
+    Num hd, n[4], first[3], more; for (f32* p : {&w.x, &w.z, &w.step}) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); } w.nx = hd.io(c, w.nx); w.nz = hd.io(c, w.nz); if (w.nx < 0 || w.nz < 0 || w.nx > (i32)MOST || w.nz > (i32)MOST || (u64)w.nx * (u64)w.nz > MOST) return false;
+    if (!C::W && (!sane(w.x) || !sane(w.z) || !(w.step >= 0.01f && w.step <= 10))) return false;
     const size_t N = (size_t)w.nx * (size_t)w.nz; if constexpr (!C::W) { w.at.assign(N + 1, 0); H.clear(); }
     auto cnt = [&](int i, int k) { return i < 0 || k < 0 ? 0 : (int)(w.at[(size_t)k * (size_t)w.nx + (size_t)i + 1] - w.at[(size_t)k * (size_t)w.nx + (size_t)i]); }; i32 last = 0;
     for (int k = 0; k < w.nz; k++) for (int i = 0; i < w.nx; i++) {
-        const size_t a = (size_t)k * (size_t)w.nx + (size_t)i; const int l = cnt(i - 1, k), t = cnt(i, k - 1), g = mmax(l, t); const i32 q = g + n[mmin(l, 1) + 2 * mmin(t, 1)].io(c, C::W ? cnt(i, k) - g : 0); if (q < 0 || q > 64) return false; if constexpr (!C::W) w.at[a + 1] = w.at[a] + (u32)q;
+        if (i == 0 && c.dry()) return false; const size_t a = (size_t)k * (size_t)w.nx + (size_t)i; const int l = cnt(i - 1, k), t = cnt(i, k - 1), g = mmax(l, t); const i32 q = g + n[mmin(l, 1) + 2 * mmin(t, 1)].io(c, C::W ? cnt(i, k) - g : 0); if (q < 0 || q > 64) return false; if constexpr (!C::W) { w.at[a + 1] = w.at[a] + (u32)q; if (w.at[a + 1] > MOST) return false; }
         for (i32 e = 0; e < q; e++) {                                         // 每一層的高度：猜成左邊、上面那兩格同一層的樣子（平面往前延伸）
             i32 p = last; int how = 0; if (e < l) { p = H[w.at[a - 1] + (u32)e]; how = 1; } if (e < t) { const i32 u = H[w.at[a - (size_t)w.nx] + (u32)e]; if (how) { p = e < cnt(i - 1, k - 1) ? p + u - H[w.at[a - (size_t)w.nx - 1] + (u32)e] : (p + u) / 2; how = 2; } else p = u, how = 1; }
-            const i32 v = p + (e ? more : first[how]).io(c, C::W ? H[w.at[a] + (u32)e] - p : 0); if constexpr (!C::W) H.push_back(v); last = v;
+            const i32 v = sum(p, (e ? more : first[how]).io(c, C::W ? H[w.at[a] + (u32)e] - p : 0)); if constexpr (!C::W) H.push_back(v); last = v;
         }
     }
     return true;
@@ -46,8 +48,13 @@ WalkMap walkMap(const Bvh& B, const Box3& area, const std::vector<Vec3>& from, c
     // 每一格往下找：朝上、頭頂有空間、身體四周沒有東西擋著的，才站得住
     parallelFor((size_t)w.nz, [&](size_t k) { for (int i = 0; i < w.nx; i++) {
         const f32 px = w.x + (f32)i * o.step, pz = w.z + (f32)k * o.step; f32 y = area.hi.y; auto& v = L[k * (size_t)w.nx + (size_t)i];
-        for (int q = 0; q < 24 && y > area.lo.y; q++) {
-            const Hit t = B.ray(Vec3(px, y, pz), Vec3(0, -1, 0), y - area.lo.y); if (!t.ok()) break; const f32 f = y - t.t; y = f - 0.02f; if (fabsf(B.triN(t.tri).y) < o.slope) continue; if (B.ray(Vec3(px, f + 0.04f, pz), Vec3(0, 1, 0), o.tall).ok()) continue;
+        for (int q = 0; q < 1000 && y > area.lo.y; q++) {      // 一層一層往下：招牌的筆畫、百葉窗、格柵可以有好幾十層
+            const Hit t = B.ray(Vec3(px, y, pz), Vec3(0, -1, 0), y - area.lo.y); if (!t.ok()) break; f32 f = y - t.t; y = f - 0.02f;
+            if (fabsf(B.triN(t.tri).y) < o.slope) {      // 剛好打在鋪石的側面、路緣的圓角上：往旁邊幾公分找站得住的，不然平地中間會多一根看不見的柱子
+                f32 g = -1e9f; for (int d = 0; d < 8; d++) { const f32 a = 0.785398f * (f32)d, r = o.step * 0.36f; const Hit s = B.ray(Vec3(px + r * cosf(a), f + 0.12f, pz + r * sinf(a)), Vec3(0, -1, 0), 0.24f); if (s.ok() && fabsf(B.triN(s.tri).y) >= o.slope) g = mmax(g, f + 0.12f - s.t); }
+                if (g < -1e8f) continue; f = g;
+            }
+            if (B.ray(Vec3(px, f + 0.04f, pz), Vec3(0, 1, 0), o.tall).ok()) continue;
             bool ok = true; for (f32 u = o.up + o.body; ok && u < o.tall; u += o.body * 1.1f) { Vec3 a, b; ok = B.closest(Vec3(px, f + u, pz), o.body, &a, &b) >= o.body; } if (ok && (v.empty() || v.back() - f > 0.3f)) v.push_back(f);
         }
         std::reverse(v.begin(), v.end());
