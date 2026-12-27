@@ -333,6 +333,15 @@ TEST(l_lamppost, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫
     LiveSrc U; U.models.resize(S.models.size()); U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); int m = 0; for (auto& t : U.items) m += (t.mask & LIVE_POST) != 0; CHECK(m == 1, "存進資料再讀回來，%d 件是燈桿", m);
 }
 
+TEST(l_seed, "走進去 植物 同一種樹放五棵：每一棵的位置和花紋都和影片一樣") {
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,9],"look":[0,1,0],"fov":45}],
+      "models":{"樹":{"make":"tree","height":3,"leaves":300,"seed":4},"草":{"make":"tree","height":0.4,"leaves":30,"seed":5}},
+      "place":[{"model":"樹","at":[-4,0,0]},{"model":"樹","at":[-2,0,0.3]},{"model":"樹","at":[0,0,-1]},{"model":"樹","at":[2,0,0.123]},{"model":"樹","at":[4,0,0],"seed":999},{"model":"草","at":[-6,0,-4],"repeat":{"count":40,"step":[0.3,0,0]}}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S, U; gatherLive(F, S, LiveGather()); U.models.resize(S.models.size()); U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); CHECK(U.items.size() == S.items.size(), "%zu 件變成 %zu 件", S.items.size(), U.items.size()); int trees = 0, same = 0; f32 off = 0;
+    for (auto& a : S.items) { if (S.models[a.model].name != "樹") continue; const LiveSrcItem* b = nullptr; for (auto& t : U.items) if (t.model == a.model && (!b || len2(t.xf.col(3) - a.xf.col(3)) < len2(b->xf.col(3) - a.xf.col(3)))) b = &t; trees++; if (b) { same += b->seed == a.seed; off = mmax(off, len(b->xf.col(3) - a.xf.col(3))); } }
+    CHECK(trees >= 5 && same == trees, "%d 棵樹裡，%d 棵的花紋和影片一樣", trees, same); CHECK(off < 0.001f, "位置最多差 %.2f 公分", off * 100);
+}
+
 TEST(l_lampsign, "走進去 燈 薄招牌上緣夾一盞燈、前面還有一盞：前面那盞照得到招牌，招牌也照常擋住它") {
     // 從夾在上緣的那盞看，招牌只是一條線，會被當成燈桿；從前面那盞看是一整面。以前兩盞都不畫它的影子，擋掉的光又不分遠近算進「每個方向剩幾成」，招牌正面就只剩一成半的光
     Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
