@@ -68,7 +68,7 @@ async function shelves() {
 const tell = (to, S) => { spent += S.size; S.parts.forEach((j, k) => send(to, { t: "cat", k, of: S.parts.length, j })); };
 // 清單換了：告訴大家。這一次已經送了很多東西的話（有人在收場景），加上去會超過 64 KiB、兩樣都不見：等下一則
 async function spread() { const S = await shelves(); if (spent + S.size > ALL) return; tell(null, S); news = S !== shelf; }
-async function hello(p) {
+async function hello(p) {      // 進場、重新連上都會送；那一次剛好掉了，頁面會自己來問（op：hi）
   const now = Date.now(), up = may(p), m = { t: "hi", up, sent: (recent.get(p.id) || []).map((t) => now - t).filter((a) => a < 5500) };
   if (up) { m.most = MOST.rows; m.rows = await count(); m.jobs = await waiting(); } room.sendTo(p.id, m); const S = await shelves(), left = ALL - 3 * wide(m) - 64 - S.size - 100;
   await rows(fit(S.pics, left), (x) => send(p.id, Object.assign(x, { f: 1 })), left); tell(p.id, S);      // 進場的這一次不花訪客的名額：順便把前面幾張封面先送過去
@@ -197,7 +197,7 @@ async function cam(p, m, say) {
 }
 async function uncam(p, m, say) { if (sceneOf(m.id) && camOf(m.k)) await batch([q("DELETE FROM x_cam WHERE who = ? AND scene = ? AND k = ?", p.id, m.id, m.k)]); say({ t: "ok" }); }
 
-const OPS = { open, get, cams, cam, uncam }, OWN = { up, dir, put, more: (p, m, say) => more(p, m, say), drop, del, top, room: room4 }, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const OPS = { hi: hello, open, get, cams, cam, uncam }, OWN = { up, dir, put, more: (p, m, say) => more(p, m, say), drop, del, top, room: room4 }, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const oops = (what, e) => { console.log("錯誤", what, String((e && e.message) || e).slice(0, 200)); };
 export async function onStart() { start(); await prepare(); await batch([q("DELETE FROM x_job WHERE at < ?", Date.now() - KEEP), q("DELETE FROM x_dir")]); stop(); }
 export async function onPlayerJoin(p) { start(); try { await prepare(); await hello(p); } catch (e) { oops("進場", e); room.sendTo(p.id, { t: "no", why: "ERROR" }); } stop(); }

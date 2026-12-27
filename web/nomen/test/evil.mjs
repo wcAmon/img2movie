@@ -62,4 +62,10 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, tiny, temp, c
     H.sql("DELETE FROM x_card"); try { for (let i = 0; ; i++) H.sql("INSERT INTO piece(hash, seq, data) VALUES('f00000000000000000000000', ?, ?)", 20000 + i, text.slice(0, i % 2 ? 4000 : 10)); } catch { /* 真的滿了 */ } await H.restart(); const g = talker(H, "v", {}), o = talker(H, "owner", { operator: true }); await H.idle(); ok(g.b.msgs()[0]?.t === "hi", "滿了就進不來"); ok((await g.say({ op: "open", id: "blender" })).some((m) => m.t === "d"), "滿了就打不開場景");
     H.logs.length = 0; ok((await o.say({ op: "del", id: "s1" })).at(-1).t === "ok", "滿了就刪不掉"); for (let i = 0; i < 400 && (await o.say({ op: "room" })).at(-1).tidy; i++); await sendScene(H, F, { fast: true }); clean(H);
   }));
+  add("惡意：進場的那一則掉了，再問一次就有", () => inRoom(async (H) => {
+    await sendScene(H, scene("blender"), { fast: true }); const { b } = talker(H, "v", {}); await H.idle(); b.clear(); b.send({ op: "hi" }); await H.idle(); const M = b.msgs(); ok(M[0]?.t === "hi" && M[0].sent.length === 1 && M.some((m) => m.t === "cat" && JSON.parse(m.j)[0].id === "blender"), "問了沒有回答：" + JSON.stringify(M).slice(0, 200)); ok(!M[0].jobs, "一般訪客看到了上傳的事"); calm(H);
+  }));
+  inBrowser("惡意：進場的那一則掉了，不會一直停在「正在進場」", ["blender"], async ({ H, visit }) => {      // 房間的程式剛好那一次被平台停掉：以前這一頁永遠進不了大廳，也不會說為什麼
+    H.lose = { op: "onPlayerJoin", n: 1 }; const p = await visit(), r = p.room(); await until(() => r.evaluate(() => document.querySelectorAll(".card").length === 1), "進了大廳", 12000); H.lose = null; await card(r, "Blender 來回"); await playing(r); calm(H);
+  });
 };
