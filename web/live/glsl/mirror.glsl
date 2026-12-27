@@ -24,6 +24,7 @@ bool envEdge(int k, vec3 d, float r) {                                        //
 // 這個地方烘好的光（有接空間光點的那一道先填好；w 是 -1：不知道）。室內的玻璃，每一張環境圖都在外面：反射的線一離開看得到的範圍就不知道撞到什麼了，不能當成一路通到天空
 vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    // rgb：往反射的方向看大概多亮；w：那個方向看得到幾成天空；envOut：這個地方幾成露天
 vec3 envDim = vec3(1e9);                                                      // 這裡四面八方照過來的光平均多亮（知道的人先填好）。環境圖看不到的多半就在旁邊，不會比它亮很多：屋簷底下照出來的是自己家的牆，不是遠處那扇亮窗
+float envJit = 0.0;                                                           // 查環境圖時，出發點左右晃多寬（公尺）。門開著，門外的環境圖只看得到門廳的一塊，那一塊的邊沿著圖上一格一格的輪廓走，像鋸齒；晃一晃再平均就是柔的。只是平移，遠處的倒影不會糊
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
     vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
     for (int i = 1; i <= ENVN; i++) {
@@ -80,12 +81,12 @@ float mirrorErr = 0.0;
 vec4 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r, int n) {
     float a = max(A0, rough * rough); vec3 R = reflect(-V, N), T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0, 1, 0)) : vec3(1, 0, 0)), B = cross(N, T), v = vec3(dot(V, T), dot(V, B), max(1e-3, dot(V, N))), Rn = dot(R, Ng) <= 0.0 ? normalize(R + Ng * (0.02 - dot(R, Ng))) : R, o = P + Ng * (0.003 + 0.0015 * distance(P, uCam.xyz)); vec4 far = vec4(0.0), s = vec4(0.0); ivec2 cell = ivec2(gl_FragCoord.xy) % 3; float q = 0.0, k0 = float(cell.x + cell.y * 3) + 9.0 * float(n) * mod(uMisc.y, 64.0);
     for (int i = 0; i < n; i++) {
-        float k = k0 + 9.0 * float(i); vec3 h = vndf(v, a, n > 1 ? fract((k + 0.5) * vec2(0.7548777, 0.5698403)) : r), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; if (i == 0 && occ > 0.0) {
+        float k = k0 + 9.0 * float(i); vec2 u = n > 1 ? fract((k + 0.5) * vec2(0.7548777, 0.5698403)) : r; vec3 h = vndf(v, a, u), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; if (i == 0 && occ > 0.0) {
             vec3 E = Rn;
 #ifdef NOW
             if (rough < 0.1) E = D;
 #endif
-            far.rgb = envSee(o, normalize(mix(E, N, a * a)), max(L0, envLod(a))) * occ; }
+            far.rgb = envSee(o + (T * (u.x - 0.5) + B * (u.y - 0.5)) * envJit, normalize(mix(E, N, a * a)), max(L0, envLod(a))) * occ; }
         vec4 c = seenAt(o, D, far, n > 1 ? fract(k * 0.6180340) : fract(r.x * 17.0 + r.y * 5.0)); s += c; q += sq1(luma(c.rgb));
     }
     s /= float(n); mirrorErr = n > 1 ? sqrt(max(0.0, q / float(n) - sq1(luma(s.rgb))) / float(n)) : 0.0; return s;
