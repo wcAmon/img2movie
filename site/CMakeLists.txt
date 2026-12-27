@@ -18,10 +18,10 @@ target_include_directories(img2movie-site PRIVATE ${CMAKE_SOURCE_DIR})
 target_compile_options(img2movie-site PRIVATE -O2 ${SITE_ARCH})
 target_link_libraries(img2movie-site PRIVATE Threads::Threads)
 set_target_properties(img2movie-site PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})      # 放在 img2movie 旁邊：export site 會去那裡找
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")      # 盡量全部包進執行檔，搬到別台 Linux 就能直接用
-  include(CheckCXXSourceCompiles)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")      # 盡量全部包進執行檔，搬到別台 Linux 就能直接用。要真的跑跑看：比較舊的系統這樣編得過，但一開執行緒就當掉
+  include(CheckCXXSourceRuns)
   set(CMAKE_REQUIRED_LINK_OPTIONS -static)
-  check_cxx_source_compiles("#include <string>\n#include <thread>\nint main() { std::thread([] {}).join(); return (int)std::string().size(); }" SITE_STATIC)
+  check_cxx_source_runs("#include <condition_variable>\n#include <mutex>\n#include <thread>\nint main() { std::mutex m; std::condition_variable c; bool ok = false; std::thread t([&] { std::lock_guard<std::mutex> l(m); ok = true; c.notify_one(); }); { std::unique_lock<std::mutex> l(m); c.wait(l, [&] { return ok; }); } t.join(); return 0; }" SITE_STATIC)
   unset(CMAKE_REQUIRED_LINK_OPTIONS)
   if(SITE_STATIC)
     target_link_options(img2movie-site PRIVATE -static)

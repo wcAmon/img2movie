@@ -1,29 +1,53 @@
-// 開場：下載、編著色器、解開場景同時進行；第一眼的畫面好了就交出去，人物和細的石頭在背後繼續收
-import { makeGL } from "./gl.mjs"; import { makeLive, openWasm } from "./live.mjs"; import { makeRenderer, QUALITY } from "./render.mjs"; import { makeCast, makeTrack } from "./cast.mjs"; import { loadScene, fromWeb, KIND } from "./load.mjs"; import { sub, cross, norm, turned } from "./math.mjs";
-export { QUALITY, fromWeb };
-export const lookAt = (pos, at, fov, exposure) => { const F = norm(sub(at, pos)), R = norm(cross(F, [0, 1, 0])); return { pos, F, R, U: cross(R, F), fov, exposure }; };
-export const wait = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });      // 讓瀏覽器喘口氣
-const frame = () => new Promise((r) => requestAnimationFrame(r));
+// 開引擎：抓檔案、開背景執行緒解壓、把一包一包的場景餵給 WASM。畫什麼、怎麼畫、鏡頭在哪、時間多少，全部在 WASM 裡（engine/web）
+//   boot(canvas, { files, from, … })。files.engine()：引擎檔（engine.wasm，壓著的也可以），給 ArrayBuffer 或 Response；from：場景從哪裡拿（fromWeb 是網站的資料夾）
+import { openGL, socket } from "./gl.mjs";
+const PANEL = "mode who play back speed say quiet sheet t pin shot mm stop focus ev atMm atStop atFocus own stickX stickY ringX ringY w h ms fine clock doing part up done".split(" "), DOING = ["下載場景", "編著色器", "畫太陽的影子", "畫倒影和燈光"];      // PANEL 和 engine/web/player.h 的 I2M_PANEL 一樣
+export const breath = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });      // 讓瀏覽器喘口氣
+// 引擎記憶體裡的一排數字 → 有名字的物件。記憶體長大之後要重新接
+export function spot(X, at, names, T = Float64Array) {
+  let v = null; const see = () => v && v.length ? v : (v = new T(X.memory.buffer, at, names.length)), o = {}; names.forEach((n, i) => Object.defineProperty(o, n, { enumerable: true, get: () => see()[i], set: (x) => { see()[i] = x; } })); return o;
+}
 
-// from：場景從哪裡拿（預設是網站上的資料夾）；files：引擎自己的兩個檔案（shaders.json、live.wasm.bin）。on(在做什麼, 完成幾成)
-// 回傳的 E：第一眼的畫面已經可以畫。E.done：全部收齊；E.camera(t)：電影在第 t 秒的鏡頭（人物的時間軸還沒到之前是參考圖的鏡頭）
-export async function boot(canvas, { base = "./", files = null, from = fromWeb("data/"), quality = "high", debug = 0, on = () => {}, nobody = false }) {
-  const t0 = performance.now(), T = {}, lap = (k) => { T[k] = Math.round(performance.now() - t0); }, G = makeGL(canvas), get = files || { shaders: () => fetch(base + "shaders.json").then((r) => r.json()), wasm: () => fetch(base + "live.wasm.gz.bin").then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()) }; on("下載場景", 0);
-  const [M, src, mod] = await Promise.all([from.list(), get.shaders(), get.wasm().then((b) => WebAssembly.compile(b))]); Object.assign(G.chunks, src); lap("目錄"); if (M.format !== 1) throw new Error("這個場景的格式比較新，請更新引擎");
-  // 電影版的同一份材質程式：只換掉查噪聲的兩行（瀏覽器用 8 位元的圖）
-  let m = src["material.glsl"]; m = m.slice(0, m.indexOf("Surf evalSurf(")).replace(/^struct HitI.*$/m, "").replace(/^const uint K_PLAIN.*$/m, (l) => l.replace(/= (\d+)/g, "= $1u")).replace(/^vec4 nz\(.*$/m, "vec4 nz(vec3 p, float lod) { return (textureLod(tN, p * 0.125, lod) * 2.0 - 1.0) * vec4(1.25, 3.2, 3.2, 3.2); }").replace(/^vec4 wz\(.*$/m, "vec4 wz(vec3 p, float lod) { return (textureLod(tW, p * 0.125, lod) * 2.0 - 1.0) * vec4(1.5, 1.0, 1.0, 1.0); }"); G.chunks["material.glsl"] = m;
-  const X = await openWasm(mod), R = makeRenderer(G, quality, debug, M.uses), E = { G, R, X, gl: G.gl, M, T, base, walk: false, first: null, head: null }, some = !nobody && M.pieces.some((p) => p[0] === KIND.PART); if (some) R.people(); let slot = 0, seen = null, whole = null; const firstUp = new Promise((r) => { seen = r; }); E.done = new Promise((r) => { whole = r; });
-  E.track = null; E.camera = (t) => R.K ? R.K.camera(t) : E.track ? E.track(t) : E.first; E.move = (p, dx, dz) => { const q = X.walk_move(...p, dx, dz); return [...new Float32Array(X.memory.buffer, q, 3)]; }; E.open = (p, q) => E.walk ? X.walk_free(p[0], p[1], p[2], q[0], q[2]) : 1; E.near = (p) => { const q = X.walk_near(...p); return [...new Float32Array(X.memory.buffer, q, 3)]; };
-  const ready = async (P, name) => { for (let n = 0; n < P.length; ) { n = P.filter((p) => p.ready()).length; if (name) on(name, n / P.length); if (n < P.length) await new Promise((r) => setTimeout(r, 25)); } for (const p of P) { p.use(); await wait(); } };
-  const jobs = loadScene(from, mod, M, (what, k, n, all) => { E.got = [n, all]; if (!E.first) on(what, k); if (E.onmore) E.onmore(n, all); }, {
-    walk: (b) => { const p = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer).set(b, p); E.walk = !!X.walk_load(p, b.byteLength); X.release(p); },
-    scene: async (D, last) => { const early = !E.head; lap(early ? "解開" : "細的解開"); const S = await makeLive(G, D, X, slot, early ? undefined : wait); slot ^= 1; E.D = D; E.head = D.scene; if (early) { const f = D.scene.first; E.first = { ...turned([f[0], f[1], f[2]], [f[3], f[4], f[5], f[6]]), fov: f[7], lens: f[8], focus: f[9], exposure: f[10] }; } else await firstUp; R.scene(S); if (early) seenScene(); else if (last) await swapped(); lap(early ? "場景" : "細的"); },
-    cast: async (list) => { if (!some) { E.track = makeTrack(X, list.filter(([k]) => !k)); if (E.oncast) E.oncast(null); return; } await sceneUp; const K = await makeCast(G, { pieces: list, mats: E.D.mats, castMat: E.head.castMat }, X, R.Q, wait); await ready(R.castPrograms()); await firstUp; R.cast(K); lap("人物"); if (E.oncast) E.oncast(K); },
-  });
-  // 太陽的影子一次畫多少看機器快慢：畫面還沒出來的時候盡量快，在背後換細的那一份時不能讓畫面頓
-  const shade = async (grow, top, quick, slow, say) => { for (let k = 0, n = 2.5e5, a = performance.now(); k < 1; ) { k = R.shadowStep(n); if (say) say(k); G.gl.flush(); await frame(); const b = performance.now(); n = Math.max(2.5e5, Math.min(top, n * (b - a < quick ? grow : b - a > slow ? 0.6 : 1))); a = b; } };
-  let seenScene = null; const sceneUp = new Promise((r) => { seenScene = r; }), swapped = async () => { await shade(1.2, 1.5e6, 20, 30); while (R.prepStep() < 1) await frame(); };
-  jobs.then(() => { lap("全部"); whole(E); }, (e) => { E.failed = e; if (E.onfail) E.onfail(e); console.error(e); fail(e); }); let fail = () => {}; const broken = new Promise((_, no) => { fail = no; }); broken.catch(() => {});
-  await Promise.race([sceneUp, broken]); await Promise.race([ready(R.programs(), "編著色器"), broken]); lap("著色器"); await shade(1.7, 4e6, 24, 45, (k) => on("畫太陽的影子", k));
-  lap("影子"); for (let k = 0; k < 1; ) { k = R.prepStep(); if (k < 1) on("畫倒影和燈光", k); G.gl.flush(); await frame(); } lap("倒影"); seen(); return E;
+// 從網站的資料夾拿（list：已經在路上的那一個 fetch）；別的地方（例如 Nomen Land 的房間）只要換掉這兩個函式
+export const fromWeb = (base, list = null) => ({ list: async () => { const r = await (list || fetch(base + "scene.json")); if (!r.ok) throw new Error(`找不到場景（${r.status}）`); return r.json(); }, piece: async (p) => { const r = await fetch(`${base}p/${p[3]}.bin`); if (!r.ok) throw new Error(`下載失敗（${r.status}）`); return r.arrayBuffer(); } });
+// 引擎檔。伺服器說是 application/wasm 就邊下載邊編；其他的先收完，看開頭兩個位元組是不是還壓著
+export async function compile(src) {
+  let r = await src; if (r instanceof Response) { if (!r.ok) throw new Error(`引擎下載失敗（${r.status}）`); if (/^application\/wasm\b/i.test(r.headers.get("content-type") || "")) { const spare = r.clone(); try { return await WebAssembly.compileStreaming(r); } catch { r = spare; } } r = await r.arrayBuffer(); }
+  const b = ArrayBuffer.isView(r) ? new Uint8Array(r.buffer, r.byteOffset, r.byteLength) : new Uint8Array(r); return WebAssembly.compile(b[0] === 0x1f && b[1] === 0x8b ? await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : b);
+}
+
+// 開一份引擎、收包和排清單。這兩個函式的原始碼也會整段搬進背景執行緒，所以裡面不能用到外面的東西。背景那一份碰不到顯示卡，插座是空的
+async function start(mod, sock = null) {
+  let x = null; const imp = { gl: sock ? sock.calls : {}, page: { now: () => performance.now(), fail: (p, n) => { throw new Error(new TextDecoder().decode(new Uint8Array(x.memory.buffer).slice(p, p + n))); } } };
+  for (const { module: m, name: k } of WebAssembly.Module.imports(mod)) { const o = imp[m] = imp[m] || {}; if (!o[k]) o[k] = k === "proc_exit" ? (c) => { throw new Error("引擎停了 " + c); } : () => 0; } x = (await WebAssembly.instantiate(mod, imp)).exports; if (sock) sock.memory = x.memory; x._initialize(); return x;
+}
+function packer(X) {
+  return {
+    take(kind, index, b) { const p = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer).set(new Uint8Array(b), p); const ok = X.pk_take(kind, index, p, b.byteLength); X.release(p); if (!ok) throw new Error(`第 ${kind}-${index} 包解不開`); return 1; },
+    build() { const p = X.pk_build(); return X.memory.buffer.slice(p, p + X.pk_size()); },
+  };
+}
+async function backstage(mod) {                                               // 開不了背景執行緒（有些內嵌的頁面不准）就在原地做，只是解開的時候畫面會頓
+  try {
+    const src = `${start}\n${packer}\nlet P; onmessage = async ({ data: [id, what, ...a] }) => { try { if (what === "open") { P = packer(await start(a[0])); postMessage([id, 1]); } else { const r = P[what](...a); postMessage([id, r], r === 1 ? [] : [r]); } } catch (e) { postMessage([id, null, String(e && e.message || e)]); } };`;
+    const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" })), w = new Worker(url), wait = new Map(); let n = 0, dead = null; const fail = (m) => { dead = m; for (const q of wait.values()) q[1](new Error(m)); wait.clear(); };
+    w.onmessage = ({ data: [id, r, e] }) => { const q = wait.get(id); wait.delete(id); if (r === null) q[1](new Error(e)); else q[0](r); }; w.onerror = (e) => fail("背景執行緒：" + (e.message || "開不起來"));
+    const ask = (m, move = []) => new Promise((ok, no) => { if (dead) return no(new Error(dead)); wait.set(++n, [ok, no]); w.postMessage([n, ...m], move); });
+    await ask(["open", mod]); URL.revokeObjectURL(url); return { take: (k, i, b) => ask(["take", k, i, b], [b]), build: () => ask(["build"]), end: () => w.terminate() };
+  } catch (e) { console.warn(e); return { ...packer(await start(mod)), end() {} }; }
+}
+
+// on(在做什麼, 完成幾成)：第一眼的畫面出來之前。回傳的 E：X 是引擎的函式、P 是它的樣子（PANEL）；E.done：全部收齊；E.more(收到幾個位元組, 全部)、E.fail(錯誤)：背後還在收的時候
+export async function boot(canvas, { files, from = fromWeb("data/"), quality = "high", debug = 0, touch = false, still = false, nobody = false, on = () => {} }) {
+  const since = performance.now(), G = openGL(canvas), sock = socket(G.gl); on(DOING[0], 0); const [M, mod] = await Promise.all([from.list(), compile(files.engine())]), X = await start(mod, sock), P = spot(X, X.panel(), PANEL);
+  const put = (b) => { const p = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer).set(ArrayBuffer.isView(b) ? b : new Uint8Array(b), p); return p; }, js = new TextEncoder().encode(JSON.stringify(M)), at = put(js), ok = X.open(at, js.length, (quality === "low" ? 1 : 0) | (touch ? 2 : 0) | (nobody ? 4 : 0) | (still ? 8 : 0) | (G.float ? 16 : 0), debug, since); X.release(at); if (!ok) throw new Error("這個場景的格式比較新，請更新引擎");
+  const T = M.pieces, sum = (a) => a.reduce((n, p) => n + p[4], 0), all = sum(T), first = sum(T.slice(0, M.first)), E = { X, P, M, sock, gl: G.gl, name: G.name, quality, got: 0, all, more: null, fail: null, broken: null }; let up = null, whole = null, no = null, busy = 0, next = 0; const seen = new Promise((r, n) => { up = r; no = n; }); E.done = new Promise((r) => { whole = r; });
+  const bad = (e) => { if (E.broken) return; E.broken = e; console.error(e); no(e); if (E.fail) E.fail(e); }; seen.catch(() => {});
+  // 開場的步驟在引擎裡（main.cpp 的 opening、casting、finer）：它做一點，說接下來要等什麼
+  const ways = [[1, (f) => breath().then(f)], [2, requestAnimationFrame.bind(window)], [4, (f) => setTimeout(f, 25)]], work = (k) => { if (E.broken) return; let w = 0; try { w = X.work(k); } catch (e) { return bad(e); } if (!P.up) { if (P.doing) on(DOING[P.doing], P.part); } else if (up) { up(); up = null; } if (P.done) whole(E); for (const [b, go] of ways) if (w & b && !(busy & b)) { busy |= b; go(() => { busy &= ~b; work(b); }); } };
+  // 照順序拿，同時拿六包；失敗的多試幾次
+  const box = T.map(() => null), wake = [], pull = async () => { while (next < T.length) { const i = next++; for (let k = 0; ; k++) try { box[i] = await from.piece(T[i]); break; } catch (e) { if (k >= 3) { box[i] = e; break; } await new Promise((r) => setTimeout(r, 400 << k)); } E.got += T[i][4]; if (!P.doing && !P.up) on(DOING[0], Math.min(1, E.got / first)); if (E.more) E.more(E.got, all); if (wake[i]) wake[i](); } }, need = async (i) => { if (!box[i]) await new Promise((r) => { wake[i] = r; }); const b = box[i]; box[i] = null; if (b instanceof Error) throw b; return b; };
+  for (let k = 0; k < 6; k++) pull(); work(0); (async () => {
+    const W = await backstage(mod); for (let i = 0; i < T.length; i++) { const [kind, index] = T[i], b = await need(i), way = X.route(i); if (way & 1) { if (!X.piece(kind, put(b), b.byteLength)) throw new Error(`第 ${kind}-${index} 包解不開`); } else await W.take(kind, index, b); if (way & 2) X.crate(put(await W.build())); work(0); } X.all(); work(0); W.end();
+  })().catch(bad); await seen; return E;
 }

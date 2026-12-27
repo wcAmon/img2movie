@@ -2,6 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <title>走進場景</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>const early = { engine: fetch("./app/ENGINE_FILE"), list: fetch("data/scene.json") };</script><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs">
 <style>
 :root { color-scheme: dark; --ink: #f5f1e9; --dim: #c4beb1; --key: #c9432c; --hot: #ff9079; --face: rgba(24, 23, 21, .82); --line: rgba(255, 255, 255, .15); --gap: 8px; --edge: max(12px, env(safe-area-inset-left)) }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent }
@@ -117,5 +118,5 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
 
 <div id="load"><h1 id="big">走進場景</h1><div class="bar"><i></i></div><p id="say" role="status">準備中</p><p id="slow" hidden>這個網址沒有加密（http）。iPhone、iPad 和新版 Safari 在這種網頁上會慢十幾倍，換成 https 的網址就正常。</p></div>
 <div id="fail" hidden><h1 id="why"></h1><p id="more"></p><div><button id="again" class="do">重新載入</button></div></div>
-<script type="module">import { open } from "./app/walk.mjs"; window.scene = await open();</script>
+<script type="module">import { open } from "./app/walk.mjs"; window.scene = await open({ early });</script>
 </body></html>

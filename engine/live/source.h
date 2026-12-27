@@ -35,7 +35,7 @@ inline u32 liveGroup(u32 kind, const f32* m) {
         default: return kind;
     }
 }
-inline u32 castGroup(u32 kind, const f32* m) { switch (kind) { case 1: case 2: case 3: case 4: case 6: case 8: case 9: case 12: case 16: case 17: case 19: return kind; case 5: return 4; case 18: return m[15] > 0 ? 19 : 18; default: return 0; } }      // 會動的東西（web/live/cast.mjs 的 groupOf）
+inline u32 castGroup(u32 kind, const f32* m) { switch (kind) { case 1: case 2: case 3: case 4: case 6: case 8: case 9: case 12: case 16: case 17: case 19: return kind; case 5: return 4; case 18: return m[15] > 0 ? 19 : 18; default: return 0; } }      // 會動的東西（打包和 engine/web/people.cpp 都用這一個）
 inline bool liveGloss(u32 kind, const f32* m) { const u32 g = liveGroup(kind, m); return kind == 11 || g == 18 || g == 19 || (g == 11 && kind == 0) || ((g == 0 || g == 16 || g == 17) && m[3] < 0.4f); }      // 照得出周圍的樣子（web/live/glsl/surf.glsl 的 glossy 要一樣）
 struct LiveSrcModel {
     std::string name; Foliage f; Mesh solid; std::vector<u8> limb;            // limb：固定網格的每個頂點是第幾塊會擺動的枝（空的＝都是本體）

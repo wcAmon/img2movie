@@ -1,5 +1,5 @@
 // pack：影片 → 走得進去的版本。輸出是一個資料夾，裡面就是完整的網站（沒有後端也能開）：
-//   index.html、app/（引擎）、data/scene.json（目錄）、data/p/（一塊一塊的內容，用雜湊命名）
+//   index.html、app/（引擎，檔名帶雜湊）、data/scene.json（目錄）、data/p/（一塊一塊的內容，用雜湊命名）
 // walk：在本機打開它。頁面裡擺好的鏡頭可以存回影片旁邊的 cameras/，再用 render --shots 算成影片。
 #include <dirent.h>
 #include <signal.h>
@@ -14,16 +14,17 @@ namespace {
 
 std::vector<std::string> filesIn(const std::string& dir) { std::vector<std::string> v; DIR* d = opendir(dir.c_str()); if (!d) return v; while (dirent* e = readdir(d)) if (e->d_name[0] != '.') v.push_back(e->d_name); closedir(d); std::sort(v.begin(), v.end()); return v; }
 bool ends(const std::string& s, const char* e) { const size_t n = strlen(e); return s.size() > n && s.compare(s.size() - n, n, e) == 0; }
-// 著色器的註解和縮排不必送給每個訪客
-std::string lean(const std::string& s) { std::string o; size_t i = 0; while (i < s.size()) { size_t e = s.find('\n', i); if (e == std::string::npos) e = s.size(); std::string l = s.substr(i, e - i); i = e + 1; const size_t c = l.find("//"); if (c != std::string::npos) l.resize(c); size_t a = 0; while (a < l.size() && (l[a] == ' ' || l[a] == '\t')) a++; while (l.size() > a && (l.back() == ' ' || l.back() == '\t' || l.back() == '\r')) l.pop_back(); if (l.size() > a) o += l.substr(a) + "\n"; } return o; }
 
-// 引擎：頁面、程式、著色器、WASM。每個場景都一樣，和內容無關
+// 引擎：頁面、一層很薄的 JS、一個 WASM（著色器也在裡面）。每個場景都一樣，和內容無關。
+// WASM 的檔名帶著內容的雜湊：引擎一改名字就換，所以瀏覽器和伺服器可以一直留著，不必問有沒有新的
+bool ours(const std::string& n) { return n.rfind("engine-", 0) == 0 && ends(n, ".wasm.gz.bin") && n.size() == 43 && n.find_first_not_of("0123456789abcdef", 7) == 31; }
 bool writeEngine(const std::string& out, size_t* bytes) {
     const std::string web = joinPath(I2M_ROOT, "web/live"), app = joinPath(out, "app"); makeDirs(app); std::string s; *bytes = 0; auto put = [&](const std::string& to, const std::string& d) { *bytes += d.size(); return writeFile(to, d); };
-    if (!readFile(joinPath(web, "walk.html"), s)) { LOG("找不到引擎的頁面：%s（請在原始碼的資料夾裡編譯和執行）", web.c_str()); return false; } if (!put(joinPath(out, "index.html"), s)) return false;
-    for (const char* f : {"math.mjs", "gl.mjs", "live.mjs", "cast.mjs", "load.mjs", "render.mjs", "engine.mjs", "walk.mjs"}) { if (!readFile(joinPath(web, f), s) || !put(joinPath(app, f), s)) { LOG("引擎少了 %s", f); return false; } }
-    if (!readFile(joinPath(web, "live.wasm.gz"), s) || !put(joinPath(app, "live.wasm.gz.bin"), s)) { LOG("引擎少了 live.wasm.gz（web/live/build.sh 編出來的）"); return false; }
-    Json j = Json::obj(); auto add = [&](const std::string& dir, const std::string& n) { std::string g; if (readFile(joinPath(dir, n), g)) j.set(n, Json(lean(g))); }; for (auto& n : filesIn(joinPath(web, "glsl"))) add(joinPath(web, "glsl"), n); for (const char* n : {"material.glsl", "shade.glsl"}) add(joinPath(I2M_ROOT, "engine/gfx/shaders"), n); return put(joinPath(app, "shaders.json"), j.dump());
+    if (!readFile(joinPath(web, "engine.wasm.gz"), s)) { LOG("引擎少了 engine.wasm.gz（web/live/build.sh 編出來的）"); return false; } const std::string name = "engine-" + pieceName(s) + ".wasm.gz.bin"; if (!put(joinPath(app, name), s)) return false;
+    if (!readFile(joinPath(web, "walk.html"), s)) { LOG("找不到引擎的頁面：%s（請在原始碼的資料夾裡編譯和執行）", web.c_str()); return false; } const std::string mark = "ENGINE_FILE"; int n = 0; for (size_t i = 0; (i = s.find(mark, i)) != std::string::npos; n++) s.replace(i, mark.size(), name); if (!n) { LOG("walk.html 裡沒有放引擎檔名的地方"); return false; } if (!put(joinPath(out, "index.html"), s)) return false;
+    for (const char* f : {"gl.mjs", "engine.mjs", "peek.mjs", "walk.mjs"}) { if (!readFile(joinPath(web, f), s) || !put(joinPath(app, f), s)) { LOG("引擎少了 %s", f); return false; } }
+    static const char* const OLD[] = {"math.mjs", "live.mjs", "cast.mjs", "load.mjs", "render.mjs", "live.wasm.gz.bin", "shaders.json"}; for (auto& f : filesIn(app)) { bool gone = ours(f) && f != name; for (const char* o : OLD) gone |= f == o; if (gone) unlink(joinPath(app, f).c_str()); }      // 上一版引擎留下的
+    return true;
 }
 bool writePack(const std::string& out, const LivePack& P) {
     const std::string dir = joinPath(out, "data/p"); makeDirs(dir); std::map<std::string, bool> keep; for (auto& q : P.pieces) { const std::string n = pieceName(q.data) + ".bin"; keep[n] = true; if (!fileExists(joinPath(dir, n)) && !writeFile(joinPath(dir, n), q.data)) return false; }
@@ -52,13 +53,13 @@ int cmdWalk(const Args& a) {
     if (host != "127.0.0.1" && host != "localhost" && allow.empty()) { LOG("要開給別台電腦連，請加 --tailnet（只收 Tailscale 內部位址）或 --allow 192.168.0.0/16 這樣的範圍"); return 2; }
     NetServer net; if (!allow.empty()) net.onAccept = [&](const std::string& ip) { for (auto& c : allow) if (inRange(ip, c)) return true; return false; };
     net.onHttp = [&](const HttpRequest& q, HttpResponse& r) {
-        const std::string h = q.header("host"), from = q.header("origin"); const size_t s = from.find("://"); if (!hostOk(h)) { r.status = 403; return; } r.headers.push_back({"Cache-Control", q.path.rfind("/data/p/", 0) == 0 ? "max-age=31536000, immutable" : "no-cache"});
+        const std::string h = q.header("host"), from = q.header("origin"); const size_t s = from.find("://"); if (!hostOk(h)) { r.status = 403; return; } const bool eng = q.path.rfind("/app/", 0) == 0 && ours(q.path.substr(5)); r.headers.push_back({"Cache-Control", eng || q.path.rfind("/data/p/", 0) == 0 ? "max-age=31536000, immutable" : "no-cache"});
         if (q.path == "/cameras") {                                           // 存好的鏡頭：GET 列出來、POST 存一個
             r.type = "application/json; charset=utf-8"; if (q.method == "GET") { Json l = Json::arr(); for (auto& n : filesIn(cams)) if (ends(n, ".json")) l.push(Json(n.substr(0, n.size() - 5))); Json o = Json::obj(); o.set("tracks", l); r.body = o.dump(); return; }
             if (q.method != "POST" || (!from.empty() && (s == std::string::npos || from.substr(s + 3) != h))) { r.status = 403; return; } std::string e; const Json m = Json::parse(q.body, &e); if (!e.empty() || !m["shots"].isArr() || !safeName(m.str("name", ""))) { r.status = 400; r.body = "{\"error\":\"鏡頭的名字或內容不對\"}"; return; }
             Json d = Json::obj(); d.set("shots", m["shots"]); makeDirs(cams); const std::string f = joinPath(cams, m.str("name", "") + ".json"); const bool ok = writeFile(f, d.dump(1)); if (ok) LOG("鏡頭存好了：%s", f.c_str()); r.status = ok ? 200 : 500; Json o = Json::obj(); o.set("saved", Json(f)); r.body = ok ? o.dump() : "{\"error\":\"存不了檔案\"}"; return;
         }
-        if (q.method != "GET" && q.method != "HEAD") { r.status = 405; return; } std::string p = urlDecode(q.path); if (p == "/") p = "/index.html"; if (p.find("..") != std::string::npos || p.find('\\') != std::string::npos || p.find("/.") != std::string::npos || !fileExists(dir + p)) { r.status = 404; r.body = "找不到"; return; } r.type = mimeType(p); r.file = dir + p;
+        if (q.method != "GET" && q.method != "HEAD") { r.status = 405; return; } std::string p = urlDecode(q.path); if (p == "/") p = "/index.html"; if (p.find("..") != std::string::npos || p.find('\\') != std::string::npos || p.find("/.") != std::string::npos || !fileExists(dir + p)) { r.status = 404; r.body = "找不到"; return; } r.type = mimeType(p); r.file = dir + p; if (eng && q.header("accept-encoding").find("gzip") != std::string::npos) { r.type = "application/wasm"; r.headers.push_back({"Content-Encoding", "gzip"}); }      // 這樣瀏覽器可以邊下載邊編，也會把編好的留到下一次
     };
     std::string err; if (!net.listen(host, (int)a.num("port", 8096), &err)) { LOG("%s", err.c_str()); return 1; } LOG("打開 http://%s:%d/　按 Ctrl-C 結束", host == "0.0.0.0" ? "（這台機器的位址）" : "127.0.0.1", net.port()); if (host == "0.0.0.0") LOG("iPhone、iPad 開 http 的網址會慢十幾倍（iOS 的瀏覽器在沒加密的網頁上不做即時編譯）。要順的話：tailscale serve %d，再開它印出來的 https 網址", net.port()); signal(SIGINT, [](int) { gEnd = 1; }); signal(SIGTERM, [](int) { gEnd = 1; }); while (!gEnd) net.poll(500); return 0;
 }

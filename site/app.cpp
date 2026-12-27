@@ -10,7 +10,7 @@ namespace {
 constexpr i64 STAY = 30 * 86400;                                              // 登入一次可以用多久
 const char* COOKIE = "i2m_login";
 // 只跑自己的程式、只連自己；引擎要編 WASM、在背景執行緒解場景（blob:），縮圖是 data:
-const char* CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const char* CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'%s; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 void head(HttpResponse& r, const char* k, const std::string& v) { r.headers.push_back({k, v}); }
@@ -35,9 +35,12 @@ bool Site::open(const SiteOpt& o, std::string* err) {
         Asset a; a.type = mimeType(F[i].name); if (F[i].rawN) a.raw = std::make_shared<const std::string>((const char*)F[i].raw, F[i].rawN); if (F[i].gzN) a.gz = std::make_shared<const std::string>((const char*)F[i].gz, F[i].gzN); const std::string h = pieceName(a.raw ? *a.raw : *a.gz); a.tag = "\"" + h + "\""; all += std::string(F[i].name) + h;
         if (mimeType(F[i].name) == std::string("application/wasm")) { engineName = h; gz = *a.gz; } else files[F[i].name] = a;
     }
+    // 播放頁開頭有一小段直接寫在網頁裡的程式（先去拿引擎）。用它的雜湊放行這一段，其他寫在網頁裡的程式一律不跑
+    { const std::string t = tpl("scene.html"), a = "<script>"; const size_t i = t.find(a), j = t.find("</script>", i); if (i == std::string::npos || j == std::string::npos) { *err = "scene.html 開頭少了先去拿引擎的那一段"; return false; } const std::string h = sha256(t.substr(i + a.size(), j - i - a.size())); csp = strf(CSP, ""); cspPlay = strf(CSP, (" 'sha256-" + base64((const u8*)h.data(), h.size()) + "'").c_str()); }
     ver = pieceName(all).substr(0, 12); if (engineName.empty()) { *err = "執行檔裡沒有引擎：建置的時候漏了"; return false; } enginePath = "/engine/" + engineName + ".wasm"; u64 bytes = 0; for (int i = 0; i < 4; i++) bytes |= (u64)(u8)gz[gz.size() - 4 + (size_t)i] << (8 * i);      // gzip 的最後四個位元組是解開後的大小
     if (!st.putEngine(engineName, gz, bytes)) { *err = "引擎存不進資料庫：" + st.db.err; return false; }
-    net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { handle(q, r); }; net.bodyLimit = [this](const HttpRequest& q) { return bodyLimit(q); }; net.maxConns = 4000; net.maxPerIp = 200;
+    net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { try { handle(q, r); } catch (const std::exception& e) { LOG("✗ 沒料到的錯誤（%s %s）：%s", q.method.c_str(), q.path.c_str(), e.what()); r = HttpResponse(); r.status = 500; r.body = "網站出錯了"; } };      // 一個要求出錯，不要讓整個網站停掉
+    net.bodyLimit = [this](const HttpRequest& q) { return bodyLimit(q); }; net.maxConns = 4000; net.maxPerIp = 200;
     worker = std::thread([this] { for (;;) { Try t; { std::unique_lock<std::mutex> l(mu); cv.wait(l, [this] { return stop || !todo.empty(); }); if (stop) return; t = todo.front(); todo.pop_front(); } t.ok = checkPass(t.pass, t.saved); t.pass.assign(t.pass.size(), 0); { std::lock_guard<std::mutex> l(mu); done.push_back(t); } net.wake(); } });
     return true;
 }
@@ -78,15 +81,18 @@ void Site::handle(const HttpRequest& q, HttpResponse& r) {
         const size_t k = p.find('/', 5); const auto it = files.find(k == std::string::npos ? "" : p.substr(k + 1)); if (it == files.end() || !it->second.gz) { r.status = 404; r.body = "沒有這個檔案"; return; } const Asset& a = it->second; const bool gz = q.header("accept-encoding").find("gzip") != std::string::npos; r.type = a.type; r.data = gz ? a.gz : a.raw; head(r, "Vary", "Accept-Encoding"); if (gz) head(r, "Content-Encoding", "gzip");
         const std::string tag = gz ? a.tag.substr(0, a.tag.size() - 1) + "z\"" : a.tag; if (p.substr(5, k - 5) == ver) return fixed(tag); head(r, "ETag", tag); head(r, "Cache-Control", "no-store"); return;      // 網站剛換新版、頁面還是舊的：給現在的，但不要記住
     }
-    if (p == "/") return home(r, v); if (p.size() > 1 && p.back() == '/') { const size_t a = p.find_first_not_of('/'); r.status = 308; head(r, "Location", a == std::string::npos ? "/" : "/" + p.substr(a, p.find_last_not_of('/') + 1 - a)); return; }      // 多打一個斜線：轉到正確的網址（開頭只留一個斜線，才不會變成別的網站）
+    if (p == "/") return home(r, v); if (p.size() > 1 && p.back() == '/') {      // 多打了斜線：只轉到自己認得的網址，別人寫的字不會跑進 Location（不然可以拿來把人帶到別的網站）
+        const std::string b = p.substr(0, p.find_last_not_of('/') + 1); const bool time = !q.query.empty() && q.query.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789=.&") == std::string::npos;
+        if (b.empty() || b == "/admin" || (starts(b, "/s/") && goodId(b.substr(3)))) { r.status = 308; head(r, "Location", (b.empty() ? "/" : b) + (time ? "?" + q.query : "")); return; }
+    }
     if (starts(p, "/s/")) return scene(r, v, p.substr(3)); if (p == "/admin") return admin(r, v);
     if (p == "/robots.txt") { r.body = "User-agent: *\nDisallow: /admin\nDisallow: /api/\n"; return; } if (p == "/favicon.ico") { r.status = 204; head(r, "Cache-Control", "max-age=86400"); return; } return lost(r, "找不到這一頁");
 }
 
 // ── 頁面 ──
 std::string Site::tpl(const char* name) { const auto it = files.find(name); return it == files.end() || !it->second.raw ? "" : *it->second.raw; }
-void Site::page(HttpResponse& r, const std::string& html, bool mine) {
-    r.type = "text/html; charset=utf-8"; r.body = html; head(r, "Content-Security-Policy", CSP); head(r, "Cross-Origin-Opener-Policy", "same-origin"); head(r, "Cross-Origin-Resource-Policy", "same-origin"); head(r, "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); head(r, "Cache-Control", mine ? "private, no-store" : "no-cache"); head(r, "Vary", "Cookie");
+void Site::page(HttpResponse& r, const std::string& html, bool mine, bool play) {
+    r.type = "text/html; charset=utf-8"; r.body = html; head(r, "Content-Security-Policy", play ? cspPlay : csp); head(r, "Cross-Origin-Opener-Policy", "same-origin"); head(r, "Cross-Origin-Resource-Policy", "same-origin"); head(r, "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); head(r, "Cache-Control", mine ? "private, no-store" : "no-cache"); head(r, "Vary", "Cookie");
 }
 std::string Site::meta(const Visit& v, const std::string& title, const std::string& about, const std::string& path, const std::string& cover, const char* css) {
     std::string h = "<meta charset=\"utf-8\">\n<title>" + esc(title) + "</title>\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"theme-color\" content=\"#171715\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/app/" + ver + "/icon.svg\">\n<link rel=\"stylesheet\" href=\"/app/" + ver + "/" + css + "\">\n"; if (path.empty()) return h;
@@ -94,17 +100,16 @@ std::string Site::meta(const Visit& v, const std::string& title, const std::stri
     if (!v.base.empty()) { m("property", "og:url", v.base + path); h += "<link rel=\"canonical\" href=\"" + esc(v.base + path) + "\">\n"; } if (!cover.empty() && !v.base.empty()) { int w = 0, t = 0; const auto d = st.piece(cover); if (d && pictureType(*d, &w, &t)) { m("property", "og:image", v.base + "/cover/" + cover); m("property", "og:image:width", std::to_string(w)); m("property", "og:image:height", std::to_string(t)); m("property", "og:image:alt", title); } } m("name", "twitter:card", cover.empty() ? "summary" : "summary_large_image"); return h;
 }
 void Site::home(HttpResponse& r, const Visit& v) {
-    std::string cards, cover; size_t n = 0; for (auto& s : st.scenes()) { if (s.hidden) continue; if (cover.empty()) cover = s.cover; const std::string pic = s.cover.empty() ? "<span class=\"blank h" + std::to_string(hue(s.id)) + "\" aria-hidden=\"true\"></span>" : "<img src=\"/cover/" + s.cover + "\" alt=\"\" width=\"1200\" height=\"675\"" + (n ? " loading=\"lazy\"" : " fetchpriority=\"high\"") + ">";
+    std::string cards, cover; size_t n = 0; for (auto& s : st.scenes()) { if (s.hidden) continue; if (cover.empty()) cover = s.cover; const std::string pic = s.cover.empty() ? "<span class=\"blank h" + std::to_string(hue(s.id)) + "\" aria-hidden=\"true\"></span>" : "<img src=\"/cover/" + s.cover + "\" alt=\"\" width=\"1200\" height=\"675\"" + (n ? " loading=\"lazy\"" : " fetchpriority=\"high\" decoding=\"sync\"") + ">";
         cards += "<li><a href=\"/s/" + s.id + "\"><span class=\"pic\">" + pic + "</span><span class=\"txt\"><strong>" + esc(s.title) + "</strong>" + (s.about.empty() ? "" : "<span class=\"about\">" + esc(s.about) + "</span>") + "<small>" + lengthText(s.seconds) + "<i></i>" + sizeText(s.bytes) + "</small></span></a></li>\n"; n++; }
     const std::string name = st.get("name"), about = st.get("about"); page(r, fillPage(tpl("home.html"), {{"head", meta(v, name.empty() ? "走進場景" : name, about, "/", cover, "home.css")}, {"name", name.empty() ? "走進場景" : name}, {"about", about}, {"cards", cards.empty() ? "" : "<ul class=\"scenes" + std::string(n == 1 ? " one" : "") + "\">\n" + cards + "</ul>"}, {"empty", n ? "" : tpl("empty.html")}}), false);
 }
 void Site::scene(HttpResponse& r, const Visit& v, const std::string& id) {
     const SceneRow* s = goodId(id) ? st.find(id) : nullptr; if (!s || (s->hidden && !v.admin)) return lost(r, "找不到這個場景");
-    // 一開始就全部去拿，不要一層一層才發現還缺哪個：程式、引擎、第一眼要用的前幾包
-    std::string pre; const std::string app = "/app/" + ver + "/"; auto fetch = [&](const std::string& type, const std::string& url) { pre += "<link rel=\"preload\" as=\"fetch\" crossorigin" + (type.empty() ? "" : " type=\"" + type + "\"") + " href=\"" + url + "\">\n"; };
-    for (auto& f : files) if (f.second.type == mimeType("a.mjs") && f.first != "admin.mjs" && f.first != "parcel.mjs") pre += "<link rel=\"modulepreload\" href=\"" + app + f.first + "\">\n"; fetch("application/wasm", enginePath); if (files.count("shaders.json")) fetch("application/json", app + "shaders.json"); for (size_t i = 0; i < s->first.size() && i < 12; i++) fetch("", "/p/" + s->first[i]);
-    Json c = Json::obj(); c.set("id", Json(s->id)); c.set("title", Json(s->title)); c.set("app", Json(app)); c.set("engine", Json(enginePath)); c.set("admin", Json(v.admin)); c.set("hidden", Json(s->hidden));
-    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + s->cover + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin);
+    // 一開始就全部去拿，不要一層一層才發現還缺哪個：程式用 modulepreload；引擎和第一眼要用的前幾包，由 scene.html 開頭那一段先去拿（WebKit 會把 <link rel=preload> 的東西再抓一次，所以不用）
+    std::string pre; const std::string app = "/app/" + ver + "/"; for (auto& f : files) if (f.second.type == mimeType("a.mjs") && f.first != "admin.mjs" && f.first != "parcel.mjs") pre += "<link rel=\"modulepreload\" href=\"" + app + f.first + "\">\n";
+    Json c = Json::obj(), first = Json::arr(); for (size_t i = 0; i < s->first.size() && i < 12; i++) first.push(Json(s->first[i])); c.set("id", Json(s->id)); c.set("title", Json(s->title)); c.set("engine", Json(enginePath)); c.set("first", first); c.set("admin", Json(v.admin)); c.set("hidden", Json(s->hidden));
+    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + s->cover + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin, true);
 }
 void Site::admin(HttpResponse& r, const Visit& v) {
     const bool set = !st.get("pass").empty(), open = !v.https && !starts(v.host, "127.0.0.1") && !starts(v.host, "localhost"); const char* t = !set ? "setup.html" : v.admin ? "admin.html" : "login.html";
