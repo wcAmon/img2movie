@@ -39,7 +39,6 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 ./build/img2movie person film.json 阿明 --show body,face     # 只看這兩張；還有 mood（常用表情）、basic（68 個基本表情）、none（只印數字）
 ./build/img2movie person film.json 阿明 --bare               # 先拿掉帽子再看
 ./build/img2movie person '{"make":"human","seed":7,"height":1.75}' --show face      # 不用影片檔，直接試一段 JSON
-./build/img2movie person '{"make":"human"}' --show faces     # 16 張預設臉排在一起（正面和斜面），挑臉用
 ./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn -38   # 和照片裡的人並排
 ```
 
@@ -100,7 +99,9 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 
 ## 臉：先挑一張（`face.from`）
 
-內建 16 張臉（都是生成的虛構人物）：`man-1`–`4`、`woman-1`–`4`、`boy-1`／`2`、`girl-1`／`2`、`oldman-1`／`2`、`oldwoman-1`／`2`，用 `person … --show faces` 看樣子。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+內建 16 張臉（都是生成的虛構人物），名字寫在圖上。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+
+![16 張預設臉](faces.jpg)
 
 ```jsonc
 "face": { "from": "woman-1" }
@@ -167,6 +168,10 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 | 長直髮 | `"hairStyle": "long", "hairLength": 0.45, "hairWave": 0.003` |
 | 大波浪 | `"hairStyle": "long", "hairLength": 0.5, "hairVolume": 1.3, "hairWave": 0.022, "hairWaveLength": 0.14` |
 | 馬尾、包頭、光頭 | `"hairStyle": "ponytail"`、`"bun"`、`"none"` |
+
+![照上表的次序：平頭、旁分、亂的短髮、短捲髮、齊耳；長直髮、大波浪、馬尾、包頭、旁分（往另一邊）](hair.jpg)
+
+上排：平頭、旁分、亂的短髮、短捲髮、齊耳。下排：長直髮、大波浪、馬尾、包頭、旁分往另一邊（`hairPart` 寫負的）。
 
 - `hairLength`（公尺，0–1.5）、`hairVolume`（蓬度 0–4，1 是一般）、`hairWave` 和 `hairWaveLength`（捲的幅度、一個波多長，公尺）、`hairFrizz`（每根亂翹幾公尺，0–0.1：0.002 很順、0.004 自然、0.012 剛睡醒）。
 - `hairPart`：分線離中間幾公尺（−0.1–0.1）。短髮是往哪邊撥：**負的往他自己的右邊**（正面看是畫面左邊），正的往左邊。
