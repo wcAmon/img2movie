@@ -4,6 +4,7 @@
 #pragma once
 #include "../gfx/sky.h"
 #include "cast.h"
+#include "format.h"
 #include "live.h"
 #include "walk.h"
 

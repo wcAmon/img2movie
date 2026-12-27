@@ -126,6 +126,9 @@ TEST(w_layout, "引擎 每一格的數值和燈：著色器和 C++ 排得一樣"
     const auto e = fields(between(l, "struct LampU {", "}"), G), f = fields(between(h, "struct LampRow {", "}"), C); CHECK(e.size() == 4 && f.size() == 4); for (size_t i = 0; i < mmin(e.size(), f.size()); i++) CHECK(e[i].name == f[i].name && e[i].bytes == f[i].bytes, "一盞燈的第 %zu 個：%s、%s", i, e[i].name.c_str(), f[i].name.c_str());
 }
 
+TEST(w_format, "引擎 場景資料是第幾版：C++、網頁、房間的程式寫的是同一個數字") {
+    for (const char* f : {"web/live/parcel.mjs", "web/nomen/code.mjs"}) CHECK(slurp(joinPath(I2M_ROOT, f)).find(strf("FORMAT = %d;", LIVE_FORMAT)) != std::string::npos, "%s 的 FORMAT 不是 %d", f, LIVE_FORMAT);
+}
 TEST(w_lists, "引擎 網頁直接讀的那幾塊記憶體：名字和次序兩邊一樣") {
 #define I2M_E(n) #n,
     const std::vector<std::string> want = {I2M_PANEL(I2M_E)};

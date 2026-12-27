@@ -102,7 +102,7 @@ SDK_DIR=… PLAYWRIGHT_DIR=… node web/nomen/test/e2e.mjs 出去/room --scenes 
 
 `up` 以下只收屋主這邊（`operator`）和測試訪客（`test`）。進場時伺服器主動送 `hi`、`cat`（場景清單，`j` 是 JSON 文字）和前面幾張封面。
 每一種要求重複做都沒有關係：callback 被平台停掉的時候頁面什麼都收不到，1.8 秒沒有任何動靜就再問一次。
-回答 `no {why}`：`NONE` 沒有這個場景、`DENIED` 沒有權限、`FILE` 檔案不對、`NEWER` 格式比房間新、`BIG` 太大、`FULL` 空間不夠、`MANY` 太多、`ROW` 一列的樣子不對、`NOJOB` 沒有在傳這一份、`CAMS` 鏡頭存滿了、`ERROR` 程式出錯。
+回答 `no {why}`：`NONE` 沒有這個場景、`DENIED` 沒有權限、`FILE` 檔案不對、`NEWER` 格式比房間新、`OLDER` 是舊版打包的（要重新打包）、`BIG` 太大、`FULL` 空間不夠、`MANY` 太多、`ROW` 一列的樣子不對、`NOJOB` 沒有在傳這一份、`CAMS` 鏡頭存滿了、`ERROR` 程式出錯。
 
 ## 快慢
 

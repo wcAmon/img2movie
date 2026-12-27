@@ -3,12 +3,13 @@
 //   P.dir 目錄（id、title、meta、list、pieces）、P.raw 目錄的原始位元組（上傳時原封不動送出去）、P.blob(雜湊) 那一包、P.bytes 全部幾個位元組
 //   檔案是別人給的：代號、雜湊、大小都檢查過才回傳；其他的文字（名稱、說明）要當成文字顯示，不能當成網頁
 //   P.from 直接交給 open({ from: P.from })，上傳前就能先看
+export const FORMAT = 2;      // 場景資料是第幾版：和 engine/live/format.h 同一個數字
 export const LIMIT = { head: 2 << 20, piece: 4 << 20, count: 8000 };
 const no = (why) => { throw new Error(why); };
 export async function openParcel(file) {
   const h = new DataView(await file.slice(0, 8).arrayBuffer()); if (h.byteLength < 8 || h.getUint32(0) !== 0x49324d31) no("這不是 .i2m 檔"); const n = h.getUint32(4, true); if (n > LIMIT.head) no("檔案的目錄太大");
   const raw = await file.slice(8, 8 + n).arrayBuffer(); if (raw.byteLength !== n) no("檔案不完整（目錄沒有結尾）"); let dir; try { dir = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)); } catch { no("檔案的目錄看不懂"); }
-  if (!dir || dir.v !== 1) no("這個檔是比較新的格式，請更新程式"); if (typeof dir.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(dir.id) || typeof dir.title !== "string") no("檔案的目錄不對（場景的代號只能用小寫英文、數字和減號）"); if (!Array.isArray(dir.pieces) || !dir.list || !Array.isArray(dir.list.pieces) || dir.pieces.length > LIMIT.count) no("檔案的目錄少了東西");
+  if (!dir || dir.v !== 1) no("這個檔是比較新的格式，請更新程式"); if (typeof dir.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(dir.id) || typeof dir.title !== "string") no("檔案的目錄不對（場景的代號只能用小寫英文、數字和減號）"); if (!Array.isArray(dir.pieces) || !dir.list || !Array.isArray(dir.list.pieces) || dir.pieces.length > LIMIT.count) no("檔案的目錄少了東西"); if (dir.list.format !== FORMAT) no(dir.list.format > FORMAT ? "這個場景的格式比較新，請先更新這裡的程式" : "這個場景是舊版打包的：用現在的 img2movie 重新 pack、export scene 一次");
   const at = new Map(); let p = 8 + n; for (const q of dir.pieces) { const [name, bytes] = Array.isArray(q) ? q : []; if (!/^[0-9a-f]{24}$/.test(name) || !(bytes >= 1 && bytes <= LIMIT.piece) || at.has(name)) no("有一包的名字或大小不對"); at.set(name, [p, bytes]); p += bytes; } if (p !== file.size) no("檔案不完整（大小和目錄寫的對不上）");
   for (const q of dir.list.pieces) if (!at.has(q[3])) no("場景用到的包沒有全部在檔案裡");
   const blob = (name) => { const a = at.get(name); return a ? file.slice(a[0], a[0] + a[1]) : no("檔案裡沒有這一包"); };

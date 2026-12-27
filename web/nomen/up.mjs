@@ -3,7 +3,7 @@
 import { ROW, rowsOf, sizeOf, wideOf, toText, nameOf } from "./code.mjs"; import { ask, source, poke, on, N, sizeOfMessage } from "./net.mjs"; import { openParcel } from "../app/parcel.mjs";
 const ascii = (s) => s.replace(/[^\x00-\x7f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));      // JSON 文字裡的中文寫成 \u 開頭的六個字，讀回來一樣
 const WHY = {
-  FILE: "這個檔的內容不對，請重新匯出", NEWER: "這個場景的格式比房間的引擎新，請先更新房間", BIG: "這個場景太大，放不進房間", FULL: "房間的空間不夠，先刪掉不要的場景", MANY: "場景或傳到一半的檔太多了，先刪掉幾個", ROW: "傳上去的內容不對，請重新載入頁面再試一次",
+  FILE: "這個檔的內容不對，請重新匯出", NEWER: "這個場景的格式比房間的引擎新，請先更新房間", OLDER: "這個場景是舊版打包的：用現在的 img2movie 重新 pack、export scene 一次", BIG: "這個場景太大，放不進房間", FULL: "房間的空間不夠，先刪掉不要的場景", MANY: "場景或傳到一半的檔太多了，先刪掉幾個", ROW: "傳上去的內容不對，請重新載入頁面再試一次",
   DENIED: "只有屋主可以上傳", ERROR: "房間的程式出了點問題，等一下會自己再試",
 };
 export const files = [];                                                      // 畫面上的每一個檔：{ name, title, step, all, left, secs, why }；step：read 檢查檔案、wait 排隊、send 傳送中、done、fail

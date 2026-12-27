@@ -54,7 +54,7 @@ struct Fake { Parcel p; std::map<std::string, std::string> data; };
 std::string shared[4];
 Fake fake(int k) {
     Fake f; f.p.id = "s" + std::to_string(k); f.p.title = "場景 " + std::to_string(pick(1000)); std::string l; for (int i = 0, n = 1 + pick(6); i < n; i++) { const std::string d = pick(3) ? some(1 + pick(9000)) : shared[pick(4)], h = pieceName(d); if (f.data.emplace(h, d).second) f.p.pieces.push_back({h, (u32)d.size()}); l += strf("%s[%d,0,0,\"%s\",%zu]", i ? "," : "", i, h.c_str(), d.size()); }
-    f.p.list = strf("{\"format\":1,\"seconds\":%d,\"first\":1,\"pieces\":[", 1 + pick(90)) + l + "]}"; return f;
+    f.p.list = strf("{\"format\":2,\"seconds\":%d,\"first\":1,\"pieces\":[", 1 + pick(90)) + l + "]}"; return f;
 }
 i64 one(Store& s, const char* sql) { Query q(s.db, sql); return q.row() ? q.i(0) : -1; }
 void sane(Store& s, bool deep) {      // 資料庫一定要成立的事

@@ -9,6 +9,7 @@
 #include <map>
 
 #include "../net/http.h"
+#include "format.h"
 
 namespace i2m {
 
@@ -89,7 +90,7 @@ bool parseParcel(const std::string& dir, Parcel& p, std::string* err) {
     auto fail = [&](const std::string& w) { if (err) *err = w; return false; }; p = Parcel(); if (dir.size() > PARCEL_HEAD) return fail("目錄太大"); for (size_t i = 0; i < dir.size();) if (letter(dir, i) < 0) return fail("目錄不是正確的 UTF-8"); { Strict k{dir}; if (!k.all()) return fail("目錄看不懂：" + k.why); } std::string e; const Json j = Json::parse(dir, &e); if (!e.empty() || !j.isObj()) return fail("目錄看不懂：" + (e.empty() ? std::string("不是一個物件") : e));
     if (numberOf(j, "v", -1) != 1) return fail("這個檔是比較新的格式，請更新程式"); p.id = j.str("id", ""); p.title = j.str("title", ""); if (!goodId(p.id)) return fail("場景的代號只能用小寫英文、數字和減號，最多 40 個字"); if (p.title.empty() || !goodText(p.title, 240) || p.title.find('\n') != std::string::npos) return fail("場景的名稱是空的、太長，或有看不懂的字");
     p.about = j["meta"].str("about", ""); p.cover = j["meta"].str("cover", ""); if (!goodText(p.about, 2000)) return fail("說明太長（最多大約 600 個字），或有看不懂的字"); if (!p.cover.empty() && !goodPiece(p.cover)) return fail("封面的名字不對");
-    const Json &L = j["list"], &I = j["pieces"]; if (!L.isObj() || !L["pieces"].isArr() || !I.isArr()) return fail("目錄少了 list 或 pieces"); if (I.size() > PARCEL_COUNT || L["pieces"].size() > PARCEL_COUNT) return fail("包太多了"); p.list = rawValue(dir, "list"); if (p.list.empty() || p.list[0] != '{') return fail("目錄裡的 list 看不懂");
+    const Json &L = j["list"], &I = j["pieces"]; if (!L.isObj() || !L["pieces"].isArr() || !I.isArr()) return fail("目錄少了 list 或 pieces"); if (const f64 f = numberOf(L, "format", 0); f != LIVE_FORMAT) return fail(f > LIVE_FORMAT ? "這個場景的格式比較新，請更新程式" : "這個場景是舊版打包的：用現在的 img2movie 重新 pack、export scene 一次"); if (I.size() > PARCEL_COUNT || L["pieces"].size() > PARCEL_COUNT) return fail("包太多了"); p.list = rawValue(dir, "list"); if (p.list.empty() || p.list[0] != '{') return fail("目錄裡的 list 看不懂");
     p.seconds = numberOf(L, "seconds", 0); const f64 first = numberOf(L, "first", 0); if (!(p.seconds >= 0 && p.seconds <= PARCEL_SECONDS)) return fail("影片的長度不對（要在 0 秒到一天之間）"); if (!(first >= 0 && first <= (f64)L["pieces"].size()) || first != floor(first)) return fail("list 裡的 first 不對");
     std::map<std::string, u32> have; for (auto& q : I.a) { const std::string h = q[0].str(); const f64 n = q[1].isNum() ? q[1].num() : -1; if (!goodPiece(h) || !(n >= 1 && n <= (f64)PARCEL_PIECE) || n != floor(n)) return fail("有一包的名字或大小不對（一包最多 4 MB）"); if (!have.emplace(h, (u32)n).second) return fail("同一包列了兩次"); p.pieces.push_back({h, (u32)n}); }
     if (L["pieces"].size() == 0) return fail("這個場景是空的"); for (auto& q : L["pieces"].a) { const auto it = have.find(q[3].str()); if (it == have.end() || (f64)it->second != q[4].num(-1)) return fail("場景用到的包沒有全部放進來"); } if (!p.cover.empty() && !have.count(p.cover)) return fail("封面那一包不在檔案裡");
