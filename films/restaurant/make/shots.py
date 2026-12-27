@@ -1,7 +1,7 @@
 HEAD = {"title": "餐廳門口", "size": [1288, 1608], "fps": 24, "duration": 13,
   "reference": {"image": "reference.webp", "time": 0},
   "render": {"spp": 64, "slices": 6, "shutter": 0.4},
-  "explore": {"area": [-6.6, -5.3, 6.6, 10.6]},
+  "explore": {"area": [-6.6, -5.27, 6.6, 10.6]},      # -5.27：走路的格子每 12.5 公分一格，這樣門口那一排才不會剛好穿過招牌字的筆畫（一條直線上超過 24 層就當成走不到）
   "sky": {"azimuth": 219, "elevation": 43, "sunPower": 0.9, "sunTint": [1.0, 0.81, 0.53], "sunSize": 1.6, "skyPower": 3.3, "skyTint": [1.06, 1.0, 0.95], "haze": 1.5, "clouds": 0.35},
   "fog": {"density": 0.0015, "height": 30, "maxDist": 120, "color": [0.95, 0.85, 0.70], "forward": 0.2},
   "grade": {"exposure": 1.12, "contrast": 1.26, "saturation": 0.95, "warmth": 0.01, "bloom": 0.035, "vignette": 0.2, "grain": 0.01},
