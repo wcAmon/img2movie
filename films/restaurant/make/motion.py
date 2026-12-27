@@ -72,13 +72,11 @@ class Act:
                 if u is None and short > worst[0]: worst = (short, n)
             hip[n], q[n] = hh, qq
         save(os.path.join(OUT, self.name), hip, q, note)
-        y0 = float(heading(q[0, 0])); v = hip[-1] - hip[0]; d = (np.degrees(np.arctan2(-v[0], -v[2])) - y0 + 180) % 360 - 180      # 引擎：走超過 1.2 公尺、和骨盆差不到 12 度，就照走的方向擺正
-        if np.hypot(v[0], v[2]) > 1.2 and abs(d) < 12: y0 += d
         p, _ = fk(hip, q); slip = []
         for s, a, b in find_steps(hip, q):
             t = p[a:b + 1, LEG[s][3]][:, [0, 2]] * S; slip.append((round(float(np.linalg.norm(t - t.mean(0), axis=1).max()) * 100, 1), s, a, b))
         print(f"{self.name}：踩著的時候腿最多差 {worst[0]*100:.1f} 公分（第 {worst[1]} 格）；踩著的腳最多移動 {max(slip)}")
-        return {"at": [round(hip[0, 0] * S, 4), round(hip[0, 2] * S, 4)], "turn": round(y0, 2)}, hip, q, S
+        return placing(hip, q, S), hip, q, S
 
 def simple(clip, a, head, target, S, speed=1.0): f = place(clip, a, 8, head, 8, target, S); return lambda t: f(min(8, a + t * speed))
 PLACE = {}; exec(open(os.path.join(HERE, "acts.py")).read()); json.dump(PLACE, open(os.path.join(OUT, "placing.json"), "w"), ensure_ascii=False, indent=1)

@@ -14,7 +14,7 @@ description: 把做好的 film.json 變成瀏覽器裡可以走進去、隨時�
 ```sh
 ./build/img2movie check 片 --motion           # 寫錯的地方，加上打滑、穿牆、突然跳一下
 ./build/img2movie pack 片 --quick             # 先快速打包一次（光線少追幾倍），看走得到哪裡、多大
-./build/img2movie walk 片                     # 打開它印出來的網址；按 2 用走的，走到每一個角落
+./build/img2movie walk 片                     # 印出網址，自己貼到瀏覽器；按 2 用走的，走到每一個角落
 ./build/img2movie pack 片                     # 補好之後正式打包：做出 films/名字/walk/，一個完整的靜態網站
 ```
 
