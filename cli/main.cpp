@@ -130,7 +130,7 @@ static const Cmd CMDS[] = {
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},
     {"walk", cmdWalk, "dir port host tailnet allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
-    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）"},
+    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）、export nomen（Nomen Land 的房間）"},
     {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
     {"export-glb", cmdExportGlb, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
 };
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     Args a; std::string cmd = argc > 1 ? argv[1] : "";
     for (int i = 2; i < argc; i++) { std::string s = argv[i]; if (s == "-v") { gVerbose = true; continue; } if (s.rfind("--", 0) == 0) { std::string v; size_t eq = s.find('='); if (eq != std::string::npos) { a.opt.push_back({s.substr(2, eq - 2), s.substr(eq + 1)}); continue; } if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) v = argv[++i]; a.opt.push_back({s.substr(2), v}); } else a.pos.push_back(s); }
     try {
-        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help")) a.pos.clear(); return c.fn(a); }
+        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help") && c.fn != cmdExport) a.pos.clear(); return c.fn(a); }
     } catch (std::exception& e) { LOG("失敗：%s", e.what()); return 1; }
     if (!cmd.empty() && cmd != "help" && cmd != "--help" && cmd != "-h") LOG("沒有「%s」這個指令", cmd.c_str());
     LOG("img2movie 指令 …（指令 --help 看用法；-v 多印一點）"); for (auto& c : CMDS) LOG("  %-11s %s", c.name, c.help);

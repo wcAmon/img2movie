@@ -34,6 +34,8 @@ volatile sig_atomic_t gEnd = 0;
 
 }  // namespace
 
+bool enginePage(const std::string& out, size_t* bytes) { return writeEngine(out, bytes); }      // 自己架的網站（export site）也用同一份引擎
+
 int cmdPack(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie pack 影片.json [--out 資料夾] [--detail 1] [--quick] [--no-people]\n把影片變成可以走進去的網頁版：石頭、植物、光、人物和馬都壓成資料，瀏覽器即時畫出來。\n  --out        放哪裡（預設：影片旁邊的 walk/）\n  --detail     石頭和地面多細：2＝細一倍（檔案變大），0.5＝粗一倍\n  --quick      光線少追幾倍，先看樣子\n  --no-people  不要人物"); return 2; }
     PackOpt o; o.verbose = o.scene.verbose = o.cast.verbose = gVerbose; o.people = !a.has("no-people"); o.scene.rate /= mclamp((f32)a.num("detail", 1), 0.05f, 20.0f); if (a.has("quick")) { o.scene.rays = 128; o.cast.glowRays = 24; } const std::string out = a.str("out", joinPath(dirOf(a.pos[0]), "walk")); const f64 t0 = nowSec();

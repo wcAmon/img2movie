@@ -143,6 +143,18 @@ img2movie walk films/名字/film.json            # 本機打開；在頁面上�
 - 出現「少了一個零件」就是打包漏了影片裡看得到的東西（每次都會數一遍）：照它說的位置放大看，把那個零件做大一點、或和旁邊的併成一塊再打包。
 - **一定要自己走一遍**：`walk` 打開，按 2 走到每個角落、按 4 繞著每個角色看、暫停等畫面變細，再拿影片同一秒的 `look` 並排比。
 
+## 放進 Nomen Land 的房間
+
+```sh
+img2movie export nomen --out 房間                          # 房間/room/：整包放進 living room（每一間都一樣）
+img2movie export scene films/名字/film.json --out 名字.i2m  # 先 pack 過；進房間後在大廳按「場景管理」上傳
+```
+
+- 引擎和頁面在套件裡，場景在房間的資料庫裡：加場景、改場景只要上傳 `.i2m`，不必換版本。
+- 這個指令只寫檔案，不碰帳號。放進房間由 agent 用自己的 Nomen Land 身分做：先放試播房，主人看過、說可以才公開。
+- 上傳很慢（平台一則訊息只收 4 KiB）：4 MB 大約 5 分半。可以斷，再選同一個檔就接著傳；幾個人一起傳同一個檔會更快。
+- 房間怎麼運作、怎麼改、怎麼測：`web/nomen/dev/README.md`。
+
 ## Blender
 
 **引擎 → Blender**：`img2movie export-glb film.json --t 3 --out scene.glb --keep 0.2`。每樣東西一個節點，每個鏡頭一台會動的攝影機。大場景一定要用 `--keep` 減面，或用 `--only`、`--skip` 挑東西，不然檔案很大、Blender 吃很多記憶體。
