@@ -37,6 +37,7 @@ struct Parcel;
 bool makeScene(const std::string& film, const Args& a, const std::string& out, Parcel& p, std::string* err);      // 打包好的影片 → 一個 .i2m（export scene 和 export site 共用）
 bool enginePage(const std::string& out, size_t* bytes);                       // 引擎的頁面和檔案寫進資料夾：index.html、app/
 int cmdPerson(const Args& a);
+int cmdFace(const Args& a);
 int cmdList(const Args& a);
 
 }  // namespace i2m

@@ -8,6 +8,7 @@
 #include <filesystem>
 
 #include "../engine/core/image.h"
+#include "../engine/gen/facelib.h"
 #include "cli.h"
 
 namespace i2m {
@@ -59,9 +60,10 @@ int cmdMotion(const Args& a) {
 }
 
 int cmdList(const Args& a) {
-    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion") { LOG("可以列：make、actors、materials、motion"); return 2; }
+    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion" && w != "faces") { LOG("可以列：make、actors、faces、materials、motion"); return 2; }
     if (w.empty() || w == "make") { LOG("── 模型（models 的 make）"); for (auto& g : generators()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
     if (w.empty() || w == "actors") { LOG("── 角色（actors 的 make）"); for (auto& g : actorKinds()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
+    if (w.empty() || w == "faces") { std::string e; const FaceLib* L = FaceLib::get(&e); LOG("── 預設臉（\"face\": { \"from\": 名字 }，中英文都可以；或 { 名字: 比例 }；看樣子：img2movie person '{\"make\":\"human\"}' --show faces）"); if (!L) LOG("✗ %s", e.c_str()); else for (auto& f : L->face) LOG("  %-12s %s　%.0f 歲　膚色 %s　眼睛 %s", f.name.c_str(), f.zh.c_str(), f.age, hexOf(f.skin).c_str(), hexOf(f.iris).c_str()); }
     if (w.empty() || w == "materials") { std::string l; for (auto& m : stdMaterials()) l += (l.empty() ? "  " : "、") + m.first; LOG("── 材質\n%s", l.c_str()); }
     if (w.empty() || w == "motion") { LOG("── 內建動作（motion 直接寫名字）"); std::vector<std::string> v; std::error_code ec; for (auto& e : std::filesystem::directory_iterator(joinPath(I2M_ROOT, "assets/motion"), ec)) if (e.is_directory()) v.push_back(e.path().filename().string()); std::sort(v.begin(), v.end()); for (auto& n : v) { std::string t; readFile(joinPath(I2M_ROOT, "assets/motion/" + n + "/prompt.txt"), t); LOG("  %-12s %s", n.c_str(), t.c_str()); } }
     return 0;

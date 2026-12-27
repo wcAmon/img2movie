@@ -30,26 +30,26 @@
   },
   "place": [{ "model": "floor", "at": [0, 0, 0] }],
   "actors": [
-    { "id": "紳士", "make": "human", "at": [-1.65, 0], "turn": 172, "seed": 4, "height": 1.80, "body": { "sex": "male" }, "hairStyle": "short", "hairColor": "#3a2a1e", "beard": 0.012, "beardStyle": "mustache",
+    { "id": "紳士", "make": "human", "at": [-1.65, 0], "turn": 172, "seed": 4, "height": 1.80, "face": { "from": "man-2" }, "hairStyle": "short", "hairColor": "#3a2a1e", "beard": 0.012, "beardStyle": "mustache",
       "wear": [ { "kind": "shirt", "color": "#f0eee8", "tuck": true }, { "kind": "trousers", "color": "#6e675e", "material": "wool" }, { "kind": "vest", "open": false, "color": "#3d4346", "buttons": 6, "buttonColor": "#b89a50", "fit": "slim", "material": "wool" },
                 { "kind": "coat", "color": "#2a2c2e", "material": "wool" }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.150, "brim": 0.050, "curl": 0.40, "color": "#141414", "color2": "#2a2a2c" } ],
       "parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ],
       "motion": "idle", "hands": { "right": { "at": [0.33, 0.86, 0.20], "grip": "fist" } }, "gaze": [{ "t": 0, "at": "老師.head" }, { "t": 3, "at": [0.6, 1.6, 4], "over": 0.6 }] },
     { "id": "手杖1", "make": "prop", "model": "手杖", "hold": { "of": "紳士.hand.R", "upright": 1 } },
 
-    { "id": "老師", "make": "human", "at": [-0.55, 0.1], "turn": 180, "seed": 11, "height": 1.67, "hairStyle": "bob", "hairColor": "#2a1c18",
+    { "id": "老師", "make": "human", "at": [-0.55, 0.1], "turn": 180, "seed": 11, "height": 1.67, "face": { "from": "woman-1" }, "hairStyle": "bob", "hairColor": "#2a1c18",
       "wear": [ { "kind": "sweater", "neck": "high", "color": "#b7a58a", "fit": "regular", "tuck": true }, { "kind": "skirt", "color": "#5a3a34", "length": "calf", "flare": 0.16, "material": "wool" }, { "kind": "boots", "color": "#2a1a12" } ],
       "parts": [ { "model": "眼鏡", "on": "head" } ],
       "motion": "idle", "expression": { "smile": 0.35 }, "hands": { "left": { "at": [-0.36, 0.82, 0.05], "grip": "fist" } } },
     { "id": "提包1", "make": "prop", "model": "提包", "hold": { "of": "老師.hand.L", "upright": 1 } },
 
-    { "id": "旅人", "make": "human", "at": [0.55, 0], "turn": 184, "seed": 8, "height": 1.76, "body": { "sex": "male", "weight": 0.3 }, "hairStyle": "short", "hairColor": "#6a5a48", "beard": 0.006,
+    { "id": "旅人", "make": "human", "at": [0.55, 0], "turn": 184, "seed": 8, "height": 1.76, "body": { "sex": "male", "weight": 0.3 }, "face": { "from": { "man-2": 0.55, "man-4": 0.45 } }, "hairStyle": "short", "hairColor": "#6a5a48", "beard": 0.006,
       "wear": [ { "kind": "shirt", "color": "#8a9aa6", "check": 0.02, "color2": "#6a7a88" }, "jeans", { "kind": "coat", "color": "#8a7452", "length": 0.42, "material": "cotton" }, { "kind": "boots", "color": "#4a3018", "height": 0.20 },
                 { "kind": "hat", "crown": 0.115, "brim": 0.058, "dent": 0.030, "curl": 0.25, "color": "#5a4a38", "color2": "#1e1812" } ],
       "motion": "idle", "hands": { "right": { "at": [0.30, 1.16, 0.34], "grip": "fist" } }, "gaze": "老師.head" },
     { "id": "提燈1", "make": "prop", "model": "提燈", "hold": { "of": "旅人.hand.R", "upright": 1 } },
 
-    { "id": "鄰居", "make": "human", "at": [1.65, 0.1], "turn": 190, "seed": 15, "height": 1.63, "hairStyle": "long", "hairColor": "#1c1412", "skinTone": "#a8744e",
+    { "id": "鄰居", "make": "human", "at": [1.65, 0.1], "turn": 190, "seed": 15, "height": 1.63, "face": { "from": "woman-4" }, "hairStyle": "long", "hairColor": "#1c1412", "skinTone": "#a8744e",
       "wear": [ { "kind": "dress", "color": "#c9803a", "stripe": 0.03, "color2": "#e8d8b8", "neck": "boat" }, { "kind": "jacket", "color": "#3a5a52", "material": "knit", "collar": false, "neck": "deep" }, { "kind": "sneakers" }, { "kind": "beanie", "color": "#8a2a34" } ],
       "parts": [ { "model": "珍珠項鍊", "on": "Chest", "at": [0, 0.258, 0.022], "turn": [-32, 0, 0] } ],
       "motion": "talk", "expression": [{ "t": 0, "smile": 0.4 }, { "t": 1.5, "talk": 0.7 }], "gaze": "旅人.head" }

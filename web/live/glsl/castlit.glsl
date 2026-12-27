@@ -19,7 +19,7 @@ void litOut(Surf s, vec3 V, vec3 n, Lv l, vec3 e0, vec3 E1, vec3 E2, float rnd, 
     vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; vec3 off = dot(s.Ng, L) > 0.0 ? s.Ng : -s.Ng;
     if (max(max(D.r, D.g), D.b) + max(max(S.r, S.g), S.b) > 1e-5) { vis = castVis(s.P, off, rnd, 5, 8, THIN); if (vis > 0.0) vis *= sunVis(s.P, off, rnd, 6, 8); }
     // 細部凹凸偏向亮的一邊就亮一點：偏多少從空間光點看；反光也要跟著暗（occ）
-    float nv = max(0.02, dot(s.N, V)); float a0 = max(1e-4, luma(e0)), occ = clamp(luma(E1) / a0, 0.0, 1.25); E1 *= pow(clamp(luma(lirr(l, s.N)) / a0, 0.3, 2.0), 0.45); vec3 Fr = s.kind == K_HAIR ? vec3(0.04) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough), al = s.diff + (s.sheen > 0.0 ? s.sheenCol * s.sheen * pow(1.0 - nv, 3.0) * 0.6 : vec3(0.0)), Da = al * E1 * (1.0 - Fr), Sa;      // 斜斜看的地方漫射光讓給反光（同 path.glsl），少了這一步，輪廓會有一圈白邊
+    float nv = max(0.02, dot(s.N, V)); float a0 = max(1e-4, luma(e0)), occ = clamp(luma(E1) / a0, 0.0, 1.25); E1 *= pow(clamp(luma(lirr(l, s.N)) / a0, 0.3, 2.0), 0.45); vec3 Fr = s.kind == K_HAIR ? vec3(0.03) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough), al = s.diff + (s.sheen > 0.0 ? s.sheenCol * s.sheen * pow(1.0 - nv, 3.0) * 0.6 : vec3(0.0)), Da = al * E1 * (1.0 - Fr), Sa;      // 斜斜看的地方漫射光讓給反光（同 path.glsl），少了這一步，輪廓會有一圈白邊
     if (s.kind == K_HAIR) Da *= hairTint(s.diff);
     if (max(s.trans.r, max(s.trans.g, s.trans.b)) > 0.0) Da += s.trans * E2;
     if (s.kind == K_HAIR) Sa = HAIR_SKY * lrad(l, s.N) * occ;

@@ -65,7 +65,7 @@ std::string FaceState::known() {
 }
 
 // ───────────────────────────── 強度 → 網格 ─────────────────────────────
-f32 FaceRig::ball(const Eye& e, f32 a) const { const f32 x = mclamp(a / PI, 0.0f, 1.0f) * (e.prof.size() - 1); const size_t i = mmin((size_t)x, e.prof.size() - 2); return mlerp(e.prof[i], e.prof[i + 1], x - i); }
+f32 FaceRig::ball(const Eye& e, f32 a) const { return eyeRadius(e.prof, a); }
 Vec2 FaceRig::edge(const HumanBuild& B, const std::vector<u32>& L, f32 x) const {
     auto& q = B.shape.me.p; auto at = [&](size_t i) { return q[L[i]] + d[L[i]]; }; const f32 g = at(L.size() - 1).x > at(0).x ? 1.0f : -1.0f;      // 從內眼角排到外眼角
     for (size_t i = 0; i + 1 < L.size(); i++) { const Vec3 a = at(i), b = at(i + 1); if (x * g > b.x * g && i + 2 < L.size()) continue; const f32 t = msat((x - a.x) / (fabsf(b.x - a.x) > 1e-7f ? b.x - a.x : 1e-7f)); return {mlerp(a.y, b.y, t), mlerp(a.z, b.z, t)}; }
@@ -77,15 +77,14 @@ void FaceRig::init(const HumanBuild& B) {
     for (int s = 0; s < 2; s++) {
         Eye& e = eye[s]; e.c = me.jb[s ? HB_EYEL : HB_EYER]; e.up = &b.lines.at(s ? "lidUp.L" : "lidUp.R"); e.lo = &b.lines.at(s ? "lidLow.L" : "lidLow.R"); e.x0 = me.p[e.up->front()].x; e.x1 = me.p[e.up->back()].x;
         // 眼球的輪廓：離視線幾度的地方有多凸（角膜在正中央鼓起來）
-        const int K = 61; std::vector<f32> r((size_t)K, 0); for (u32 v : b.head) if (b.mat[v] == BodyBase::CORNEA && (me.p[v].x > 0) == (s == 0)) { const Vec3 q = me.p[v] - e.c; const f32 l = len(q); auto& z = r[(size_t)mclamp((int)(acosf(mclamp(-q.z / l, -1.0f, 1.0f)) / PI * (K - 1) + 0.5f), 0, K - 1)]; z = mmax(z, l); }
-        for (int k = 0, last = -1; k < K; k++) if (r[(size_t)k] > 0) { for (int z = last + 1; z < k; z++) r[(size_t)z] = last < 0 ? r[(size_t)k] : mlerp(r[(size_t)last], r[(size_t)k], (f32)(z - last) / (k - last)); last = k; } for (int k = 1; k < K; k++) if (r[(size_t)k] <= 0) r[(size_t)k] = r[(size_t)k - 1]; e.prof = r; e.r = r[(size_t)K / 2];
+        e.prof = eyeProfile(b, me.p, s == 0, e.c); e.r = e.prof[e.prof.size() / 2];
         const f32 far_ = 0.72f * e.r; auto near = [&](const std::vector<u32>& L, Vec3 q) { f32 z = 1e9f; for (size_t i = 0; i + 1 < L.size(); i++) { const Vec3 a = me.p[L[i]], u = me.p[L[i + 1]] - a; const f32 t = msat(dot(q - a, u) / mmax(dot(u, u), 1e-12f)); z = mmin(z, dist(q, a + u * t)); } return z; };
         e.e.clear(); for (u32 v : b.head) { if (b.mat[v] != BodyBase::SKIN && b.mat[v] != BodyBase::SOCKET) continue; const Vec3 q = me.p[v] - e.c; if (len(q) > 2.4f * e.r) continue; const f32 u = near(*e.up, me.p[v]), l = near(*e.lo, me.p[v]), z = mmin(u, l); if (z > far_ || q.z > 0.4f * e.r) continue; mv[v] = 1; const f32 q1 = len(q); e.e.push_back({v, 1 - smooth01(z / far_), q1 - ball(e, acosf(mclamp(-q.z / q1, -1.0f, 1.0f))), u < l}); }
     }
     cv.clear(); for (u32 v = 0; v < mv.size(); v++) if (mv[v]) cv.push_back(v);
     // 會動的細分頂點，和法線要重算的範圍（多一圈鄰居）。眼睛附近的另外記下來：底模的點都在眼球外面，兩點中間的皮膚還是可能切進去
     const size_t N = sd.size(); std::vector<u8> f(N, 0), g(N, 0); fv.clear(); nv.clear(); nq.clear(); for (size_t i = 0; i < N; i++) for (u32 k = sd.off[i]; k < sd.off[i + 1]; k++) if (mv[sd.id[k]]) { f[i] = 1; fv.push_back((u32)i); break; }
-    for (auto& e : eye) { e.near.clear(); for (u32 i : fv) { const Vec3 q = m.p[i] - e.c; const f32 l = len(q); if (l > 1.6f * e.r || q.z > 0.4f * e.r || B.m.mats[m.aux[i] & 255].kind != K_SKIN) continue; const f32 g = l - ball(e, acosf(mclamp(-q.z / l, -1.0f, 1.0f))); if (g > -0.03f * e.r) e.near.push_back({i, mmin(g, 0.02f * e.r)}); } }
+    for (auto& e : eye) { e.near.clear(); for (u32 i : fv) { const Vec3 q = m.p[i] - e.c; const f32 l = len(q); if (l > 1.6f * e.r || q.z > 0.4f * e.r || B.m.mats[m.aux[i] & 255].kind != K_SKIN) continue; const f32 g = l - ball(e, acosf(mclamp(-q.z / l, -1.0f, 1.0f))); if (g > -0.25f * e.r) e.near.push_back({i, mmin(g, 0.02f * e.r)}); } }
     for (size_t k = 0; k + 3 < sd.quads.size(); k += 4) { const u32* q = &sd.quads[k]; if (f[q[0]] || f[q[1]] || f[q[2]] || f[q[3]]) for (int c = 0; c < 4; c++) g[q[c]] = 1; }
     std::vector<u32> cnt(N + 1, 0); for (size_t k = 0; k + 3 < sd.quads.size(); k += 4) { const u32* q = &sd.quads[k]; if (!(g[q[0]] || g[q[1]] || g[q[2]] || g[q[3]])) continue; nq.insert(nq.end(), q, q + 4); for (int c = 0; c < 4; c++) if (g[q[c]]) cnt[q[c] + 1]++; }
     std::vector<u32> pos(N, ~0u); no.assign(1, 0); for (size_t i = 0; i < N; i++) if (g[i]) { pos[i] = (u32)nv.size(); nv.push_back((u32)i); no.push_back(no.back() + cnt[i + 1]); } ni.resize(no.back()); std::vector<u32> w(no.begin(), no.end() - 1); for (size_t k = 0; k < nq.size(); k++) if (g[nq[k]]) ni[w[pos[nq[k]]]++] = (u32)(k / 4); qn.resize(nq.size() / 4);
@@ -95,7 +94,9 @@ void FaceRig::pose(const HumanBuild& B, const FaceState& s) {
     auto sum = [&](int r, f32 k) { if (r < 0 || fabsf(k) < 1e-4f) return; const Raw& q = raws()[(size_t)r]; const BodyBase::Expr& e = b.expr[(size_t)q.expr]; for (size_t i = 0; i < e.v.size(); i++) { const u32 v = q.flip ? b.mirror[e.v[i]] : e.v[i]; Vec3 x = e.d[i]; if (q.flip) x.x = -x.x; d[v] += x * (k * me.local[(size_t)b.headOf[v]]); } };
     for (size_t i = 0; i < s.w.size(); i++) sum((int)i, mclamp(s.w[i], -0.4f, 1.5f));
     static const int LOOK[2][4] = {{rawId("eyes_look_up_r"), rawId("eyes_look_down_r"), rawId("eyes_look_left_r"), rawId("eyes_look_right_r")}, {rawId("eyes_look_up_l"), rawId("eyes_look_down_l"), rawId("eyes_look_left_l"), rawId("eyes_look_right_l")}}, SHUT[2] = {rawId("eyes_closed_r"), rawId("eyes_closed_l")};
-    const Vec3 see = rot(qy(s.gx) * qx(s.gy), Vec3(0, 0, -1)); const int K = 24;
+    const Vec3 see = rot(qy(s.gx) * qx(s.gy), Vec3(0, 0, -1)); const int K = 24; const f32 away = msat(acosf(mclamp(-see.z, -1.0f, 1.0f)) / 0.15f), slack = 0.016f * away;
+    // 眼球轉開，凸起來的角膜會滑到眼皮底下。原本在眼球外面多遠（g）就至少還是那麼遠，再多留一點（slack）；眼皮邊緣收進眼球裡的那一圈也跟著推出來，不然皮膚和眼球的交界會往上退。看正前方什麼都不動
+    auto keep = [&](const Eye& e, f32 g) { const f32 in = 0.03f * e.r; return g <= -in ? g - (g + in) * 0.92f * away * msat(g / (0.1f * e.r) + 2) : mmax(g, mlerp(-in, slack * e.r, msat((g + in) / in))); };
     for (int z = 0; z < 2; z++) {
         const Eye& e = eye[z]; const f32 shut = msat(s.shut[z]); sum(LOOK[z][0], msat(s.gy / 0.35f)); sum(LOOK[z][1], mclamp(-s.gy / 0.30f, 0.0f, 1.4f)); sum(LOOK[z][2], msat(s.gx / 0.5f)); sum(LOOK[z][3], msat(-s.gx / 0.5f));
         // 拉鍊：一欄一欄量上下眼皮的距離，閉眼的時候修正到剛好是「張開時的距離 ×（1 − 閉多少）」；別的表情讓它們疊過頭也在這裡拉開
@@ -106,11 +107,11 @@ void FaceRig::pose(const HumanBuild& B, const FaceState& s) {
         for (auto& q : e.e) {
             const f32 u = mclamp((me.p[q.v].x + d[q.v].x - e.x0) / (e.x1 - e.x0), 0.0f, 1.0f) * K - 0.5f; const int i = mclamp((int)floorf(u), 0, K - 2); const f32 t = msat(u - i); const Vec2 c = lerp(fix[i], fix[i + 1], t) * ((q.up ? 0.85f : -0.15f) * q.f); d[q.v] += Vec3(0, c.x, c.y);
             // 眼球把眼皮頂出來：原本離眼球表面多遠，移動之後至少還是那麼遠
-            if (q.m < -0.03f * e.r) continue; const Vec3 x = me.p[q.v] + d[q.v] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + mmin(q.m, 0.14f * e.r); if (l < need) d[q.v] += x * (need / l - 1);
+            if (q.m < -0.25f * e.r) continue; const Vec3 x = me.p[q.v] + d[q.v] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + keep(e, mmin(q.m, 0.14f * e.r)); if (l < need) d[q.v] += x * (need / l - 1);
         } }
     }
     const Mesh& m = B.m.mesh; parallelFor(fv.size(), [&](size_t k) { const u32 i = fv[k]; Vec3 x; for (u32 c = sd.off[i]; c < sd.off[i + 1]; c++) x += d[sd.id[c]] * sd.w[c]; p[i] = m.p[i] + x; }, 2048);
-    for (auto& e : eye) for (auto& q : e.near) { const Vec3 x = p[q.first] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + q.second; if (l < need) p[q.first] = e.c + x * (need / l); }
+    for (auto& e : eye) for (auto& q : e.near) { const Vec3 x = p[q.first] - e.c; const f32 l = len(x), need = ball(e, acosf(mclamp(dot(x, see) / l, -1.0f, 1.0f))) + keep(e, q.second); if (l < need) p[q.first] = e.c + x * (need / l); }
     parallelFor(qn.size(), [&](size_t k) { const u32* q = &nq[k * 4]; qn[k] = cross(p[q[2]] - p[q[0]], p[q[3]] - p[q[1]]); }, 4096); parallelFor(nv.size(), [&](size_t k) { Vec3 x; for (u32 c = no[k]; c < no[k + 1]; c++) x += qn[ni[c]]; n[nv[k]] = norm(x); }, 4096);
     // 眉毛跟著皮膚走；睫毛還要跟著眼皮繞著眼球轉。眼皮蓋下來的時候邊緣自己也往下翻，所以多轉六成：閉上眼睛，睫毛是朝下的
     parallelFor((B.stuck.size() + 31) / 32, [&](size_t bl) { for (size_t k = bl * 32; k < mmin(B.stuck.size(), bl * 32 + 32); k++) {

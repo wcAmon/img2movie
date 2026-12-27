@@ -1,4 +1,5 @@
 #include "face.h"
+#include "facelib.h"
 #include <set>
 
 #include "../anim/rig.h"
@@ -7,14 +8,21 @@ namespace i2m {
 
 // ── 頭 ──
 void FaceShape::build(const BodyShape& s, const FaceShape* sf, Vec3 stdHead) {
-    const BodyBase& B = *s.b; male = s.male; const Vec3 H = s.jb[HB_HEAD], e = s.jb[HB_EYER]; k = (s.point("crown").y - s.point("chin").y) / 0.2086f; O = sf ? H + (sf->O - stdHead) * k : Vec3(0, e.y, e.z + 0.0728f); O.x = 0;
+    const BodyBase& B = *s.b; male = s.male; const Vec3 H = s.jb[HB_HEAD], e = s.jb[HB_EYER]; hs = s.hs; k = (s.point("crown").y - s.point("chin").y) / 0.2086f / hs; O = sf ? H + (sf->O - stdHead) * (k * hs) : Vec3(0, e.y, e.z + 0.0728f); O.x = 0;
     // 從外面往原點打射線，記下頭皮、臉在每個方向的距離；打不到的（耳朵挖掉的洞、脖子）從旁邊補平
     const std::vector<f32>& ear = B.maskOf("ears"); std::vector<u32> tri; auto ok = [&](u32 v) { int h = B.headOf[v]; if (h < 0 || ear[(size_t)h] > 0.5f || B.mat[v] != BodyBase::SKIN) return false; f32 w = 0; for (int n = 0; n < 4; n++) if (B.skin[v].j[n] >= HB_HEAD && B.skin[v].j[n] <= HB_EYER) w += B.skin[v].w[n]; return w > 0.5f; };
     for (size_t f = 0; f + 3 < B.quads.size(); f += 4) { const u32* q = &B.quads[f]; if (ok(q[0]) && ok(q[1]) && ok(q[2]) && ok(q[3])) for (u32 v : {q[0], q[1], q[2], q[0], q[2], q[3]}) tri.push_back(v); }
-    Bvh bv; bv.build(s.p, tri); const f32 R = 0.24f * k; tab.assign((size_t)(NA * (NE + 1)), 0); std::vector<u8> has(tab.size(), 0);
-    parallelFor(tab.size(), [&](size_t i) { f32 a = ((f32)(i % NA) / NA - 0.5f) * TAU, el = ((f32)(i / NA) / NE - 0.5f) * PI; Vec3 q(cosf(el) * sinf(a), sinf(el), cosf(el) * cosf(a)), u(q.x, q.y, -q.z); Hit h = bv.ray(O + u * R, -u, R); if (h.ok() && R - h.t > 0.03f && dot(bv.triN(h.tri), u) > 0) { tab[i] = R - h.t; has[i] = 1; } }, 64);
+    Bvh bv; bv.build(s.p, tri); const f32 R = 0.24f * k * hs; tab.assign((size_t)(NA * (NE + 1)), 0); std::vector<u8> has(tab.size(), 0);
+    parallelFor(tab.size(), [&](size_t i) { f32 a = ((f32)(i % NA) / NA - 0.5f) * TAU, el = ((f32)(i / NA) / NE - 0.5f) * PI; Vec3 q(cosf(el) * sinf(a), sinf(el), cosf(el) * cosf(a)), u(q.x, q.y, -q.z); Hit h = bv.ray(O + u * R, -u, R); if (h.ok() && R - h.t > 0.03f * hs && dot(bv.triN(h.tri), u) > 0) { tab[i] = (R - h.t) / hs; has[i] = 1; } }, 64);
     f32 m = 0; int n = 0; for (size_t i = 0; i < tab.size(); i++) if (has[i]) { m += tab[i]; n++; } m = n ? m / n : 0.1f; for (size_t i = 0; i < tab.size(); i++) if (!has[i]) tab[i] = m;
     for (int it = 0; it < 600; it++) for (int y = 0; y <= NE; y++) for (int x = 0; x < NA; x++) { size_t i = (size_t)(y * NA + x); if (has[i]) continue; if (y == 0 || y == NE) { f32 t = 0; for (int z = 0; z < NA; z++) t += tab[(size_t)((y ? NE - 1 : 1) * NA + z)]; for (int z = 0; z < NA; z++) if (!has[(size_t)(y * NA + z)]) tab[(size_t)(y * NA + z)] = t / NA; break; } tab[i] = 0.25f * (tab[(size_t)(y * NA + (x + 1) % NA)] + tab[(size_t)(y * NA + (x + NA - 1) % NA)] + tab[i - NA] + tab[i + NA]); }
+    // 耳朵另外記一張細的：兩側各 EN × EN 格
+    tri.clear(); for (size_t f = 0; f + 3 < B.quads.size(); f += 4) { const u32* q = &B.quads[f]; bool e = false; for (int i = 0; i < 4; i++) e |= B.headOf[q[i]] >= 0 && ear[(size_t)B.headOf[q[i]]] > 0.5f; if (e) for (u32 v : {q[0], q[1], q[2], q[0], q[2], q[3]}) tri.push_back(v); }
+    Bvh be; be.build(s.p, tri); ears.assign(2 * EN * EN, 0); over = ears; parallelFor(ears.size(), [&](size_t i) { const f32 a = 0.95f + 1.35f * (f32)(i % EN) / (EN - 1), el = -0.75f + 1.2f * (f32)(i / EN % EN) / (EN - 1); const Vec3 q((i < EN * EN ? 1 : -1) * cosf(el) * sinf(a), sinf(el), cosf(el) * cosf(a)), u(q.x, q.y, -q.z); const Hit h = be.ray(O + u * R, -u, R); if (h.ok()) ears[i] = mmax(0.0012f, (R - h.t) / hs - skull(q)); }, 64);      // 耳窩比補平的頭皮還深：也算耳朵
+    parallelFor(ears.size(), [&](size_t i) { const int x = (int)(i % EN), y = (int)(i / EN % EN); const size_t b = i / (EN * EN) * (EN * EN); f32 m = 0; for (int dy = -12; dy <= 12; dy++) for (int dx = -12; dx <= 12; dx++) if (x + dx >= 0 && x + dx < EN && y + dy >= 0 && y + dy < EN) m = mmax(m, ears[b + (size_t)((y + dy) * EN + x + dx)] - 0.0014f * sqrtf((f32)(dx * dx + dy * dy))); over[i] = m; }, 64);
+}
+f32 FaceShape::earOut(Vec3 u, bool wide) const {
+    const f32 x = (atan2f(fabsf(u.x), u.z) - 0.95f) / 1.35f * (EN - 1), y = (asinf(mclamp(u.y / mmax(1e-9f, len(u)), -1.0f, 1.0f)) + 0.75f) / 1.2f * (EN - 1); if (!(x >= 0 && y >= 0 && x < EN - 1 && y < EN - 1)) return 0; const int i = (int)x, j = (int)y; const f32 a = x - i, b = y - j; const std::vector<f32>& t = wide ? over : ears; const size_t o = (u.x > 0 ? 0 : EN * EN) + (size_t)(j * EN + i); return mlerp(mlerp(t[o], t[o + 1], a), mlerp(t[o + EN], t[o + EN + 1], a), b);
 }
 f32 FaceShape::skull(Vec3 u) const {
     f32 x = (atan2f(u.x, u.z) / TAU + 0.5f) * NA, y = (asinf(mclamp(u.y / mmax(1e-9f, len(u)), -1.0f, 1.0f)) / PI + 0.5f) * NE; int i = (int)x, j = mmin((int)y, NE - 1); f32 a = x - i, b = y - j; auto g = [&](int p, int q) { return tab[(size_t)(q * NA + p % NA)]; }; return mlerp(mlerp(g(i, j), g(i + 1, j), a), mlerp(g(i, j + 1), g(i + 1, j + 1), a), b);
@@ -22,6 +30,10 @@ f32 FaceShape::skull(Vec3 u) const {
 f32 FaceShape::hairline(f32 az) const {
     static const std::vector<Vec2> T = {{0, 0.0690f}, {0.436f, 0.0680f}, {0.785f, 0.0570f}, {1.012f, 0.036f}, {1.152f, 0.019f}, {1.290f, -0.005f}, {1.400f, -0.019f}, {1.470f, -0.017f}, {1.540f, 0.006f}, {1.640f, 0.010f}, {1.790f, 0.004f}, {1.900f, -0.018f}, {2.040f, -0.042f}, {2.300f, -0.057f}, {2.618f, -0.064f}, {PI, -0.067f}};      // 額頭 → 鬢角 → 繞過耳朵 → 後頸
     return (swept ? mmax(lut(T, az), 0.006f * msmooth(1.16f, 1.24f, az) * msmooth(1.90f, 1.80f, az) - 9 * (az < 1.16f || az > 1.90f)) : lut(T, az)) * k + line * msmooth(1.15f, 0.80f, az);      // swept：往後梳，不留鬢角
+}
+f32 FaceShape::inHair(Vec3 q) const {
+    const f32 az = atan2f(fabsf(q.x), q.z), e = 0.05f, R = mmax(0.03f, sqrtf(q.x * q.x + q.z * q.z)), sl = (hairline(az + e) - hairline(az - e)) / (2 * e * R);      // 鬢角的邊幾乎是直的：高度差要換成真正的距離
+    return (q.y - hairline(az)) / sqrtf(1 + sl * sl) + (swept ? 0 : 0.0055f * gaussf(az - 1.06f, 0.15f)) + 0.0026f * gnoise(q * 85.0f, 21) + 0.0016f * gnoise(q * 240.0f, 22);
 }
 
 // ── 假人 ──
@@ -67,7 +79,7 @@ static Grip gripOf(const std::string& n) {                                    //
     struct T { f32 op, tuck, a[3]; }; const T t = n == "open" ? T{0, 4, {0, 0, 0}} : n == "relaxed" ? T{12, 16, {4, 8, 12}} : n == "point" ? T{53, 13, {-19, 5, 80}} : T{68, -1, {-19, 0, 80}}; g.oppose = t.op; g.tuck = t.tuck; for (int i = 0; i < 3; i++) g.a[0][i] = t.a[i]; return g;
 }
 bool HumanShape::build(GenCtx& c, const Json& j, const std::string& where) {
-    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); { Rng q(me.seed * 977ull + 3); face.line = j.f("hairline", 0.35f * me.vary * mclamp(q.gauss(), -1.6f, 1.6f)) * 0.01f * me.k; } { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);      // 沒寫髮際線：每個人高低差幾公釐
+    bool ok = me.build(c, j, where); if (me.p.empty()) return false; const Dummy& D = Dummy::get(); male = me.male; face.build(me, &D.face, D.b.jb[HB_HEAD]); { Rng q(me.seed * 977ull + 3); face.line = j.f("hairline", 0.35f * me.vary * mclamp(q.gauss(), -1.6f, 1.6f)) * 0.01f * me.k / me.hs; } { const std::string h = j.str("hairStyle", ""); face.swept = h == "ponytail" || h == "bun"; } toBind.build(D.t, me.p, D.tri, D.part);      // 沒寫髮際線：每個人高低差幾公釐
     for (int i = 0; i < 2; i++) { const Json& h = j["hands"][i ? "left" : "right"]; std::string g = h.str("grip", h.has("at") || h.has("near") ? "fist" : "relaxed"); if (g != "fist" && g != "open" && g != "relaxed" && g != "point") { c.error(where + (i ? ".hands.left.grip" : ".hands.right.grip"), "不認得「" + g + "」；可以用 fist、open、relaxed、point"); g = "relaxed"; ok = false; } hold[i] = g; grip[i] = gripOf(g); }
     return ok;
 }
@@ -78,20 +90,44 @@ void HumanShape::wear(Mesh& m, bool pants, f32 hang) const {
 }
 const MeshField& HumanShape::own() const { std::call_once(own_->once, [this] { const Dummy& D = Dummy::get(); own_->f.build(D.neckless(me, me.tpose()), D.cut); own_->f.bake(); }); return own_->f; }
 
+void Brow::build(const BodyShape& me) {
+    Rng id(me.seed * 977ull + 5); auto own = [&](f32 a) { return a * me.vary * mclamp(id.gauss(), -1.8f, 1.8f); }; const f32 bi = own(0.0010f), ba = own(0.0012f), bo = own(0.0014f), bm = (bi + ba + bo) / 3, bt = expf(own(0.17f)), k = 1 + 0.45f * me.manly, dn = 0.0014f * me.manly;      // 每個人的眉形：眉頭、眉峰、眉尾的高低，和粗細；平均高度不變，才符合寫的 brow
+    mid = {{0.0095f, 0.0135f + bi - bm - dn}, {0.0190f, 0.0168f + mlerp(bi, ba, 0.6f) - bm - dn}, {0.0300f, 0.0192f + ba - bm - dn}, {0.0390f, 0.0192f + ba - bm - dn}, {0.0465f, 0.0164f + mlerp(ba, bo, 0.6f) - bm - dn}, {0.0535f, 0.0110f + bo - bm - dn}}; th = {{0, 0.0052f * bt * k}, {0.3f, 0.0062f * bt * k}, {0.6f, 0.0050f * bt * k}, {0.85f, 0.0030f * bt * k}, {1, 0.0010f * k}}; hairs = 520 * bt; dense = 0.55f;
+    const std::vector<f32> a = me.mix ? me.mix->arch() : std::vector<f32>(); if (a.size() < 17) return;                                           // 預設臉帶著自己的眉形和濃淡
+    f32 area = 0; for (size_t i = 0; i < 6; i++) mid[i] = {a[i * 2], a[i * 2 + 1]}; for (size_t i = 0; i < 5; i++) { area += a[12 + i] * (i % 4 ? 0.25f : 0.125f); th[i].y = a[12 + i] * 1.15f; } dense = a.size() > 17 ? a[17] : 0.6f; hairs = area * (mid[5].x - mid[0].x) * 2.7e6f * (0.35f + 0.65f * dense);
+}
+f32 Brow::at(f32 x, f32 y) const {
+    const f32 t = msat((x - mid.front().x) / mmax(1e-4f, mid.back().x - mid.front().x)); std::vector<Vec2> c = mid; for (auto& p : c) p.x = (p.x - mid.front().x) / mmax(1e-4f, mid.back().x - mid.front().x); const f32 h = mmax(0.0008f, lut(th, t) * 0.62f);
+    return expf(-sq((y - lut(c, t)) / h)) * msmooth(mid.front().x - 0.004f, mid.front().x + 0.006f, x) * msmooth(mid.back().x + 0.004f, mid.back().x - 0.006f, x);
+}
+
 // 皮膚的顏色：在標準頭上決定，再照頂點搬到每個人臉上。底色之外都是「血色」和陰影，跟著膚色走
-struct Tones { Vec3 skin, red, lips, blush, scalp; f32 stubble, lid; std::vector<Vec3> rim[2]; };      // lid：上眼皮邊緣（睫毛根部）多深；rim：那條線在標準臉上的位置
-static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool head, f32 lip, f32 ear, f32* oil) {
-    if (mat == BodyBase::SOCK) { *oil = 0.9f; return Vec3(0.150f, 0.032f, 0.028f); } if (mat == BodyBase::GUMS) { *oil = 1; return Vec3(0.40f, 0.125f, 0.115f); } if (mat == BodyBase::TONGUE) { *oil = 0.8f; return Vec3(0.42f, 0.135f, 0.125f); }
-    Vec3 col = T.skin * (1 + 0.05f * fbm(p * 22, 3, 3)); { f32 n = 0.35f * gnoise(p * 70, 5) + 0.25f * gnoise(p * 160, 6); col = col * (Vec3(1) + Vec3(0.07f, 0.10f, 0.10f) * n); } *oil = 0.25f; auto mix = [&](Vec3 to, f32 k) { col = lerp(col, to, msat(k)); };
-    if (!head) { f32 a = fabsf(p.x); mix(T.blush, 0.20f * msmooth(0.790f, 0.815f, a) + 0.10f * gaussf(a - 0.4466f, 0.03f) * msmooth(0.02f, 0.04f, p.z)); return col; }
-    const Vec3 q = F.toQ(p); const f32 a = fabsf(q.x); auto blob = [&](Vec3 c, f32 r, f32 k, Vec3 to) { mix(to, k * expf(-len2(Vec3(a, q.y, q.z) - c) / (r * r))); };
-    if (mat == BodyBase::SOCKET) { *oil = 0.9f; return T.red * 0.90f; }
-    blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush); blob({0, -0.0340f, 0.1160f}, 0.012f, 0.40f, T.blush); blob({0.0185f, -0.0022f, 0.0812f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0421f, -0.0035f, 0.0778f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0305f, -0.0125f, 0.0800f}, 0.011f, 0.14f, T.skin * Vec3(0.72f, 0.60f, 0.62f));      // 臉頰、鼻頭、眼角、眼下
-    mix(T.red, 0.35f * ear); f32 fr = msmooth(0.03f, 0.06f, q.z); *oil += 0.30f * gaussf(a, 0.016f) * msmooth(0.0f, 0.03f, q.y) * fr + 0.35f * expf(-len2(q - Vec3(0, -0.034f, 0.1160f)) / (0.012f * 0.012f));
+struct Tones { Vec3 skin, red, lips, blush, scalp, brow; f32 stubble, lid; std::vector<Vec3> rim[2], low[2], wet[2], mouth; Brow arch; bool ownLips = false, ownBlush = false; };      // lid：上眼皮邊緣（睫毛根部）多深；rim、low：上下睫毛長在哪一條線（標準臉上）；wet：下眼皮貼著眼球的那一條；mouth：兩片嘴唇合起來的線；brow、arch：眉毛的顏色和樣子
+struct Glaze { f32 oil = 0.2f, lip = 0, wet = 0; };                             // 皮膚的光澤（見 material.glsl 的 mSkin）：油光、嘴唇、濕的
+static f32 toLine(const std::vector<Vec3>& L, Vec3 p) { f32 e = 1e9f; for (const Vec3& r : L) e = mmin(e, len2(r - p)); return sqrtf(e); }
+static Vec3 paintSkin(const Tones& T, const FaceShape& F, u8 mat, Vec3 p, bool head, f32 lip, f32 ear, Glaze* G, const Vec3* tint = nullptr) {      // tint：這張臉在這一點是膚色的幾倍（預設臉帶來的）；有的話血色、唇色都在裡面了
+    if (mat == BodyBase::SOCK) { G->oil = 0.9f; G->wet = 0.9f; return Vec3(0.150f, 0.032f, 0.028f); } if (mat == BodyBase::GUMS) { G->oil = G->wet = 1; return Vec3(0.40f, 0.125f, 0.115f); } if (mat == BodyBase::TONGUE) { G->oil = 0.8f; G->wet = 0.6f; return Vec3(0.42f, 0.135f, 0.125f); }
+    Vec3 col = T.skin * (1 + 0.05f * fbm(p * 22, 3, 3)); { f32 n = 0.35f * gnoise(p * 70, 5) + 0.25f * gnoise(p * 160, 6); col = col * (Vec3(1) + Vec3(0.07f, 0.10f, 0.10f) * n); } auto mix = [&](Vec3 to, f32 k) { col = lerp(col, to, msat(k)); };
+    if (!head) { f32 a = fabsf(p.x); mix(T.blush, 0.20f * msmooth(0.790f, 0.815f, a) + 0.10f * gaussf(a - 0.4466f, 0.03f) * msmooth(0.02f, 0.04f, p.z)); G->oil = 0.12f; return col; }
+    const Vec3 q = F.toQ(p); const f32 a = fabsf(q.x); auto ball = [&](Vec3 c, f32 r) { return expf(-len2(Vec3(a, q.y, q.z) - c) / (r * r)); }; auto blob = [&](Vec3 c, f32 r, f32 k, Vec3 to) { mix(to, k * ball(c, r)); };
+    if (mat == BodyBase::SOCKET) { G->oil = 0.9f; G->wet = 1; return lerp(T.red * 0.35f, lerp(T.red * 0.90f, Vec3(0.52f, 0.20f, 0.18f), 0.55f), mmax(msmooth(0.0030f, -0.0030f, q.y), msmooth(0.0210f, 0.0180f, a) * 0.8f)); }      // 眼頭的粉紅肉球、下眼皮裡面：濕的；上眼皮裡面在陰影裡
+    if (tint) { col = col * *tint; if (T.ownBlush) blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush); }
+    else {
+        blob({0.0374f, -0.0469f, 0.0663f}, 0.020f, 0.34f, T.blush); blob({0, -0.0340f, 0.1160f}, 0.012f, 0.40f, T.blush); blob({0.0185f, -0.0022f, 0.0812f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0421f, -0.0035f, 0.0778f}, 0.007f, 0.25f, T.skin * Vec3(0.70f, 0.52f, 0.50f)); blob({0.0305f, -0.0125f, 0.0800f}, 0.011f, 0.20f, T.skin * Vec3(0.72f, 0.60f, 0.66f)); blob({0, -0.108f, 0.088f}, 0.016f, 0.16f, T.blush);      // 臉頰、鼻頭、眼角、眼下、下巴
+        blob({0, 0.040f, 0.094f}, 0.034f, 0.20f, T.skin * Vec3(1.03f, 0.98f, 0.88f)); mix(T.red, 0.35f * ear);      // 額頭偏黃、耳朵偏紅
+    }
+    // 油光：額頭中間、鼻樑和鼻頭最亮，顴骨、下巴、人中其次，眼皮和臉頰下半邊最少
+    const f32 fr = msmooth(0.03f, 0.06f, q.z); G->oil = 0.16f + fr * (0.42f * gaussf(a, 0.024f) * msmooth(0.004f, 0.026f, q.y) * msmooth(0.070f, 0.045f, q.y) + 0.36f * gaussf(a, 0.0065f) * msmooth(-0.040f, -0.020f, q.y) * msmooth(0.020f, 0.0f, q.y)) + 0.62f * ball({0, -0.0350f, 0.1160f}, 0.012f) + 0.26f * ball({0.013f, -0.0390f, 0.0980f}, 0.007f) + 0.30f * ball({0.0400f, -0.0230f, 0.0760f}, 0.015f) + 0.22f * ball({0, -0.1060f, 0.0900f}, 0.013f) + 0.16f * ball({0, -0.0560f, 0.1020f}, 0.008f);
     if (T.stubble > 0) { f32 d = msat((-0.0485f - q.y) / 0.010f) * msat((q.y + 0.142f) / 0.02f) * msat((q.z - 0.012f) / 0.03f) * (1 - lip); mix(T.skin * Vec3(0.42f, 0.44f, 0.50f), T.stubble * d); }
-    if (q.z > 0.05f && a > 0.010f && a < 0.056f && fabsf(q.y) < 0.022f) { f32 e = 1e9f; for (const Vec3& r : T.rim[q.x > 0]) e = mmin(e, len2(r - p)); mix(T.skin * Vec3(0.20f, 0.13f, 0.12f), T.lid * expf(-e / sq(0.0011f))); }
-    mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), 0.85f * lip); *oil = mmax(*oil, 0.85f * lip);
-    f32 hl = q.y - F.hairline(atan2f(a, q.z)); mix(T.scalp, 0.90f * msat(hl / 0.007f) * msat(1 - 4 * ear)); return col;
+    if (q.z > 0.04f && a < 0.060f && fabsf(q.y - 0.016f) < 0.022f) mix(lerp(col, T.brow, 0.75f), 0.62f * T.arch.dense * T.arch.at(a, q.y));      // 眉毛底下有更細的毛，遠看是一片淡淡的底色：眉毛的邊才會慢慢淡掉
+    if (q.z > 0.05f && a > 0.010f && a < 0.056f && fabsf(q.y) < 0.022f) {
+        const int s = q.x > 0; const f32 up = toLine(T.rim[s], p), lo = toLine(T.low[s], p), in = toLine(T.wet[s], p), edge = msat(1 - in / mmax(1e-5f, lo)) * msmooth(0.0030f, 0.0016f, in);      // edge：下眼皮貼著眼球、有一點厚度的那一條，粉紅、濕的
+        mix(T.skin * Vec3(0.92f, 0.62f, 0.60f), 0.55f * edge); G->wet = mmax(G->wet, 0.75f * edge); G->oil *= 1 - 0.5f * msmooth(0.006f, 0.002f, mmin(up, lo));
+        mix(T.skin * Vec3(0.55f, 0.38f, 0.36f), 0.30f * expf(-sq(lo / 0.0010f))); mix(T.skin * Vec3(0.13f, 0.08f, 0.075f), T.lid * expf(-sq(up / 0.0014f)));      // 睫毛的根：下面淡、上面是一條深線
+    }
+    mix(T.lips * (1 + 0.10f * gnoise(Vec3(q.x * 900, q.y * 160, 0), 4)), (!tint || T.ownLips ? 0.85f : 0.45f) * msmooth(0.05f, 0.75f, lip));
+    G->lip = msmooth(0.15f, 0.8f, lip); if (lip > 0) { const f32 e = toLine(T.mouth, p); mix(col * Vec3(0.50f, 0.38f, 0.38f), lip * (0.65f * msmooth(0.0024f, 0.0f, e) + 0.18f * msmooth(0.0060f, 0.0010f, e))); G->wet = mmax(G->wet, 0.35f * lip * msmooth(0.0040f, 0.0005f, e) * msmooth(0.022f, 0.012f, a)); }      // 兩片嘴唇合起來的地方深一點、濕一點
+    mix(T.scalp, 0.985f * msmooth(-0.001f, 0.015f, F.inHair(q)) * msat(1 - 4 * ear)); return col;
 }
 
 // "hide": "head" 或 ["hand.R", "leg.L"]：那一塊不做（換成 parts 裡的零件）。寫到哪一節，哪一節以下都拿掉（neck 連頭一起，動物的頭用這個，領口裡才不會露出人的脖子）
@@ -105,8 +141,8 @@ static std::vector<u8> hidden(GenCtx& c, const Json& j, const Skeleton& sk, cons
 bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
     { std::string e; if (!BodyBase::get(&e)) { c.error(where, e); return false; } }
     Model& M = B.m; HumanShape& S = B.shape; S.build(c, j, where); if (S.me.p.empty()) return false; const Dummy& D = Dummy::get(); const BodyBase& BB = *S.me.b; const BodyShape& me = S.me; me.skeleton(M.skel); const FaceShape& F = S.face; const f32 G = HUMAN_SOLE;
-    u32 skin = c.slot(M, j.str("skin", "skin"), where), eyeM = j.has("eyeColor") ? c.slot(M, "eye", j.color("eyeColor", Vec3(0.1f)), where) : c.slot(M, j.str("eyes", "eye"), where), toothM = c.slot(M, "teeth", where);
-    Tones T; T.skin = j.color("skinTone", srgb(0xcf9d7f)); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); T.lips = j.color("lips", T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male)); T.lid = mlerp(0.75f, 0.35f, S.male); for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lashUp.R" : "lashUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.rim[s].push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } T.scalp = j.has("hairColor") ? j.color("hairColor", Vec3(0.1f)) * 0.8f : srgb(0x3a261a); T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * S.male;
+    u32 skin = c.slot(M, j.str("skin", "skin"), where), eyeM = j.has("eyeColor") || (me.mix && me.mix->given && !j.has("eyes")) ? c.slot(M, "eye", j.color("eyeColor", me.mix ? me.mix->tone(&FaceData::iris, Vec3(0.1f)) : Vec3(0.1f)), where) : c.slot(M, j.str("eyes", "eye"), where), toothM = c.slot(M, "teeth", where);
+    const bool set = me.mix && me.mix->given; Tones T; T.skin = j.color("skinTone", set ? me.mix->tone(&FaceData::skin, srgb(0xcf9d7f)) : srgb(0xcf9d7f)); T.ownLips = j.has("lips"); T.ownBlush = j.has("blush"); T.red = T.skin * Vec3(1.02f, 0.62f, 0.58f); T.blush = j.color("blush", T.red); { const Vec3 l = T.skin * lerp(Vec3(0.74f, 0.34f, 0.37f), Vec3(0.82f, 0.54f, 0.54f), S.male); T.lips = j.color("lips", set ? me.mix->tone(&FaceData::lips, l) : l); } T.lid = me.young ? 0.55f : mlerp(0.85f, 0.60f, S.male); T.arch.build(me); T.brow = j.color("browColor", j.has("hairColor") ? j.color("hairColor", Vec3(0.05f)) * 0.5f : set ? me.mix->tone(&FaceData::brow, Vec3(0.03f)) * 0.6f : Vec3(0.05f, 0.032f, 0.022f)); for (int s = 0; s < 2; s++) { auto line = [&](const char* n, std::vector<Vec3>& o) { const std::vector<u32>& L = BB.lines.at(std::string(n) + (s ? ".R" : ".L")); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) o.push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); }; line("lashUp", T.rim[s]); line("lashLow", T.low[s]); line("lidLow", T.wet[s]); } for (auto n : {"lipInUp", "lipInLow"}) { const std::vector<u32>& L = BB.lines.at(n); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) T.mouth.push_back(lerp(D.t[L[i]], D.t[L[i + 1]], k * 0.25f)); } { const auto it = c.materials.find(j.str("hair", "hair")); T.scalp = j.color("hairColor", it == c.materials.end() ? srgb(0x3a261a) : it->second.base) * 0.7f; } T.stubble = j.f("beard", 0) > 0 ? 0.40f : 0.16f * me.manly;
     const bool general = j.has("wear") || !j.boolean("dress", false), shawl = j.boolean("shawl", true) && !general;      // general：一般衣著（不是那一套洋裝）
     if (general) planWear(c, j, B, where);
     // 被衣服蓋住的皮膚不做，免得從衣服裡冒出來。長裙底下的腿留到膝蓋上面：走路時裙襬掀起來、從開衩看進去都看得到小腿，切在小腿上會露出一條直邊
@@ -114,17 +150,20 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
         if (D.part[i] == BP_HEAD) return; const Vec3 p = D.t[i]; if (general) { hid[i] = wearCovers(B, p); return; } const f32 a = fabsf(p.x), y = p.y - G;
         hid[i] = !(a > 0.42f || p.y < 0.62f || (p.y > 1.335f && a <= (shawl ? 0.134f : 0.150f) && !(a > lut(wrapEdge(), y) + 0.015f && (p.z < 0.02f || a > 0.101f)) && !(p.z >= 0.02f && y < 1.412f))); }, 256);
     { const std::vector<u8> h = hidden(c, j, M.skel, where); B.noHead = h[HB_HEAD]; B.shod |= h[HB_FOOTL] || h[HB_FOOTR]; if (std::count(h.begin(), h.end(), 1)) for (size_t i = 0; i < hid.size(); i++) { f32 w = 0; for (int e = 0; e < 4; e++) if (h[BB.skin[i].j[e]]) w += BB.skin[i].w[e]; if (w > 0.5f) hid[i] = 1; } }
-    std::vector<u32> q; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); }
+    std::vector<u32> q, qf; std::vector<u8> qm; for (size_t f = 0; f + 3 < BB.quads.size(); f += 4) { const u32* v = &BB.quads[f]; const u8 m = BB.mat[v[0]]; if (m == BodyBase::WHITE || m == BodyBase::IRIS || m == BodyBase::PUPIL || (hid[v[0]] && hid[v[1]] && hid[v[2]] && hid[v[3]])) continue; q.insert(q.end(), v, v + 4); qm.push_back(m); qf.push_back((u32)(f / 4)); }
     Subdiv& sd = B.fine; sd.build(q); const size_t N = sd.size(); B.fineOf.assign(D.t.size(), ~0u); for (size_t i = 0; i < sd.old.size(); i++) B.fineOf[sd.old[i]] = (u32)i;
     std::vector<u8> mt(N, 0); for (size_t i = 0; i < sd.quads.size(); i++) mt[sd.quads[i]] = qm[i / 16]; for (size_t i = 0; i < sd.old.size(); i++) mt[i] = BB.mat[sd.old[i]];
     Mesh m; m.p.resize(N); m.n.assign(N, Vec3(0, 1, 0)); m.uv.resize(N); m.c.resize(N); m.aux.resize(N); m.skin.resize(N); sd.apply(me.p.data(), m.p.data()); for (size_t f = 0; f + 3 < sd.quads.size(); f += 4) m.quad(sd.quads[f], sd.quads[f + 1], sd.quads[f + 2], sd.quads[f + 3]); m.smoothNormals();
+    // 預設臉帶來的顏色（膚色的幾倍）和細紋（沿法線的起伏）
+    std::vector<Vec3> tint; if (me.mix && me.mix->on()) { const std::vector<Vec3> t0 = me.mix->tint(); const std::vector<f32> c0 = me.mix->crease(); std::vector<u32> at; if (!t0.empty() || !c0.empty()) at = HeadFine::get().match(sd, qf); if (!t0.empty()) { tint.assign(N, Vec3(-1)); for (size_t i = 0; i < N; i++) if (at[i] != ~0u) tint[i] = t0[at[i]]; } if (!c0.empty()) { const f32 k = F.k * (0.2086f / 0.2159f); for (size_t i = 0; i < N; i++) if (at[i] != ~0u) m.p[i] += m.n[i] * (c0[at[i]] * k); m.smoothNormals(); } }
     std::vector<Vec3> st(N); sd.apply(D.t.data(), st.data()); auto full = [&](std::initializer_list<const char*> ns) { std::vector<f32> v(D.t.size(), 0), r(N); for (auto n : ns) { auto& a = BB.maskOf(n); for (size_t h = 0; h < a.size(); h++) v[BB.head[h]] = mmin(1.0f, v[BB.head[h]] + a[h]); } sd.apply(v.data(), r.data()); return r; }; const std::vector<f32> lip = full({"lipUp", "lipLow"}), ear = full({"ears"}); FaceShape DF = D.face; DF.swept = F.swept; DF.line = F.line;
+    std::vector<Vec3> lidUp[2]; for (int s = 0; s < 2; s++) { const std::vector<u32>& L = BB.lines.at(s ? "lidUp.R" : "lidUp.L"); for (size_t i = 0; i + 1 < L.size(); i++) for (int k = 0; k < 4; k++) lidUp[s].push_back(lerp(me.p[L[i]], me.p[L[i + 1]], k * 0.25f)); }
     parallelFor(N, [&](size_t i) {
         f32 w[HB_COUNT] = {}, hw = 0; for (u32 e = sd.off[i]; e < sd.off[i + 1]; e++) { const Skin4& s = BB.skin[sd.id[e]]; for (int n = 0; n < 4; n++) w[s.j[n]] += s.w[n] * sd.w[e]; } for (int b = HB_NECK2; b <= HB_EYER; b++) hw += w[b]; m.skin[i] = topWeights(w, HB_COUNT);
         if (mt[i] == BodyBase::CORNEA) {                                      // 眼球：uv.x＝離瞳孔中心的角度（虹膜照真人的大小），uv.y＝繞一圈（接縫在正上方，藏在眼瞼後面）
-            const Vec3 e = me.jb[m.p[i].x > 0 ? HB_EYER : HB_EYEL], v = m.p[i] - e; const f32 r = len(v); m.uv[i] = {acosf(mclamp(-v.z / r, -1.0f, 1.0f)) * 1.22f, atan2f(v.x, -v.y) / TAU + 0.5f}; m.c[i] = packRgba(lerp(Vec3(0.86f), Vec3(0.62f, 0.38f, 0.33f), 0.8f * msmooth(0.70f, 1.02f, fabsf(v.x) / r))); m.aux[i] = packAux(eyeM); return; }
+            const Vec3 e = me.jb[m.p[i].x > 0 ? HB_EYER : HB_EYEL], v = m.p[i] - e; const f32 r = len(v); m.uv[i] = {acosf(mclamp(-v.z / r, -1.0f, 1.0f)) * 1.22f, atan2f(v.x, -v.y) / TAU + 0.5f}; const f32 up = toLine(lidUp[m.p[i].x > 0], m.p[i]), shade = msmooth(0.0062f, 0.0016f, up / (F.k * F.hs)); m.c[i] = packRgba(lerp(Vec3(0.80f, 0.79f, 0.78f), Vec3(0.66f, 0.40f, 0.36f), 0.75f * msmooth(0.62f, 0.98f, fabsf(v.x) / r))); m.aux[i] = packAux(eyeM, shade); return; }      // 顏色：眼白往眼角變粉紅；shade：上眼皮和睫毛投下來的影子
         m.uv[i] = {m.p[i].x, m.p[i].y}; if (mt[i] == BodyBase::TEETH) { m.c[i] = packRgba(Vec3(1)); m.aux[i] = packAux(toothM); return; }
-        f32 oil; Vec3 col = paintSkin(T, DF, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &oil); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(oil));
+        Glaze g; Vec3 col = paintSkin(T, DF, mt[i], st[i], hw > 0.35f, msat(lip[i]), msat(ear[i]), &g, tint.empty() || tint[i].x < 0 ? nullptr : &tint[i]); m.c[i] = packRgba(col); m.aux[i] = packAux(skin, msat(g.oil), msat(g.lip), msat(g.wet));
     }, 256);
     { std::map<u32, u32> dup; for (size_t t = 0; t < m.idx.size(); t += 3) { if (mt[m.idx[t]] != BodyBase::CORNEA) continue; f32 hi = 0, lo = 1; for (int e = 0; e < 3; e++) { f32 v = m.uv[m.idx[t + (size_t)e]].y; hi = mmax(hi, v); lo = mmin(lo, v); } if (hi - lo < 0.5f) continue;      // 接縫兩側的頂點分開
         for (int e = 0; e < 3; e++) { u32& i = m.idx[t + (size_t)e]; if (i >= N || m.uv[i].y > 0.5f) continue; auto it = dup.find(i); if (it == dup.end()) { u32 k = m.vert(m.p[i], m.n[i], Vec2(m.uv[i].x, m.uv[i].y + 1), m.c[i], m.aux[i]); m.skin.push_back(m.skin[i]); it = dup.emplace(i, k).first; } i = it->second; } } }
@@ -133,7 +172,7 @@ bool buildHuman(GenCtx& c, const Json& j, HumanBuild& B, const std::string& wher
     const auto& J = me.jt; const f32 hs = dist(J[HB_HANDR], J[HB_MIDR]) / dist(D.b.jt[HB_HANDR], D.b.jt[HB_MIDR]); auto mk = [&](const char* n, int b, Vec3 p) { M.marks[n] = {b, p}; };
     mk("head", HB_HEAD, F.toP(Vec3(0, 0, 0.04f) * F.k)); mk("face", HB_HEAD, F.toP(Vec3(0, -0.02f, 0.09f) * F.k)); mk("neck", HB_NECK1, J[HB_NECK1]); mk("chest", HB_CHEST, me.point("chest")); mk("waist", HB_SPINE1, Vec3(0, J[HB_SPINE1].y + 0.03f, 0)); mk("hips", HB_HIPS, Vec3(0, J[HB_HIPS].y - 0.07f, 0));
     for (int s = 0; s < 2; s++) {
-        const int H = s ? HB_HANDL : HB_HANDR, E = s ? HB_EYEL : HB_EYER, A = s ? HB_FOOTL : HB_FOOTR; const int f0 = s ? HB_FINGERL : HB_FINGERR; mk(s ? "eye.L" : "eye.R", HB_HEAD, J[E] + Vec3(0, 0, -0.0145f * F.k));
+        const int H = s ? HB_HANDL : HB_HANDR, E = s ? HB_EYEL : HB_EYER, A = s ? HB_FOOTL : HB_FOOTR; const int f0 = s ? HB_FINGERL : HB_FINGERR; mk(s ? "eye.L" : "eye.R", HB_HEAD, J[E] + Vec3(0, 0, -0.0145f * F.k * F.hs));
         // 握拳時中間那個洞：掌心前面 2.6 公分、從指根往手腕退 2 公分；兩端在食指和小指外側
         const Vec3 lon = norm(J[f0 + 6] - J[H]), pal = norm(cross(rot(me.c[H], BB.flex[f0 + 6]), lon)), hole = (J[f0 + 6] + J[f0 + 9]) * 0.5f + (pal * 0.026f - lon * 0.020f) * hs, half = norm(J[f0 + 12] - J[f0 + 3]) * (0.043f * hs);
         mk(s ? "hand.L" : "hand.R", H, hole); mk(s ? "thumb.L" : "thumb.R", H, hole - half); mk(s ? "pinky.L" : "pinky.R", H, hole + half); mk(s ? "foot.L" : "foot.R", A, Vec3(J[A].x, 0.04f, J[A].z - 0.06f));      // 拳頭的中心與兩端（握的東西從這裡穿過）
