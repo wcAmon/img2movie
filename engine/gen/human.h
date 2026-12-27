@@ -11,12 +11,13 @@
 namespace i2m {
 
 struct FaceShape {                                                            // 頭的座標 q＝(左右, 高, 前)，原點在兩眼高度、耳道的平面；小孩的頭先除以 hs，所以髮際線、眉毛、帽子用的數字和大人一樣
-    static constexpr int NA = 96, NE = 48;
-    f32 male = 0, k = 1, hs = 1; Vec3 O; bool swept = false; f32 line = 0; std::vector<f32> tab;                 // k：這顆頭是標準頭的幾倍大（不含 hs）；hs：見 BodyShape；O：原點在模型座標的位置；line：髮際線（額頭那一段）往上移多少
+    static constexpr int NA = 96, NE = 48, EN = 64;
+    f32 male = 0, k = 1, hs = 1; Vec3 O; bool swept = false; f32 line = 0; std::vector<f32> tab, ears, over;     // k：這顆頭是標準頭的幾倍大（不含 hs）；hs：見 BodyShape；O：原點在模型座標的位置；line：髮際線（額頭那一段）往上移多少
     void build(const BodyShape& s, const FaceShape* std = nullptr, Vec3 stdHead = Vec3());
     Vec3 toQ(Vec3 p) const { return {(p.x - O.x) / hs, (p.y - O.y) / hs, -(p.z - O.z) / hs}; }
     Vec3 toP(Vec3 q) const { return {q.x * hs + O.x, q.y * hs + O.y, O.z - q.z * hs}; }
     f32 skull(Vec3 dir) const;                                                // 從原點往 dir 看，頭的表面在多遠（沒有耳朵；脖子那邊補成圓的）
+    f32 earOut(Vec3 dir, bool wide = false) const;                            // 這個方向的耳朵比頭皮凸出多少（沒有耳朵就是 0）；wide：往四周斜斜地攤開，蓋過耳朵的頭髮從它外面走
     f32 hairline(f32 az) const;                                               // 方位角（0 正前、π 正後）→ 髮際線高度
     f32 inHair(Vec3 q) const;                                                 // 從髮際線往頭皮裡走了多遠（公尺，外面是負的）；線有幾公釐的起伏，左右不一樣
 };

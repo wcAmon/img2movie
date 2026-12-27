@@ -37,8 +37,8 @@ struct CastHair {
     u32 mat = 0, mat2 = 0, comp = 0, comps = 0, pts = 0, segs = 0, bone = 0; i32 actor = 0; f32 clump = 0, waveLen = 1, width = 0, taper = 0;
     std::vector<Vec3> rest, n; std::vector<f32> len, basis;                   // 引導髮：每根 pts 個點、根部法線、長度（在 bone 的靜止座標裡）；basis：comps × 點 × 3
     struct Tuft { u32 g[3]; u32 n; bool matte; }; std::vector<Tuft> tuft;                 // 哪三根引導髮之間有幾根髮絲（有 seed 的：幾個髮根）
-    f32 eps = 0, bulge = 0, spread = 0, beard = 0; std::vector<Vec3> seed;    // eps > 0：頭皮上撒點長出來的頭髮。存一批真的髮根（照 tuft 的次序接在一起），離三根引導髮多近決定權重：1 / (距離² + eps)；bulge：頭皮有多彎；spread：髮根的間距。不夠用時，在相鄰三個同類的髮根之間再長；beard：鬍子（第二種材質）佔全部髮絲的幾成（髮根存得比較密，不能照個數算）
-    f32 q[8][17] = {};                                                        // 分布（17 個分位數）：w1、w2/w1、off 的 x、y、z（以上只有 eps = 0 才用）、長、捲、毛躁
+    u32 pull = 0; f32 bulge = 0, spread = 0, beard = 0; std::vector<Vec3> seed;      // pull > 0：頭皮上撒點長出來的頭髮。存一批真的髮根（照 tuft 的次序接在一起），離三根引導髮多近決定權重（hairPull；2＝短髮）；bulge：頭皮有多彎；spread：髮根的間距。不夠用時，在相鄰三個同類的髮根之間再長；beard：鬍子（第二種材質）佔全部髮絲的幾成（髮根存得比較密，不能照個數算）
+    f32 q[8][17] = {};                                                        // 分布（17 個分位數）：w1、w2/w1、off 的 x、y、z（以上只有 pull = 0 才用）、長、捲、毛躁
     std::vector<i16> glow;                                                    // 引導髮的每一點：四面八方來的光露出幾成
     u32 count = 0;                                                            // 原本有幾根
     void roll(u32 n, std::vector<CastStrand>& out) const;                     // 擲出 n 根，先後次序是亂的：只畫前面一部分也均勻
