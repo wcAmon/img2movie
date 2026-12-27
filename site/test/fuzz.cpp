@@ -101,7 +101,8 @@ u64 requests(const std::string& dir, f64 until) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const f64 sec = argc > 1 ? atof(argv[1]) : 20; seed = argc > 2 ? strtoull(argv[2], nullptr, 10) : (u64)time(nullptr); R.seed(seed); for (auto& s : shared) s = some(3000); char t[] = "/tmp/i2m-fuzz-XXXXXX"; must(mkdtemp(t) != nullptr, "開不了暫存資料夾"); const std::string dir = t; printf("種子 %llu\n", (unsigned long long)seed); fflush(stdout);
+    char* end = nullptr; const f64 sec = argc > 1 ? strtod(argv[1], &end) : 20; if (argc > 3 || (argc > 1 && (*end || !(sec >= 1)))) { printf("用法：fuzz [幾秒，至少 1，預設 20] [種子]\n"); return 2; }
+    seed = argc > 2 ? strtoull(argv[2], nullptr, 10) : (u64)time(nullptr); R.seed(seed); for (auto& s : shared) s = some(3000); char t[] = "/tmp/i2m-fuzz-XXXXXX"; must(mkdtemp(t) != nullptr, "開不了暫存資料夾"); const std::string dir = t; printf("種子 %llu\n", (unsigned long long)seed); fflush(stdout);
 #ifdef CHECKED
     __sanitizer_set_report_fd((void*)(intptr_t)dup(2));      // 伺服器自己的記錄不要看，記憶體檢查的報告要看
 #endif

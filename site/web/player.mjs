@@ -17,7 +17,7 @@ const save = async (blob, name) => {
   if (!asCover) return down(blob, name); asCover = false;
   try { const im = await createImageBitmap(blob), k = Math.min(im.width / 16, im.height / 9), w = k * 16, h = k * 9, c = document.createElement("canvas"); c.width = 1200; c.height = 675; c.getContext("2d").drawImage(im, (im.width - w) / 2, (im.height - h) / 2, w, h, 0, 0, 1200, 675); await post("cover/" + C.id, await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86)), "image/jpeg"); say("封面換好了"); } catch (e) { say("封面沒有換成：" + e.message); }
 };
-if (C.admin) { document.body.classList.add("owner"); $("#cover").hidden = false; $("#cover").addEventListener("click", () => { asCover = true; $("#shot").click(); }); }
+if (C.admin) { document.body.classList.add("owner"); $("#cover").hidden = false; $("#cover").addEventListener("click", () => { sheet(false); asCover = true; $("#shot").click(); }); }
 
 // 分享：連結可以帶時間
 let S = null; const link = () => { const t = S ? S.t : +new URLSearchParams(location.search).get("t") || 0; $("#when").textContent = `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`; $("#url").value = location.origin + "/s/" + C.id + ($("#from").checked && t >= 0.05 ? "?t=" + +t.toFixed(1) : ""); }, sheet = (on) => { $("#share").hidden = !on; $("#give").setAttribute("aria-expanded", on); $("#copied").textContent = ""; if (on) { document.body.classList.remove("quiet"); link(); } };
