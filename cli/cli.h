@@ -30,6 +30,7 @@ int cmdMotion(const Args& a);
 int cmdPack(const Args& a);
 int cmdWalk(const Args& a);
 int cmdPerson(const Args& a);
+int cmdFace(const Args& a);
 int cmdList(const Args& a);
 
 }  // namespace i2m
