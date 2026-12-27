@@ -9,24 +9,33 @@ float sunFar(vec3 q, vec2 slope) {
     for (int i = 0; i < 4; i++) { vec2 e = (vec2(i & 1, i >> 1) - 0.5) * 1.4 * px, c = f.xy + e; v += textureLod(tShadow, vec3(c.x, 0.8 + clamp(c.y, 0.004, 0.996) * 0.2, z + dot(e, slope)), 0.0); } return v * 0.25;
 }
 vec2 vogel(int i, int n, float a) { float r = sqrt((float(i) + 0.5) / float(n)), t = float(i) * 2.39996 + a; return r * vec2(cos(t), sin(t)); }
+// 找遮擋的那幾個點散在 35 公分裡，幾公分大的東西（貼著牆的藤葉、別片葉子）多半一個都碰不到，影子就整片不見。所以都沒碰到的時候，再問一次正對著的那四格（一次讀取）；有東西就當成貼得很近，照最小的範圍算
 float sunVis(vec3 P, vec3 N, float rnd, int nb, int np) {                     // 葉子、頭髮、布：表面不平，往外挪一點再比
     vec3 q = (uSunVP * vec4(P + N * (uShadow.x * 1.6), 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.002))) || any(greaterThan(q.xy, vec2(0.998)))) return 1.0;
     float span = uShadow.x * uShadow.y, a = rnd * 6.2831853, rb = 0.35 / span, sum = 0.0, cnt = 0.0;      // 找遮擋的範圍：35 公分（15 公尺外的樹梢）
     for (int i = 0; i < nb; i++) { float d = textureLod(tShadowD, shUV(q.xy + vogel(i, nb, a) * rb), 0.0).r, dz = (q.z - d) * uShadow.z; if (dz > 0.02) { sum += dz; cnt += 1.0; } }
-    if (cnt < 0.5) return 1.0;
+    if (cnt < 0.5) { if (textureLod(tShadow, vec3(shUV(q.xy), q.z - 0.01 / uShadow.z), 0.0) > 0.999) return 1.0; cnt = 1.0; }
     float r = clamp(sum / cnt * uSun.w, uShadow.x * 1.3, 0.6) / span, v = 0.0, bias = (0.01 + r * span * 0.35) / uShadow.z;
     for (int i = 0; i < np; i++) v += textureLod(tShadow, vec3(shUV(q.xy + vogel(i, np, a + 1.3) * r), q.z - bias), 0.0);
     return v / float(np);
 }
 // 實心的東西：N 是表面真正的朝向。拿來比的深度沿著表面的平面走到那一格的正中間，所以斜照的牆不會擋到自己，貼著的影子也不會浮起來
+// 近的和遠的分開算：牆上的藤葉離牆幾公分，影子很清楚；十公尺外的樹梢，影子很糊。混在一起取平均，藤葉的影子就被糊掉了
 float sunFlat(vec3 P, vec3 N, float rnd, int nb, int np) {
     vec3 q = (uSunVP * vec4(P + N * 0.002, 1.0)).xyz;
-    ivec2 top = ivec2(uShadow.y) - 1; float span = uShadow.x * uShadow.y, a = rnd * 6.2831853, sum = 0.0, cnt = 0.0; vec3 nl = mat3(uSunVP) * N; float nz = -nl.z * uShadow.z; nz = nz < 0.0 ? min(nz, -0.05) : max(nz, 0.05); vec2 slope = nl.xy * span * span / nz / uShadow.z; if (any(lessThan(q.xy, vec2(0.002))) || any(greaterThan(q.xy, vec2(0.998)))) return sunFar(q, slope);
-    for (int i = 0; i < nb; i++) { vec2 e = vogel(i, nb, a); e *= length(e) * 0.35; ivec2 t = clamp(ivec2((q.xy + e / span) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z; if (dz > 0.014 + 0.11 * length(e)) { sum += dz; cnt += 1.0; } }      // 越靠中間找得越密：細細的柱子才不會漏掉
-    if (cnt < 0.5) return 1.0;
-    float r = clamp(sum / cnt * uSun.w, uShadow.x * 1.1, 0.6) / span, v = 0.0, bias = (0.006 + r * span * 0.25) / uShadow.z;
-    for (int i = 0; i < np; i++) { ivec2 t = clamp(ivec2((q.xy + vogel(i, np, a + 1.3) * r) * uShadow.y), ivec2(0), top); v += step(q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - bias, texelFetch(tShadowD, t, 0).r); }
-    return v / float(np);
+    ivec2 top = ivec2(uShadow.y) - 1; float span = uShadow.x * uShadow.y, a = rnd * 6.2831853; vec3 nl = mat3(uSunVP) * N; float nz = -nl.z * uShadow.z; nz = nz < 0.0 ? min(nz, -0.05) : max(nz, 0.05); vec2 slope = nl.xy * span * span / nz / uShadow.z; if (any(lessThan(q.xy, vec2(0.002))) || any(greaterThan(q.xy, vec2(0.998)))) return sunFar(q, slope);
+    float edge = max(0.5, uShadow.x * 1.1 / uSun.w), v = 1.0; vec2 sum = vec2(0), cnt = vec2(0);      // edge：多遠以內算近的（公尺）。x 是近的，y 是遠的
+    for (int i = 0; i < nb; i++) { vec2 e = vogel(i, nb, a); e *= length(e) * 0.35; ivec2 t = clamp(ivec2((q.xy + e / span) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z; if (dz > 0.014 + 0.11 * length(e)) { vec2 k = dz < edge ? vec2(1, 0) : vec2(0, 1); sum += dz * k; cnt += k; } }      // 越靠中間找得越密：細細的柱子才不會漏掉
+    if (cnt.x < 0.5 && textureLod(tShadow, vec3(shUV(q.xy), q.z - 0.008 / uShadow.z - dot(abs(slope), vec2(1.0 / uShadow.y))), 0.0) < 0.999) cnt.x = 1.0; bool both = cnt.x > 0.5 && cnt.y > 0.5;
+    for (int k = 0; k < 2; k++) {
+        if (cnt[k] < 0.5) continue; float r = clamp(sum[k] / cnt[k] * uSun.w, uShadow.x * 1.1, 0.6) / span, bias = 0.006 + r * span * 0.25, hit = 0.0, all = 0.0; int n = both ? np * 2 / 3 : np;
+        for (int i = 0; i < n; i++) {
+            ivec2 t = clamp(ivec2((q.xy + vogel(i, n, a + 1.3) * r) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z;
+            if (both && dz > bias && (k == 0) == (dz >= edge)) continue; /* 這一格被另一種蓋住，看不到這一種有沒有 */ all += 1.0; hit += step(bias, dz);
+        }
+        if (all > 0.5) v *= 1.0 - hit / all;
+    }
+    return v;
 }
 float sunVis1(vec3 P) { vec3 q = (uSunVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0; return textureLod(tShadow, vec3(shUV(q.xy), q.z - 0.0005), 0.0); }
 // 霧裡的光柱：太陽是一個圓盤，擋住的東西離得越遠，光柱的邊越柔。s：圓盤裡的一點（每一步換一個，時間累積會抹平）

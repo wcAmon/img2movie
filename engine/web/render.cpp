@@ -3,7 +3,7 @@
 
 namespace i2m {
 namespace {
-const f64 NEAR = 0.06, FAR = 160, HOLD = 0.05, TURN = 0.015; const int PN = 9;      // HOLD、TURN：挑選的結果可以沿用到鏡頭挪了幾公尺、轉了幾弧度
+const f64 NEAR = 0.06, FAR = 1000, HOLD = 0.05, TURN = 0.015; const int PN = 9;      // HOLD、TURN：挑選的結果可以沿用到鏡頭挪了幾公尺、轉了幾弧度
 const D3 TOP[3] = {D3(1, 0, 0), D3(0, 0, 1), D3(0, 1, 0)}, XYZ[3] = {D3(1, 0, 0), D3(0, 1, 0), D3(0, 0, 1)};
 static M4 slide(D3 X, D3 Y, D3 Z, f64 w, f64 h, f64 u, f64 v, f64 z1, f64 zr) { return {{(f32)(X.x / w), (f32)(Y.x / h), (f32)(-Z.x / zr), 0, (f32)(X.y / w), (f32)(Y.y / h), (f32)(-Z.y / zr), 0, (f32)(X.z / w), (f32)(Y.z / h), (f32)(-Z.z / zr), 0, (f32)(0.5 - u / w), (f32)(0.5 - v / h), (f32)(z1 / zr), 1}}; }      // 從 Z 那邊平行看過來的一張圖，寬 w、高 h，中心在 u、v：世界座標 → 0..1
 D3 sideOf(D3 F) { return norm(cross(F, fabs(F.y) < 0.99 ? D3(0, 1, 0) : D3(1, 0, 0))); }
@@ -15,8 +15,8 @@ std::string one(f64 x) { const int n = (int)round0(x * 10); return std::to_strin
 
 const Quality& quality(bool low) {
     static const Quality Q[2] = {
-        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 26, 128},
-        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 14, 64},
+        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 44, 128},
+        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 26, 64},
     };
     return Q[low ? 1 : 0];
 }
@@ -29,7 +29,7 @@ static LiveQuality rougher(LiveQuality q, f64 k) {                            //
 Renderer::Renderer(bool low, int debug, const Uses& u) : Q(quality(low)), uses_(u) {
     noiseCode();
     Defs& N = defs_; if (debug) N.add("DBG", debug); if (u.gloss) N.add("GLOSS", 1).add("STEPS", Q.march).add("ENVN", Q.march > 12 ? 12 : 7).add("RAYS", Q.march > 12 ? 6 : 4); if (u.lamps) N.add("LAMPS", 1); gMatBlocks = matBlocks((size_t)u.mats); if (u.mats > 160) N.add("MATS", (int)(gMatBlocks * MATS_BLOCK));
-    solidS_ = program("solid.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); for (Prog*& p : shadowKit_.solid) p = solidS_; for (int x : u.solid) if (x < 18) gbuf_.solid[x] = program("solid.vert.glsl", "solid.frag.glsl", Defs().add("KIND", x).with(N).s);
+    solidS_ = program("solid.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); for (Prog*& p : shadowKit_.solid) p = solidS_; shadowKit_.push = true; for (int x : u.solid) if (x < 18) gbuf_.solid[x] = program("solid.vert.glsl", "solid.frag.glsl", Defs().add("KIND", x).with(N).s);
     if (u.plant) { const struct { LiveShape a, b, c; const char* d; } P[] = {{LS_LEAF7, LS_LEAF7, LS_LEAF7, "LEAF7"}, {LS_LEAF13, LS_LEAF13, LS_LEAF13, "LEAF13"}, {LS_LEAF2, LS_LEAF2, LS_LEAF2, "LEAF2"}, {LS_LEAF1, LS_LEAF1, LS_LEAF1, "LEAF1"}, {LS_PINNA, LS_PINNA, LS_PINNA, "PINNA"}, {LS_STEM, LS_STEM, LS_STEM, "STEM"}, {LS_BLADE4, LS_BLADE2, LS_BLADE1, "BLADE"}, {LS_FUZZ, LS_FUZZ, LS_FUZZ, "FUZZ"}}; for (auto& p : P) { gbuf_.plant[p.a] = gbuf_.plant[p.b] = gbuf_.plant[p.c] = program("plant.vert.glsl", "plant.frag.glsl", Defs().add(p.d, 1).with(N).s); shadowKit_.plant[p.a] = shadowKit_.plant[p.b] = shadowKit_.plant[p.c] = program("plant.vert.glsl", "none.frag.glsl", Defs().add(p.d, 1).add("SHADOW", 1).s); } }
     auto F = [](const char* n, const Defs& d = Defs()) { return program("full.vert.glsl", n, d.s); }; Defs fg; fg.add("FOG_DIV", one(Q.fogDiv)); ao_ = F("ao.frag.glsl", u.fine ? Defs().add("FINE", 1) : Defs()); far_ = F("far.frag.glsl"); { Defs d = fg; d.add("FOG_N", Q.fogN).add("NV", "1.25"); if (u.lamps) d.add("LAMPS", 1); fog_ = F("fog.frag.glsl", d); }
     light_ = F("light.frag.glsl", N.with(fg)); taa_ = F("taa.frag.glsl"); acc_ = F("acc.frag.glsl"); dofa_ = F("dofa.frag.glsl"); doft_ = F("doft.frag.glsl"); dofg_ = F("dofg.frag.glsl"); dofu_ = F("dofu.frag.glsl"); down_ = F("down.frag.glsl"); up_ = F("up.frag.glsl"); post_ = F("post.frag.glsl", N); probe_ = F("probe.frag.glsl");

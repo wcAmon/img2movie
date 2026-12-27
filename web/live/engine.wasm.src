@@ -40,12 +40,12 @@
 267020802 434 engine/web/page.h
 2866531086 16528 engine/web/people.cpp
 3024147004 6609 engine/web/people.h
-1196980706 26615 engine/web/player.cpp
+4276989612 27071 engine/web/player.cpp
 3916937263 8065 engine/web/player.h
-3452816404 43371 engine/web/render.cpp
+646350177 43396 engine/web/render.cpp
 3811226601 7829 engine/web/render.h
-1391456581 10693 engine/web/stage.cpp
-1900403444 3149 engine/web/stage.h
+2178637547 10775 engine/web/stage.cpp
+2952623884 3220 engine/web/stage.h
 3462124176 1245 web/live/glsl/acc.frag.glsl
 4161643048 1372 web/live/glsl/ao.frag.glsl
 1212138397 3998 web/live/glsl/cast.frag.glsl
@@ -80,7 +80,7 @@
 2951560555 410 web/live/glsl/lens.glsl
 1421216479 8367 web/live/glsl/light.frag.glsl
 3033844319 1875 web/live/glsl/mats.glsl
-99723736 12314 web/live/glsl/mirror.glsl
+2267243633 12315 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl
 870038791 15 web/live/glsl/none.frag.glsl
 1405883488 5591 web/live/glsl/plant.frag.glsl
@@ -88,7 +88,7 @@
 1612965399 2511 web/live/glsl/post.frag.glsl
 4129350665 536 web/live/glsl/probe.frag.glsl
 407282081 142 web/live/glsl/screen.glsl
-2982319237 8815 web/live/glsl/shadow.glsl
+2023882655 10091 web/live/glsl/shadow.glsl
 597621124 202 web/live/glsl/skyl.glsl
 466289263 172 web/live/glsl/slab.frag.glsl
 4271436100 4079 web/live/glsl/solid.frag.glsl
@@ -98,7 +98,7 @@
 1131012338 3369 web/live/glsl/surf.glsl
 4073629754 3319 web/live/glsl/taa.frag.glsl
 636468914 649 web/live/glsl/throat.glsl
-4092427530 1568 web/live/glsl/under.frag.glsl
+616286725 2037 web/live/glsl/under.frag.glsl
 2692590270 318 web/live/glsl/up.frag.glsl
 2729234173 606 web/live/glsl/veil.frag.glsl
 1489880747 2230 web/live/glsl/volume.glsl

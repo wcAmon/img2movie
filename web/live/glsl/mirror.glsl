@@ -1,6 +1,6 @@
 // 亮的表面照出周圍：先在畫面上沿著反射的方向找（畫面上有的才找得到），找不到就看附近的環境圖
 uniform highp sampler2DArray tEnv; uniform highp sampler2D tSeen;            // tSeen：已經算好的畫面。光照那一道拿上一格的；玻璃和水拿這一格不透明的東西（NOW）
-const float ZN = 0.06, ZF = 160.0, EB = 1.25;                                // 近、遠（render.cpp 的 NEAR、FAR）；環境圖往外多畫的一圈（env.frag 也用）
+const float ZN = 0.06, ZF = 1000.0, EB = 1.25;                                // 近、遠（render.cpp 的 NEAR、FAR）；環境圖往外多畫的一圈（env.frag 也用）
 float linZ(float z) { return 2.0 * ZN * ZF / (ZF + ZN - (2.0 * z - 1.0) * (ZF - ZN)); }
 vec4 envTap(int k, vec3 d, float lod) { return textureLod(tEnv, vec3(octEnc(d) / EB * 0.5 + 0.5, float(k)), lod); }
 vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴

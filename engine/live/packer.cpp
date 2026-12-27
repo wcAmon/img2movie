@@ -50,7 +50,7 @@ bool packFilm(const std::string& path, const PackOpt& o, LivePack& P, std::strin
     J += strf("},\"first\":%u,\"pieces\":[", P.first); for (size_t i = 0; i < P.pieces.size(); i++) { const LivePiece& q = P.pieces[i]; J += strf("%s[%u,%u,%u,\"%s\",%zu]", i ? "," : "", q.kind, q.index, q.level, pieceName(q.data).c_str(), q.data.size()); } J += "]}\n";
     // 和影片不一樣的地方：做場景的人要知道
     { int moves = 0, blinks = 0, held = 0; for (size_t i = 0; i < S.more.lamps.size(); i++) { const LiveLamp& l = S.more.lamps[i]; const bool m = !l.move.empty(); moves += m; blinks += !m && (!l.k.empty() || l.from > 0 || l.to < F.duration); if (!m) held += l.cosOut <= cosf(80 * DEG) ? 6 : 1; } auto note = [&](const std::string& s) { P.notes.push_back(s); }; for (auto& s : st.notes) note(s); { size_t n = 0; for (auto& i : S.items) n += i.xf.det() < 0; if (n) note(strf("%zu 樣東西的 scale 是負的（左右相反）：瀏覽器版不會反過來。請在 models 裡把零件做成相反的（mirror）", n)); }
-      if (moves) note(strf("%d 盞會動的燈：照得到東西，但石頭、家具不會替它擋光，也沒有反彈光", moves)); if (blinks) note(strf("%d 盞會閃或只亮一段時間的燈：直接照到的地方會跟著變，反彈光固定是第 0 秒的樣子", blinks)); if (held > 24) note("燈很多：電腦上最多 24 面、手機上 12 面影子圖（四面八方的燈一盞用 6 面），排不進去的燈沒有影子"); if (gs.count(19) || gc.count(19)) note("水和厚玻璃：只折射一次、倒影取自畫面和幾個固定位置，比影片簡單"); if (gloss && !C.parts.empty()) note("鏡面、水裡的人物倒影只在人物也在畫面裡的時候看得到"); }
+      if (moves) note(strf("%d 盞會動的燈：照得到東西，但石頭、家具不會替它擋光，也沒有反彈光", moves)); if (blinks) note(strf("%d 盞會閃或只亮一段時間的燈：直接照到的地方會跟著變，反彈光固定是第 0 秒的樣子", blinks)); if (held > 24) note("燈很多：電腦上最多 42 面、手機上 24 面影子圖（四面八方的燈一盞用 6 面），排不進去的燈沒有影子"); if (gs.count(19) || gc.count(19)) note("水和厚玻璃：只折射一次、倒影取自畫面和幾個固定位置，比影片簡單"); if (gloss && !C.parts.empty()) note("鏡面、水裡的人物倒影只在人物也在畫面裡的時候看得到"); }
     say(strf("打包好了：%.1f 秒，記憶體最多用到 %.1f GB", nowSec() - t0, (f64)memUse().most / 1e9)); return true;
 }
 

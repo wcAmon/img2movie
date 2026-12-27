@@ -70,7 +70,7 @@ void View::draw(const Kit& kit, size_t from, size_t end) {
     Prog* last = nullptr; const f64* w = W->windU; bind(tItem, S->item); bind(tLimb, S->limb); bind(tWind, W->windT); bind(tStyle, S->style); const u32 buf = buf_[cur_];
     static const u8 REC[LS_COUNT] = {4, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3}; const Tex* rec[5] = {&S->leaf, &S->stem, &S->blade, &S->fuzz, &S->light};      // tRec 和 tLight 同一格
     for (size_t i = from; i < mmin(draws.size(), end); i++) {
-        const LiveDraw& d = draws[i]; Prog* p = d.shape == LS_SOLID ? kit.solid[d.matKind & 31] : kit.plant[d.shape]; if (!p) continue; Shape& q = d.shape == LS_SOLID ? S->solid : SH[d.shape]; if (p != last) { p->use().set(uWind, w[0], w[1], w[2], w[3]); last = p; } bind(tRec, *rec[REC[d.shape]]);
+        const LiveDraw& d = draws[i]; Prog* p = d.shape == LS_SOLID ? kit.solid[d.matKind & 31] : kit.plant[d.shape]; if (!p) continue; Shape& q = d.shape == LS_SOLID ? S->solid : SH[d.shape]; if (kit.push) state(ST_DEPTH | ST_WRITE | (d.shape == LS_SOLID ? ST_OFFSET : 0)); if (p != last) { p->use().set(uWind, w[0], w[1], w[2], w[3]); last = p; } bind(tRec, *rec[REC[d.shape]]);
         bindArray(q.va); const u32 at = d.first * (u32)sizeof(LiveInst); if (q.buf != buf || q.at != at) { q.buf = buf; q.at = at; bindBuffer(GL_ARRAY_BUFFER, buf); gl_vertexAttribIPointer(8, 4, GL_UNSIGNED_INT, 32, at); gl_vertexAttribPointer(9, 4, GL_FLOAT, 0, 32, at + 16); }
         if (d.shape == LS_SOLID) gl_drawElementsInstanced(GL_TRIANGLES, (int)d.cnt, GL_UNSIGNED_INT, d.idx * 4, (int)d.count); else gl_drawElementsInstanced(GL_TRIANGLES, (int)d.per * q.per, GL_UNSIGNED_SHORT, 0, (int)d.count); gCalls++;
     }
