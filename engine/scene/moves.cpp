@@ -14,12 +14,32 @@ struct Track {
 };
 std::string cm(f32 m) { return strf("%.0f 公分", m * 100); }
 std::string sec(int i) { return strf("第 %.1f 秒", i / FPS); }
+bool isPerson(const Actor& a) { Xf q, h; return a.where("LeftToeBase", 0, &q) && a.where("head", 0, &h) && dist(q.p, h.p) > 0.1f; }      // 沒有腳的角色，問哪一點都回同一個地方
+int facing(const Xf& x) { const Vec3 f = x.dir(Vec3(0, 0, -1)); return (int)lroundf(atan2f(-f.x, -f.z) / DEG); }      // 和檔案裡的 turn 一樣算
 }  // namespace
+
+std::vector<std::string> walksOf(const Film& F) {
+    std::vector<std::string> out; const int N = mmax(2, (int)(F.duration * FPS) + 1);
+    for (auto& a : F.actors) if (isPerson(*a)) {
+        std::vector<Xf> x((size_t)N); for (int i = 0; i < N; i++) x[(size_t)i] = a->root((f32)i / FPS); auto fast = [&](int i) { return i > 0 && i < N && dist(xz(x[(size_t)i].p), xz(x[(size_t)i - 1].p)) * FPS > 0.15f; };
+        for (int i = 1; i < N; i++) if (fast(i)) { int e = i; f32 L = 0; for (int gap = 0; e < N && gap < 8; e++) { gap = fast(e) ? 0 : gap + 1; L += dist(xz(x[(size_t)e].p), xz(x[(size_t)e - 1].p)); } const int z = mmin(e, N) - 1; const Vec3 p = x[(size_t)i - 1].p, q = x[(size_t)z].p; if (L > 0.4f) out.push_back(a->id + strf("：%.1f–%.1f 秒走了 %.1f 公尺，從 [%.2f, %.2f] 到 [%.2f, %.2f]，面向 %d 度", (i - 1) / FPS, z / FPS, L, p.x, p.z, q.x, q.z, facing(x[(size_t)z]))); i = e; }
+    }
+    return out;
+}
+std::vector<std::string> whereAt(const Film& F, f32 t) {
+    std::vector<std::string> out; auto z = [](f32 a) { return fabsf(a) < 0.005f ? 0.0f : a; }; auto v = [&](Vec3 p) { return strf("[%.2f, %.2f, %.2f]", z(p.x), z(p.y), z(p.z)); };
+    for (auto& a : F.actors) {
+        const Xf r = a->root(t); std::string s = a->id + "：" + (isPerson(*a) ? strf("站在 [%.2f, %.2f]", z(r.p.x), z(r.p.z)) : "在 " + v(r.p)) + strf("、面向 %d 度", facing(r)); Xf q;
+        if (isPerson(*a)) for (auto& n : {std::pair<const char*, const char*>{"head", "頭"}, {"hand.R", "右手"}, {"hand.L", "左手"}, {"RightToeBase", "右腳尖"}, {"LeftToeBase", "左腳尖"}}) if (a->where(n.first, t, &q)) s += std::string("；") + n.second + " " + v(q.p);
+        out.push_back(s);
+    }
+    return out;
+}
 
 std::vector<std::string> checkMoves(const Film& F, int* people) {
     std::vector<std::string> out; std::vector<Track> T; const int N = mmax(2, (int)(F.duration * FPS) + 1);
     for (auto& a : F.actors) {
-        Xf q, h; if (!a->where("LeftToeBase", 0, &q) || !a->where("head", 0, &h) || dist(q.p, h.p) < 0.1f) continue;      // 只量人（沒有腳的角色，問哪一點都回同一個地方）
+        if (!isPerson(*a)) continue;
         Track t; t.a = a.get(); t.n = N; t.x.resize((size_t)N * NPT); std::vector<const Actor*> on; a->leans(on); t.rides = !on.empty();
         parallelFor((size_t)N, [&](size_t i) { for (int k = 0; k < NPT; k++) a->where(PT[k][0], (f32)i / FPS, &t.x[i * NPT + (size_t)k]); }, 8); T.push_back(std::move(t));
     }

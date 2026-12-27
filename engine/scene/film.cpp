@@ -2,7 +2,10 @@
 
 #include <stdexcept>
 
+#include "../gen/font.h"
+
 #include "genhash.inc"
+#include "../gen/facelib.h"
 
 namespace i2m {
 
@@ -28,6 +31,14 @@ static void splitClear(Model& m) {
     for (size_t t = 0; t < m.mesh.idx.size(); t += 3) { u32 s = m.mesh.aux[m.mesh.idx[t]] & 255; if (s >= m.mats.size() || !seeThrough(m.mats[s])) { for (int k = 0; k < 3; k++) keep.push_back(m.mesh.idx[t + (size_t)k]); continue; } for (int k = 0; k < 3; k++) { u32 v = m.mesh.idx[t + (size_t)k]; if (map[v] == ~0u) map[v] = g.vert(m.mesh.p[v], m.mesh.n[v], m.mesh.uv[v], m.mesh.c[v], m.mesh.aux[v]); g.idx.push_back(map[v]); } }
     if (g.idx.empty()) return; m.mesh.idx = std::move(keep); m.mesh.compact(); Part p; p.mesh = std::move(g); p.wind = 0; p.clear = true; m.parts.push_back(std::move(p));
 }
+// 這個模型讀了哪些外面的檔案（.glb、圖、字型、臉）：內容變了、換了一台沒有那個字型的電腦，快取就不能用。group 連裡面的一起算
+std::string Film::outside(const Json& d, const std::string& where) {
+    std::string h; std::vector<std::pair<const Json*, std::string>> todo{{&d, where}}; for (size_t i = 0; i < todo.size() && i < 10000; i++) {
+        const auto [q, w] = todo[i]; const std::string k = q->str("make", ""); if (k == "glb") h += fileHash(joinPath(dir, q->str("file", ""))); if (k == "picture") h += fileHash(joinPath(dir, q->str("image", ""))); if (k == "human") h += faceFiles(*q, dir);
+        if (k == "shape" || k == "sculpt") { std::vector<std::string> say; h += fontsIn(dir, *q, w, &say); for (auto& s : say) if (std::find(told.begin(), told.end(), s) == told.end()) { told.push_back(s); VLOG("· %s", s.c_str()); } }
+        if (k == "group") for (auto& e : (*q)["items"].a) { const Json& m = e["model"]; const bool nm = m.isStr(); const Json* p = nm ? &doc["models"][m.str()] : &m; bool seen = false; for (auto& t : todo) seen |= t.first == p; if (!seen && p->isObj()) todo.push_back({p, nm ? "models." + m.str() : w}); }
+    } return h;
+}
 const Model* Film::model(const Json& ref, const std::string& where, std::string* name) {
     std::string key; const Json* def = nullptr;
     if (ref.isStr()) { key = ref.str(); def = &doc["models"][key]; if (def->isNull()) { ctx.error(where, "models 裡沒有「" + key + "」"); return nullptr; } }
@@ -41,7 +52,7 @@ const Model* Film::model(const Json& ref, const std::string& where, std::string*
     // 和世界有關的（鋪石、藤蔓）連同它們依附的東西一起雜湊
     std::string h = def->dump() + "|" + doc["materials"].dump(); if (world_) { h += doc["paths"].dump() + doc["ground"].dump(); for (auto& id : (*def)["on"].a) for (auto& p : doc["place"].a) if (p.str("id", p["model"].str("")) == id.str("")) h += p.dump() + (p["model"].isStr() ? doc["models"][p["model"].str()].dump() : ""); }
     if (kind == "group") h += doc["models"].dump();                           // 裡面引用的模型改了也要重做
-    if (kind == "glb") h += fileHash(joinPath(dir, def->str("file", "")));    // 檔案內容變了也要重做
+    h += outside(*def, ref.isStr() ? "models." + key : where);
     std::string cp = strf("%s/%s-%08x%08x.mdl", world.cacheDir.c_str(), kind.c_str(), hashStr(h + strf("%08x", GEN_HASH)), hashStr("x" + h));
     if (world.useCache && m->load(cp)) { touchFile(cp); def->markAll(); if (kind == "group") { std::vector<std::string> todo, seen; auto refs = [&](const Json& g) { for (auto& q : g["items"].a) if (q["model"].isStr()) todo.push_back(q["model"].str()); }; refs(*def); while (!todo.empty()) { std::string n = todo.back(); todo.pop_back(); if (std::find(seen.begin(), seen.end(), n) != seen.end()) continue; seen.push_back(n); const Json& d = doc["models"][n]; refs(d); d.markAll(); } } }
     else { *m = Model(); if (generate(ctx, *def, *m, ref.isStr() ? "models." + key : where) && world.useCache) m->save(cp); }

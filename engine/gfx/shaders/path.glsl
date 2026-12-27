@@ -173,7 +173,7 @@ Out path(vec3 ro, vec3 rd, float cone) {
         if (b == maxB) break;
         // 挑一種反射方式繼續走
         float nv = max(1e-3, dot(s.N, V));
-        vec3 Fr = s.kind == K_HAIR ? vec3(0.04) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough);
+        vec3 Fr = s.kind == K_HAIR ? vec3(0.03) : fres(s.F0, nv) * (1.0 - 0.6 * s.rough);
         float pS = luma(Fr), pD = luma(s.diff), pT = luma(s.trans), sum = pS + pD + pT;
         if (sum < 1e-4) break;
         if (b > 0u && s.rough > 0.6) { pS *= 0.0; sum = pD + pT; if (sum < 1e-4) break; }
@@ -182,7 +182,7 @@ Out path(vec3 ro, vec3 rd, float cone) {
         vec2 u = rnd2(); float pick = rnd1();
         vec3 nd;
         if (pick < pS) {
-            if (s.kind == K_HAIR) { nd = cosHemi(s.N, u); thr *= 0.04 / pS; }
+            if (s.kind == K_HAIR) { nd = cosHemi(s.N, u); thr *= 0.03 / pS; }
             else {
                 vec3 t, bt; basis(s.N, t, bt);
                 float a = max(0.03, s.rough * s.rough);

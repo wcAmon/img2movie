@@ -20,6 +20,10 @@ void reduceMesh(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& a
 
 void lookReduce(Mesh& m, f32 rate, const std::vector<u32>& kinds = {}, const std::vector<f32>& imp = {}, f32 paint = 1, const std::vector<u8>& hid = {}, const std::vector<f32>& more = {});      // more：每個頂點另外幾個要顧到的數（烘好的光，已經乘上重要性；最多 13 個）。一般網格：法線、顏色、苔、髒、縫都算進去。kinds：每個材質槽的種類（木頭的紋路、布的平面座標要另外照顧）。imp：每個頂點的重要性；paint：顏色和法線的細節有多要緊（粗的那一份先求形狀對）
 
+// 印刷品、小字的細節比場景裡其他東西細得多：頂點自己帶一個交換率（aux 的最高八位，一格差 2 的 1/6 次方；0＝沒有），減面和打包時位置的格子都照它，在大場景裡才不會糊掉
+u32 fineAux(f32 rate);
+f32 fineRate(u32 aux, u32 kind);                                              // 沒帶、或這種材質那八位另有用途，就是 0
+
 // 太長的邊對半切，切到每條邊都不超過兩端 lim 的平均：大片的平面才存得下光的變化。imp、hid、lim 跟著長（可以是空的）
 // lim 是 COVER 的頂點埋在別的東西裡：只看另一端。more(n)：第 n 個以後是新切出來的，重新量它們的 lim
 constexpr f32 COVER = 1e6f;

@@ -20,19 +20,22 @@
 
 ```sh
 img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：建好資料夾和一份可以拍的 film.json
+img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
 img2movie palette 圖.jpg --at "0.2,0.6 0.7,0.3"          # 讀圖上的顏色
 img2movie check film.json                                # 哪裡寫錯；「沒有用到的欄位」多半是拼錯
-img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西
+img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西；列出從哪裡走到哪裡
+img2movie check film.json --at "2 4.5"                   # 第幾秒每個角色在哪裡、面向哪裡、頭手腳在哪裡（不算圖，很快）
 img2movie look film.json --t 3 --compare                 # 算一格，和參考圖並排，印出 4×3 格的亮度和顏色
 img2movie look film.json --t 3 --quick                   # 只模擬那一刻附近（快；布料樣子和正式的略有不同）
 img2movie look film.json --t 3 --pick "0.5,0.4"          # 畫面這一點在世界哪裡、是什麼東西
-img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角
+img2movie look film.json --t "0 2 4 6" --sheet           # 好幾個時刻拼成一張（不寫 --sheet 就一個時刻一張）
+img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角。--cam 可以寫好幾次，一次看好幾個地方
 img2movie look film.json --t 3 --on 阿明.hand.R --dist 0.7 --fov 25      # 鏡頭對準角色身上的一點（--turn、--pitch 繞著它轉）
 img2movie look film.json --set sky.elevation=20          # 試參數，不改檔案；陣列用 id 或第幾個："actors.阿明.height=1.7"
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
 img2movie model film.json 名稱 --views 4                 # 單獨看一個模型
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
-img2movie list                                           # 所有生成器、角色、材質、內建動作與參數
+img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數
 img2movie play film.json                                 # 在瀏覽器裡即時看影片品質的畫面、擺鏡頭
 img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算
 img2movie pack film.json                                 # 做成可以走進去的網頁版（walk 打開它）
@@ -68,7 +71,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 - `sky`：`azimuth`（太陽方位，0 是 −Z、90 是 +X）、`elevation`、`sunPower`、`skyPower`、`haze`、`sunTint`、`clouds`（0–1）、`puffy`（積雲）、`stars`。自訂顏色用 `zenith`、`horizon`、`ground`、`glow`。
 - `fog`：`density`（離 d 公尺剩 e^(−density×d) 的顏色）、`maxDist`（超過就不再變淡，預設 80）、`height`、`color`、`forward`（光束感）。
-- `grade`：`exposure`（倍數，預設 0.2；戶外多半 0.5–0.9）、`contrast`、`saturation`、`warmth`、`bloom`、`vignette`、`grain`。
+- `grade`：`exposure`（倍數，預設 0.2；戶外多半 0.5–0.9）、`contrast`（1 是電影底片的樣子，鮮豔的顏色會變淡；插畫 1.25 起）、`saturation`、`warmth`、`tint`、`lift`、`gain`（暗部加、亮部乘的 `[r, g, b]`）、`bloom`、`vignette`、`grain`。
 - `wind`：`dir`、`strength`、`gust`、`speed`。植物、頭髮、布都會動。
 
 夜景：`"sky": {"zenith":[0.010,0.016,0.040],"horizon":[0.030,0.038,0.070],"ground":[0.004,0.005,0.008],"stars":1,"azimuth":20,"elevation":26,"sunPower":0.012,"sunTint":[0.6,0.75,1.0]}`、`exposure` 1.0、燈的 `power` 7–9。見 `examples/night`。
@@ -92,11 +95,13 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   { "box": [0.05, 0.72, 0.05], "at": [0.55, 0.36, 0.3], "mirror": "xz" } ] }
 ```
 
-`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面，`tube` 做管線。
+`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面（`holes` 挖洞），`tube` 做管線，`text` 做立體的字（`{ "text": "電影院", "size": 0.8 }`，字型自己找）。
+
+海報、價目表、照片：`{ "make": "picture", "image": "海報.jpg", "size": 0.6 }`。字和海報的欄位在 [`pieces.md`](docs/skills/scene/pieces.md)〈招牌和文字〉〈海報和印刷品〉。
 
 ### 擺放
 
-`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。`repeat: { "count": 6, "step": [0, 0, 5] }` 排成一排，加 `rows`、`rowStep` 是一片，`{ "ring": 8, "radius": 1.2 }` 是一圈。大量撒植物的寫法見 `films/ruins/film.json`。
+`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`scale` 可以寫 `[寬, 高, 深]`，`"tint": "#d8d0c0"` 整件再乘一個顏色。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。`repeat: { "count": 6, "step": [0, 0, 5] }` 排成一排，加 `rows`、`rowStep` 是一片，`{ "ring": 8, "radius": 1.2 }` 是一圈。大量撒植物的寫法見 `films/ruins/film.json`。
 藤蔓、苔蘚、鋪石是「世界模型」：直接用 `on` 指定長在哪些 `id` 上，不必擺。
 
 ### 角色
@@ -106,14 +111,16 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 > **要做人，先讀 [`docs/skills/person/SKILL.md`](docs/skills/person/SKILL.md)**：怎麼從照片量尺寸、每個尺寸的一般範圍、臉和衣服怎麼改、常見毛病。這裡只列欄位。
 
 ```jsonc
-{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "seed": 7, "height": 1.75,          // seed：換一個數字就換一張臉
-  "body": { "sex": "male", "weight": 0.2, "shoulders": 43 }, "face": { "jaw": 12.6 },            // 公分；沒寫的自動補成自然的比例
+{ "id": "阿明", "make": "human", "at": [0, 0], "turn": 180, "seed": 7, "height": 1.75,          // seed：換一個數字就換一個人
+  "body": { "sex": "male", "weight": 0.2, "shoulders": 43 }, "face": { "from": "man-1", "jaw": 12.6 },   // from：16 張預設臉挑一張；公分數沒寫的照它的
   "skinTone": "#c99a78", "hairStyle": "short", "hairColor": "#2a1c14", "beard": 0.004,
   "wear": [ { "kind": "shirt", "color": "#b03030", "check": 0.05 }, "jeans", "sneakers" ],
   "expression": [ { "t": 0, "smile": 0.2 }, { "t": 2, "talk": 0.7 } ],
   "pose": "stand", "gaze": "小美.head", "hands": { "right": { "grip": "point" } } }
 ```
 
+- `face.from`：內建的 16 張臉（`list faces`；`person … --show faces` 看樣子）、混合 `{ "woman-1": 0.6, "woman-3": 0.4 }`，或照臉模貼出來的 `.face` 檔。沒寫就照性別、年紀、`seed` 挑兩張混合。
+- 手上有一個臉的 3D 模型（`.glb`、`.obj`）：`face measure 臉模` 印出最接近的預設臉和公分數；`face fit 臉模 --out faces/阿明.face` 整張貼合。**只用生成的虛構人物或有授權的，不拿真人的照片、掃描做臉。**
 - `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`、`examples/outfits`。
 - `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`；全部的欄位在 [`clothes.md`](docs/skills/person/clothes.md)。沒寫就穿素色衣褲。
 - `dress: true` 是參考片那套會飄的多層洋裝（布料模擬）；`wear` 的衣服跟著身體動，不做模擬。
@@ -130,7 +137,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 ### 燈
 
-`"lights": [{ "at": [0, 2.4, 0], "color": "#ffd9a0", "power": 8, "radius": 0.05 }]`，最多 16 盞。`at` 可以是 `{ "of": "角色", "offset": […] }`；`spot`＋`look` 是聚光燈；`flicker` 是火光。要看得見燈泡本身，另外放一個 `light` 材質的小球。
+`"lights": [{ "at": [0, 2.4, 0], "color": "#ffd9a0", "power": 8, "radius": 0.05 }]`，最多 16 盞。`at` 可以是 `{ "of": "角色", "offset": […] }`；`spot`＋`look` 是聚光燈；`flicker` 是火光。要看得見燈泡本身，另外放一個 `light` 材質的小球；它有多亮是材質的 `x1`（預設 8，夜景用；白天 2–3 就夠，再高整顆是白的）。
 
 ### 鏡頭
 
@@ -140,7 +147,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   { "t": 5, "at": { "of": "阿明", "offset": [1, 1.5, 3] }, "look": "阿明.head", "fov": 30 } ] } ]
 ```
 
-`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ "of": "阿明", "offset": [右, 高, 前] }` 就是跟拍；加 `"mark": "hand.R"` 是跟著身上的那一點。人臉用 15–30 度、離 2 公尺以上比較好看。
+`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ "of": "阿明", "offset": [右, 高, 前] }` 就是跟拍；加 `"mark": "hand.R"` 是跟著身上的那一點。每一格還可以寫 `roll`（鏡頭歪幾度）、`exposure`（乘上整部的曝光：從暗處走到亮處）。人臉用 15–30 度、離 2 公尺以上比較好看。
 
 播放器（`play`）和走得進去的頁面（`walk`）裡也能擺鏡頭：自由移動、加鏡頭點、存檔（在 `cameras/`），再用 `render --shots 檔案` 輸出，或把內容貼進 `shots`。
 

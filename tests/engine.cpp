@@ -3,6 +3,7 @@
 #include <map>
 #include <set>
 
+#include "../engine/live/comb.h"
 #include "../engine/scene/film.h"
 #include "../engine/web/names.h"
 #include "../engine/web/player.cpp"                                            // engine/web 只編給瀏覽器；不碰顯示卡的這兩份直接拿進來測
@@ -55,17 +56,66 @@ std::string low(std::string s) { for (char& c : s) c = (char)tolower((unsigned c
 
 // 平的地、一個鏡頭：夠讓播放器動起來
 struct Try { Land land; Player P; f64 now = 0; int fine = 0; Try() { land.grid[0] = {{-10, -10}, 1, {0.5, 1.5, 0}, {21, 4, 21}}; land.floor.assign(21 * 21, 0.5f); P.land = &land; P.first = lookAt(D3(0, 2, 5), D3(0, 1, 0), 40, 1); P.first.focus = 5; P.first.lens = 0.01; P.seconds = 10; P.shots = {{0, 4}, {4, 10}}; P.layout(1280, 720, 1, 800); P.begin(0); } int run(int n, f64 ms = 1000 / 60.0) { int r = 0; for (int i = 0; i < n; i++) { now += ms; P.clock(now); r = P.tick(now, fine); fine = P.fine ? fine + r : 0; P.paint(); } return r; } };
+// 眼睛在原點朝 -Z 看，十公尺外一排樹叢（18 × 4.8 公尺，每一塊 1.2 公尺見方、八千片葉子）；前面有什麼由測試填（一小格八個像素、四個數，和 far.frag.glsl 一樣：最遠的、第 4、13、32 遠的）
+struct Leaves {
+    LiveScene s; LiveCull c; Cam was, now; std::vector<u8> far = std::vector<u8>(160 * 90 * 4, 255); f32 move = 0; LiveQuality q; f64 FOV = 40 * RAD; M4 P = persp(FOV, 1280 / 720.0, 0.06, 160);
+    Leaves() { Foliage f; Rng r(7); for (int i = 0; i < 8192; i++) { LeafRec l; l.p = Vec3(r.range(0, 1.2f), r.range(0, 1.2f), r.range(-1.2f, 0)); l.q = Quat(); l.L = 0.08f; l.W = 0.05f; f.leaf.push_back(l); } const u32 m = s.add(f, nullptr, {}, 0, {0}, {0}, {Vec4()}, 0); for (int y = 0; y < 4; y++) for (int x = 0; x < 15; x++) { Mat34 M; M.m[0][3] = (f32)x * 1.2f - 9; M.m[1][3] = (f32)y * 1.2f - 2.4f; M.m[2][3] = -10; s.place(M, m, Vec3(1), 1, 0, 0, 3); } s.finish(); was = now = lookAt(D3(), D3(0, 0, -1), 40, 1); }
+    static u8 code(f32 z) { return (u8)ceilf(log2f(z) * 34); }
+    template <class F> void front(F f) { for (int y = 0; y < 90; y++) for (int x = 0; x < 160; x++) { const std::array<u8, 4> v = f(x, y); memcpy(&far[(size_t)(y * 160 + x) * 4], v.data(), 4); } }
+    f64 run(bool occ = true) {                                                // 要畫的三角形
+        LiveView v; Plane pl[6]; planes(mul(P, viewOf(now.pos, now.R, now.U, now.F)), pl); for (int i = 0; i < 6; i++) for (int k = 0; k < 4; k++) v.pl[i][k] = (f32)pl[i].p[k]; v.eye = now.pos.v3(); v.ppm = (f32)(720 / (2 * tan(FOV / 2))); v.q = q; v.occ = occ; const M4 o = mul(P, viewOf(was.pos, was.R, was.U, was.F)); memcpy(v.ovp, o.m, 64); v.px = P[0]; v.py = P[5]; v.move = move; v.slack = 0.05f;
+        for (int i = 0; i < 4; i++) { const D3 d = now.F + now.R * ((i & 1 ? 1 : -1) / (f64)P[0]) + now.U * ((i & 2 ? 1 : -1) / (f64)P[5]); const f64 z = dot(d, was.F), x = dot(d, was.R) / z * P[0], y = dot(d, was.U) / z * P[5]; v.side[0] = mmax(v.side[0], (f32)(-1 - x)); v.side[1] = mmax(v.side[1], (f32)(x - 1)); v.side[2] = mmax(v.side[2], (f32)(-1 - y)); v.side[3] = mmax(v.side[3], (f32)(y - 1)); }
+        c.depth(far.data(), 160, 90); c.run(s, v); return c.tris;
+    }
+    f64 area() const { f64 a = 0; for (auto& i : c.inst) a += (f64)(i.mn >> 16) / 256 * i.s * i.s; return a; }      // 畫出來的葉子一共蓋住多少（幾片原本大小的）
+    template <class F> int drawn(F pick, int* all) const {                    // 挑出來的那些小叢裡，有幾叢要畫。pick(左邊到哪裡、右邊到哪裡)：在十公尺外那個平面上（從眼睛看過去）
+        std::set<std::pair<u32, u32>> in; for (auto& i : c.inst) in.insert({i.item, i.first & 0xffffff}); int n = 0; *all = 0; for (u32 k = 0; k < s.items.size(); k++) for (auto& q : s.cl) { const Vec3 p(q.c.x + s.items[k].m[3], q.c.y + s.items[k].m[7], q.c.z + s.items[k].m[11]); const f32 z = -10 / p.z; if (pick((p.x - q.r) * z, (p.x + q.r) * z)) { ++*all; n += (int)in.count({k, q.first[0]}); } } return n;
+    }
+};
 }  // namespace
+
+TEST(w_hide, "引擎 整個躲在牆後面的不畫，轉頭才露出來的那一條照畫") {
+    Leaves L; const u8 near = Leaves::code(5); const f64 all = L.run(false); CHECK(all > 10000 && L.run() == all, "前面空空的，一片都不能少：%.0f、%.0f", L.c.tris, all);
+    L.front([&](int, int) { return std::array<u8, 4>{near, near, near, near}; }); CHECK(L.run() == 0, "五公尺外一整面牆，後面還畫了 %.0f 個三角形", L.c.tris);
+    // 牆擋住左半邊：整叢在牆後面的不見，碰到右半邊的都在。鏡頭挪了半公尺，靠近牆邊的要多留一些
+    int n, all2; L.front([&](int x, int) { const u8 a = x < 80 ? near : 255; return std::array<u8, 4>{a, a, a, a}; }); L.run(); n = L.drawn([](f32 a, f32 b) { return b < -0.4f && a > -6; }, &all2); CHECK(n == 0 && all2 > 30, "牆後面 %d 叢，畫了 %d 叢", all2, n); n = L.drawn([](f32 a, f32 b) { return b > 0 && a < 6; }, &all2); CHECK(n == all2 && n > 30, "露出來的 %d 叢，只畫了 %d 叢", all2, n);
+    const auto edge = [](f32, f32 b) { return b < -0.2f && b > -0.5f; }; const int still = L.drawn(edge, &all2); L.move = 0.5f; L.run(); n = L.drawn(edge, &all2); CHECK(all2 > 30 && still < all2 / 10 && n > all2 * 0.4, "牆邊的 %d 叢，沒動的時候留 %d、鏡頭挪了半公尺留 %d", all2, still, n);
+    // 往右轉八度：原本在畫面外的那一條，不知道前面有沒有東西
+    L.move = 0; L.now = lookAt(D3(), D3(sin(8 * RAD), 0, -cos(8 * RAD)), 40, 1); const f32 at = (f32)(10 / L.P[0]); L.front([&](int, int) { return std::array<u8, 4>{near, near, near, near}; }); L.run(); n = L.drawn([&](f32 a, f32 b) { return a > at + 0.4f && b < 8.6f; }, &all2); CHECK(all2 > 5 && n == all2, "轉頭之後新露出來的 %d 叢，只畫了 %d 叢", all2, n); n = L.drawn([&](f32, f32 b) { return b < at - 0.5f; }, &all2); CHECK(n == 0 && all2 > 100, "其餘 %d 叢都躲著，畫了 %d 叢", all2, n);
+}
+
+TEST(w_veil, "引擎 只從小洞露出來的畫粗一點，蓋住的面積一樣；從一整個開口看出去的幾乎照舊") {
+    Leaves L; const u8 near = Leaves::code(5); const f64 all = L.run(false), full = L.area(); L.front([&](int, int) { return std::array<u8, 4>{255, near, near, near}; }); const f64 few = L.run(); CHECK(few < all * 0.35 && fabs(L.area() / full - 1) < 0.25, "每一小格只有一兩個洞：三角形剩 %.2f、面積 %.2f", few / all, L.area() / full); LOG("    一兩個洞：三角形剩 %.2f、面積 %.2f", few / all, L.area() / full);
+    L.front([&](int, int) { return std::array<u8, 4>{255, 255, near, near}; }); const f64 some = L.run(); CHECK(some > few * 1.3 && some < all * 0.6, "洞多一點就畫細一點：%.2f、%.2f", some / all, few / all);
+    L.front([&](int x, int y) { const u8 a = x % 4 < 2 && y % 4 < 2 ? 255 : near; return std::array<u8, 4>{a, a, a, a}; }); const f64 open = L.run(); L.q.win = 9; const f64 none = L.run(); CHECK(open > none * 1.08 && open < all, "整格都看得穿的是開口，畫得比零星的小洞細：三角形剩 %.2f、%.2f", open / all, none / all); LOG("    開口：三角形剩 %.2f（當成零星的小洞是 %.2f）", open / all, none / all);
+}
+
+TEST(w_comb, "引擎 頭髮 分成幾束、只留露得出來的，留下的次序不變") {
+    // 半顆頭，兩百根引導髮，兩萬根髮絲
+    CastHair h; h.pts = 4; h.segs = 6; h.count = 20000; Rng r(3); for (int i = 0; i < 200; i++) { const f32 y = r.f(), a = r.range(0, TAU), q = sqrtf(1 - y * y); const Vec3 n(q * cosf(a), y, q * sinf(a)); h.n.push_back(n); h.len.push_back(0.1f); for (int k = 0; k < 4; k++) h.rest.push_back(n * (0.1f + 0.03f * (f32)k)); } for (u32 i = 0; i < 200; i++) { u32 b = 0, c = 0; f32 d1 = 9, d2 = 9; for (u32 k = 0; k < 200; k++) { const f32 d = dist(h.rest[i * 4], h.rest[k * 4]); if (k == i) continue; if (d < d1) { d2 = d1; c = b; d1 = d; b = k; } else if (d < d2) { d2 = d; c = k; } } h.tuft.push_back({{i, b, c}, 100, false}); }
+    for (int i = 0; i <= 16; i++) { h.q[0][i] = 0.03f * (f32)i; h.q[1][i] = 0.6f; } std::vector<CastStrand> v; h.roll(h.count, v); CHECK(v.size() == 20000); typedef std::pair<f32, f32> Key; auto key = [](const CastStrand& s) { return Key(s.curl, s.tw); }; std::map<Key, u32> was; for (u32 i = 0; i < v.size(); i++) was[key(v[i])] = i; CHECK(was.size() == v.size());
+    auto chain = [&](const std::vector<HairLock>& K) { u32 at = 0; bool ok = true; for (auto& l : K) { ok = ok && l.at == at && l.n > 0; at += l.n; u32 last = 0; for (u32 i = l.at; i < l.at + l.n && i < v.size(); i++) { const u32 o = was.count(key(v[i])) ? was[key(v[i])] : 0; ok = ok && (i == l.at || o > last); last = o; } } return ok && at == v.size(); };      // 一束接一束，束裡面還是照原來的先後
+    auto K = hairLocks(h, v); std::set<Key> all; f64 wide = 0; for (auto& s : v) all.insert(key(s)); CHECK(K.size() == 8 && all.size() == 20000 && chain(K), "分成 %zu 束", K.size()); for (auto& l : K) { Box3 b; std::set<u32> g(l.g.begin(), l.g.end()); bool ok = true; for (u32 i = l.at; i < l.at + l.n; i++) for (int e = 0; e < 3; e++) if (v[i].w[e] > 0) { ok = ok && g.count(v[i].g[e]); b.add(h.rest[v[i].g[e] * 4]); } CHECK(ok, "束裡的髮絲用到清單以外的引導髮：包住它的球會太小"); wide += len(b.hi - b.lo) / (f64)K.size(); } CHECK(wide < 0.19, "一束的髮根要靠在一起：平均 %.2f 公尺寬（整顆頭 0.3）", wide);
+    // 四成露在外面，露多少從一點到一百點都有：露得多的全留；露得少的抽籤，抽中的加寬，加起來蓋住的面積不變
+    std::vector<u32> hit(v.size()); std::map<Key, u32> px; f64 total = 0, area = 0; size_t out = 0, big = 0, kept = 0; for (u32 i = 0; i < v.size(); i++) { hit[i] = hash32(i) % 5 < 2 ? 1 + hash32(i + 9) % 100 : 0; px[key(v[i])] = hit[i]; total += hit[i]; out += hit[i] > 0; big += hit[i] > 50; } const size_t n = hairKeep(hit.data(), 0.8f, K, v);
+    bool none = false; for (auto& s : v) { const u32 h = px[key(s)]; none = none || !h; kept += h > 50; area += h * (1 + (s.rnd >> 16) / 64.0); } CHECK(n == v.size() && n < out * 0.85 && kept == big && !none && chain(K), "露出來的 %zu 根，留了 %zu 根；露得多的 %zu 根留了 %zu 根", out, n, big, kept); CHECK(fabs(area / total - 1) < 0.015, "蓋住的面積變成 %.3f 倍", area / total);
+    hit.assign(v.size(), 0); CHECK(hairKeep(hit.data(), 0.9f, K, v) == n && chain(K), "照片全黑（顯示卡沒畫出來）就全部留著");
+}
 
 TEST(w_names, "引擎 著色器裡的名字都接得到，同一個程式的貼圖不會搶同一格") {
     struct Pr { const char *vs, *fs; std::vector<std::vector<const char*>> d; }; std::vector<std::vector<const char*>> kinds, shapes; for (const char* k : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"}) kinds.push_back({"KIND", k, "N", ""}); for (const char* k : {"LEAF7", "LEAF13", "LEAF2", "LEAF1", "PINNA", "STEM", "BLADE", "FUZZ"}) { shapes.push_back({k, "1", "N", ""}); shapes.push_back({k, "1", "SHADOW", "1"}); }
-    const char *V = "full.vert.glsl", *C = "clear.frag.glsl"; std::vector<Pr> all = {{"solid.vert.glsl", "solid.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", {{"KIND", "9", "LINING", "1", "N", ""}}}, {"plant.vert.glsl", "plant.frag.glsl", shapes}, {"cast.vert.glsl", "slab.frag.glsl", {{"SHADOW", "1", "SLAB", "1"}}}, {"hair.vert.glsl", "hair.frag.glsl", {{"N", ""}}}}; for (const char* v : {"solid.vert.glsl", "cast.vert.glsl", "hair.vert.glsl", "plant.vert.glsl"}) all.push_back({v, "none.frag.glsl", {{"SHADOW", "1", "LEAF2", "1"}}});
+    const char *V = "full.vert.glsl", *C = "clear.frag.glsl"; std::vector<Pr> all = {{"solid.vert.glsl", "solid.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", {{"KIND", "9", "LINING", "1", "N", ""}}}, {"plant.vert.glsl", "plant.frag.glsl", shapes}, {"cast.vert.glsl", "slab.frag.glsl", {{"SHADOW", "1", "SLAB", "1"}}}, {"hair.vert.glsl", "hair.frag.glsl", {{"N", ""}}}}; for (const char* v : {"solid.vert.glsl", "cast.vert.glsl", "hair.vert.glsl", "plant.vert.glsl"}) all.push_back({v, "none.frag.glsl", {{"SHADOW", "1", "LEAF2", "1"}}}); all.push_back({"hair.vert.glsl", "who.frag.glsl", {{"SHADOW", "1", "WHO", "1"}}});
     for (const char* k : {"TINT", "SOLID", "BACK", "ADD"}) { all.push_back({"solid.vert.glsl", C, {{"KIND", "18", "N", "", k, "1"}}}); all.push_back({"cast.vert.glsl", C, {{"MOVING", "1", "N", "", k, "1"}}}); } for (const char* f : {"ao", "far", "fog", "light", "taa", "acc", "dofa", "doft", "dofg", "dofu", "down", "up", "post", "probe", "env", "noise", "fill", "under", "glow", "hairpt"}) all.push_back({V, strdup((std::string(f) + ".frag.glsl").c_str()), {{"N", "", "FOG_DIV", "4", "FOG_N", "16"}}});
     std::set<std::string> have; int programs = 0; size_t most = 0; for (auto& p : all) for (auto& d : p.d) for (int rich = 0; rich < 2; rich++) {
         std::map<std::string, int> def; bool shadow = false; for (size_t i = 0; i < d.size(); i += 2) { if (std::string(d[i]) == "N") { if (rich) { def["GLOSS"] = 1; def["LAMPS"] = 1; def["STEPS"] = 22; def["ENVN"] = 12; } } else def[d[i]] = atoi(d[i + 1]); shadow |= std::string(d[i]) == "SHADOW"; } if (rich && shadow) continue; programs++; std::map<int, std::string> at; std::string what = std::string(p.vs) + "＋" + p.fs; for (auto& q : def) what += " " + q.first + "=" + std::to_string(q.second);
         for (const char* f : {p.vs, p.fs}) { have.insert(f); Glsl g; g.def = def; g.add(f); size_t n = 0; for (auto& u : uniforms(g.out)) { if (u.type.find("sampler") != std::string::npos) { n++; const int s = smp(u.name); CHECK(s >= 0, "%s 用到 %s，names.h 裡沒有：會讀到別張貼圖", what.c_str(), u.name.c_str()); auto& o = at[s]; CHECK(o.empty() || o == u.name, "%s：%s 和 %s 都插在第 %d 格", what.c_str(), o.c_str(), u.name.c_str(), s); o = u.name; } else { static const std::map<std::string, int> N{{"float", 1}, {"vec2", 2}, {"vec3", 3}, {"vec4", 4}}; const int k = uni(u.name), w = N.count(u.type) ? N.at(u.type) : -1; CHECK(k == w || (u.name == "uGlow" && k == 0), "%s 用到 %s %s，names.h 寫的是 %d 個數（-1：沒有這個名字）", what.c_str(), u.type.c_str(), u.name.c_str(), k); } } CHECK(n <= 16, "%s 的 %s 要 %zu 張貼圖：手機最多 16 張", what.c_str(), f, n); most = mmax(most, n); }
     }
     for (auto& e : std::filesystem::directory_iterator(joinPath(WEB, "glsl"))) { const std::string n = e.path().filename().string(); if (n.find(".frag.") != std::string::npos || n.find(".vert.") != std::string::npos) CHECK(have.count(n), "%s 沒有檢查到：把它加進上面的清單", n.c_str()); } LOG("    %d 種程式，一個著色器最多 %zu 張貼圖", programs, most);
+}
+
+TEST(w_thin, "引擎 植物和頭髮的頂點只帶幾個數：帶得多，顯示卡光是搬資料就慢") {
+    auto carry = [](const char* f, const std::map<std::string, int>& def) { Glsl g; g.def = def; g.add(f); const std::string& o = g.out; int n = 0; for (size_t i = 0; (i = o.find("out ", i)) != std::string::npos;) { i += 4; const std::string t = o.substr(i, o.find(';', i) - i); if (t.find_first_of("()") != std::string::npos || word(o[i - 5])) continue; for (auto& w : words(t)) if (w == "highp" || w == "mediump" || w == "lowp") continue; else { const std::string T = w == "ON" ? words(o.substr(o.find("ON ") + 3, 8))[0] : w; const int c = T.find("vec") != std::string::npos ? T.back() - '0' : 1; n += c * (1 + (int)std::count(t.begin(), t.end(), ',')); break; } } return n; };      // 宣告的 out 加起來幾個數（函式的參數不算）
+    int most = 0; for (const char* k : {"LEAF7", "LEAF13", "LEAF2", "LEAF1", "PINNA", "STEM", "BLADE", "FUZZ"}) { const int n = carry("plant.vert.glsl", {{k, 1}}); most = mmax(most, n); CHECK(n >= 3 && n <= 5, "%s 每個頂點帶 %d 個數：多出來的請改到像素那裡查（leaf.glsl）", k, n); } const int h = carry("hair.vert.glsl", {{"LAMPS", 1}}); CHECK(h == 2, "髮絲每個頂點帶 %d 個數", h); CHECK(carry("cast.vert.glsl", {}) > 30); LOG("    植物最多 %d 個、髮絲 %d 個", most, h);
 }
 
 TEST(w_layout, "引擎 每一格的數值和燈：著色器和 C++ 排得一樣") {
@@ -94,7 +144,7 @@ TEST(w_along, "引擎 存好的鏡頭連起來播放，和 render --shots 算出
 
 TEST(w_play, "引擎 播放、倒轉、一格一格、拖時間軸、慢動作，播完從頭來") {
     Try q; Player& P = q.P; q.run(60); CHECK(fabs(P.t - 1) < 0.02, "一秒走了 %.3f", P.t); P.nextSpeed(); q.run(60); CHECK(fabs(P.t - 1.5) < 0.03 && P.panel.speed == 0.5, "慢一半：%.3f", P.t); P.nextSpeed(); P.nextSpeed(); P.nextSpeed(); P.turnBack(); q.run(60); CHECK(fabs(P.t - 0.5) < 0.03 && P.panel.back == 1, "倒轉：%.3f", P.t); q.run(40); CHECK(P.t > 9.7 && P.t < 10, "倒過頭要接到最後：%.3f", P.t); P.turnBack(); q.run(30); CHECK(P.t < 0.4, "播完從頭來：%.3f", P.t);
-    P.seek(3); P.step(1); CHECK(!P.play && fabs(P.t - 73 / 24.0) < 1e-9, "進一格：%.4f", P.t); P.step(-1); P.step(-1); CHECK(fabs(P.t - 71 / 24.0) < 1e-9, "退兩格：%.4f", P.t); P.toggle(); P.scrub(0, 0.5); CHECK(!P.play); P.scrub(1, 0.8); q.run(5); CHECK(fabs(P.t - 8) < 1e-9, "拖著的時候時間不走：%.3f", P.t); P.scrub(2, 0); q.run(6); CHECK(P.play && P.t > 8.05 && P.panel.shot == 1, "放開接著播：%.3f、第 %.0f 個鏡頭", P.t, P.panel.shot); P.seek(99); CHECK(P.t == 10);
+    P.seek(3); P.step(1); CHECK(!P.play && fabs(P.t - 73 / 24.0) < 1e-9, "進一格：%.4f", P.t); P.step(-1); P.step(-1); CHECK(fabs(P.t - 71 / 24.0) < 1e-9, "退兩格：%.4f", P.t); P.toggle(); P.scrub(0, 0.5); CHECK(!P.play); P.scrub(1, 0.8); q.run(5); CHECK(fabs(P.t - 8) < 1e-9, "拖著的時候時間不走：%.3f", P.t); P.scrub(2, 0); q.run(6); CHECK(P.play && P.t > 8.05 && P.panel.shot == 1, "放開接著播：%.3f、第 %.0f 個鏡頭", P.t, P.panel.shot); P.seek(99); CHECK(P.t == 10); { Try n; CHECK(!n.P.touched); n.P.seek(6); CHECK(n.P.touched, "用方向鍵換了時間，人物收齊的時候就不能再跳回開場"); }
 }
 
 TEST(w_rest, "引擎 停下來會細修到最細然後不再畫；沒有人碰就自己暫停") {

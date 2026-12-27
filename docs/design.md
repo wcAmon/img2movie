@@ -1,6 +1,6 @@
 # img2movie 設計：一張照片 → 有人在活動、可以走進去的場景
 
-狀態：**屋主 2026-12-26 核可（照設計做）**。第一階段（人物）做完了，結果在 [stage1-plan.md](stage1-plan.md) 最後一節。第二階段（走得進去的場景）做完了，結果和跟這份設計不一樣的決定在 [stage2-plan.md](stage2-plan.md)。第三階段等屋主看過再開始。圖一 [design-fig1.jpg](design-fig1.jpg)、圖二 [design-fig2.jpg](design-fig2.jpg)。
+狀態：**屋主 2026-12-26 核可（照設計做）**。第一階段（人物）做完了，結果在 [stage1-plan.md](stage1-plan.md) 最後一節。第二階段（走得進去的場景）做完了，結果和跟這份設計不一樣的決定在 [stage2-plan.md](stage2-plan.md)。第三階段（放上網、更好看的人）的做法和結果在 [stage3-plan.md](stage3-plan.md)。圖一 [design-fig1.jpg](design-fig1.jpg)、圖二 [design-fig2.jpg](design-fig2.jpg)。
 
 ## 先說結論
 

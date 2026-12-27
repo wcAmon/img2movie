@@ -35,7 +35,7 @@ export function lobby(enter, peek) {
         x.addEventListener("click", () => { if (f.step === "send" || f.step === "wait") { up.stop(f); setTimeout(again, 300); } else { up.files.splice(up.files.indexOf(f), 1); sending(); } });
       }
       const done = f.all ? 1 - f.left / f.all : 0; L.l.className = f.step; put(L.b, f.title); L.bar.hidden = f.step !== "send"; L.k.style.transform = `scaleX(${Math.max(0.01, done)})`; L.x.hidden = f.step === "read"; put(L.x, f.step === "send" || f.step === "wait" ? "取消" : "收起來");
-      put(L.say, { read: "檢查檔案", wait: "等前面的傳完", done: f.same ? "房間裡已經是這一份了" : "放好了，大廳看得到了", fail: f.why, send: !N.online ? "連線斷了，接上就會繼續" : f.left ? `${Math.floor(done * 100)}%，大約還要 ${long(f.secs ?? f.left / 3.8)}` : "核對內容" }[f.step]); if ($("#sending").children[i] !== L.l) $("#sending").insertBefore(L.l, $("#sending").children[i] || null);
+      put(L.say, { read: "檢查檔案", wait: "等前面的傳完", done: f.same ? "房間裡已經是這一份了" : "放好了，大廳看得到了", fail: f.why, send: !N.online ? "連線斷了，接上就會繼續" : f.left ? `${Math.floor(done * 100)}%，大約還要 ${long(f.secs ?? f.left / 3.8)}` : "放上去" }[f.step]); if ($("#sending").children[i] !== L.l) $("#sending").insertBefore(L.l, $("#sending").children[i] || null);
     }); const now = F.find((f) => f.step === "send"); $("#stay").hidden = !up.busy(); put($("#manage"), up.busy() && !open ? `場景管理（上傳中 ${now && now.all ? Math.floor((1 - now.left / now.all) * 100) : 0}%）` : "場景管理");
   }
   let was = 0; up.onUpload(() => { sending(); const d = up.files.filter((f) => f.step === "done").length; if (d > was && open) again(); was = d; if (open) manage(); });

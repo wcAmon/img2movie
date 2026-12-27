@@ -17,6 +17,7 @@ struct Gltf {
     std::vector<Skin> skin; std::vector<Cam> cam; std::vector<Anim> anim;
     std::vector<u8> together; f32 togetherLen = 0;                            // 沒指定動畫時一起播的那幾段（各動各的節點，不互相打架）
     std::vector<std::string> notes;                                           // 讀得進來但有東西被忽略
+    struct Paint { int w = 0, h = 0; std::vector<u8> px; Vec2 off, sc{1, 1}; }; bool keepTex = false; std::vector<Paint> paint;      // keepTex：網格不切細、顏色不烘到頂點，貼圖（RGBA）照材質的編號放在 paint
 
     bool load(const std::string& path, std::string* err, bool geometry = true, GenCtx* c = nullptr, const Json* opt = nullptr);     // opt：materials { "檔案裡的名字": "材質名" }、texDetail
     int clip(const std::string& name) const;                                  // 名稱或編號；空白＝第一段；找不到回 -1
