@@ -206,7 +206,7 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 "gaze": [{ "t": 0, "at": "小美.head" }, { "t": 3, "at": [0, 1.6, 4], "over": 0.6 }]      // t 一樣是看到的時間；over 沒寫是 1.1
 ```
 
-- 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic` 看樣子，`img2movie list expressions` 印全名），例如張嘴喘氣是 `jaw_drop` 0.2–0.4。
+- 常用：smile（0.7 以上看一眼嘴角，老人的牙齒可能露出一塊）、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic` 看樣子，`img2movie list expressions` 印全名），例如張嘴喘氣是 `jaw_drop` 0.2–0.4。
 - 自然的強度是 0.2–0.6；1.0 是舞台劇。`expression` 整個沒寫，會帶一點點笑意（0.12）；真的要面無表情就寫 `"expression": {}`。
 - `gaze` 可以看人、馬、別人或自己的手（`"小美.hand.R"`）、手上拿的東西（`"杯子"`）、世界上的一點（`{ "world": [x, y, z] }`；照時間換的時候和 `t` 寫在一起：`{ "t": 3, "world": [x, y, z] }`）。目標繞到**背後**時，頭會慢慢放掉、看回前面，`check` 會提醒；要他回頭，先轉身。
 - 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`；結尾的特寫就關掉，在 `expression` 裡自己寫 `blink`。

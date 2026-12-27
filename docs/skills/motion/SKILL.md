@@ -99,7 +99,8 @@ description: 讓 img2movie 場景裡的人和東西動起來：挑內建動作�
 - `at` 是 [右, 高, 前]（公尺，左手的右是負的），從他那一刻站的地方和面向算。別的欄位用哪一種座標：[`AGENTS.md`](../../../AGENTS.md)〈座標〉。`weight` 0 照片段擺、1 伸到那裡：伸手花 0.6–1 秒才自然。
 - 搆得到的範圍：肩膀出去大約是身高的 0.36 倍（1.7 公尺的人 0.6 公尺）。太遠 `check` 會說差幾公分：把人移近，不要把手拉長。
 - `grip`：fist（握著）、open、relaxed、point。手心朝哪裡不能指定；一定要指定的（撐在膝蓋上、貼著牆），用 `pose` 寫 `RightHand`，或自己寫一個片段。
-- 手放在**別人身上**：`"right": { "near": "小美.LeftArm", "offset": [0, 0.05, 0.06], "follow": 1 }`。`near`、`gaze`、`on`、`hold` 收同一組點的名字：[`parts.md`](../person/parts.md) 那張表，加上骨頭的名字（肩膀是 `LeftArm`、手肘 `LeftForeArm`、膝蓋 `LeftShin`）。
+- **指著、碰到某個字**：`"grip": "point"`，看不見的小球（下面「手要移動好幾個地方」）放在那個字前面 8.5 公分，就是手掌中心到指尖的距離。
+- 手放在**別人身上**：`"right": { "near": "小美.LeftArm", "offset": [0, 0.05, 0.06], "follow": 1 }`（`offset` 也是照自己現在的面向）。`near`、`gaze`、`on`、`hold` 收同一組點的名字：[`parts.md`](../person/parts.md) 那張表，加上骨頭的名字（肩膀是 `LeftArm`、手肘 `LeftForeArm`、膝蓋 `LeftShin`）。
 
 **撿地上的東西**（1.7 公尺的人，`turn: 0`，東西放在他的 [右 0.14, 前 0.40]）：
 
@@ -257,7 +258,7 @@ python3 tools/motion/rig.py run walk              # 看現成的片段：第幾�
 ## 檢查
 
 ```sh
-./build/img2movie check 影片.json --motion       # 量每個人：突然跳一下、腳打滑、手穿進身體、腳陷進地裡，各在第幾秒
+./build/img2movie check 影片.json --motion       # 量每個人：突然跳一下、腳打滑、手穿進身體、腳陷進地裡、和別人（馬）疊在一起，各在第幾秒
 ```
 
 量得出來的先改掉，再用眼睛看：

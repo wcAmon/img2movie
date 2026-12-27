@@ -204,6 +204,30 @@ TEST(moves_bad, "動作檢查 跳一下、打滑、懸空、穿過去都抓得�
     HAS(moves(R"({"duration":3,"ground":{},"actors":[{"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"idle"},{"id":"b","make":"human","hairStyle":"none","at":[0.1,0],"motion":"idle"}]})"), "疊在一起");
 }
 
+// 兩個人的身體疊在一起：單張圖上常常被擋住看不出來，走進去就很明顯。手碰到對方不算（牽手、搭肩、擁抱、扶著）
+static std::string crowd(std::initializer_list<std::pair<const char*, const char*>> all) {      // 一部小片子裡放好幾組，一組離一組 10 公尺
+    std::string s = R"({"duration":4,"ground":{"noise":0},"paths":{"直":[[0,0],[0,-20]],"橫":[[4,0],[16,0]],"牽":[[-10,0],[-10,-20]],"騎":[[-20,0],[-20,-20]]},"actors":[)"; int n = 0;
+    for (auto& a : all) s += std::string(n++ ? "," : "") + "{\"id\":\"" + a.first + "\"," + a.second + "}"; return moves((s + "]}").c_str());
+}
+#define MAN R"("make":"human","height":1.75,"body":{"sex":"male"},"hairStyle":"none","motion":"idle",)"
+#define WOMAN R"("make":"human","height":1.62,"hairStyle":"none","motion":"idle",)"
+#define KID R"("make":"human","hairStyle":"none","motion":"idle",)"
+TEST(moves_overlap, "動作檢查 兩個人、人和馬的身體疊在一起要說，寫出是誰、第幾秒、幾公分") {
+    const std::string said = crowd({{"前", MAN R"("at":[0,10])"}, {"後", WOMAN R"("at":[0,10.24])"}, {"左", MAN R"("at":[10,10])"}, {"右", WOMAN R"("at":[10.24,10])"}, {"斜一", MAN R"("at":[20,10])"}, {"斜二", WOMAN R"("at":[19.83,9.83],"turn":90)"},
+        {"面對", MAN R"("at":[30,10])"}, {"對面", WOMAN R"("at":[30,9.86],"turn":180)"}, {"爸爸", MAN R"("at":[40,10])"}, {"孩子", KID R"("body":{"age":6},"at":[40.03,9.98])"},      // 差 24 公分的三種站法、面對面差 14 公分；小孩站在大人的兩腿中間
+        {"站著", MAN R"("at":[10,0])"}, {"路人", R"("make":"human","height":1.7,"hairStyle":"none","path":"橫","start":4,"speed":1,"motion":"walk")"}, {"肚子裡", WOMAN R"("at":[0.05,-5.1])"}, {"馬", R"("make":"horse","path":"直","start":5,"speed":0.01)"}});
+    for (const char* w : {"前、後：第 0.0–4.0 秒", "左、右：第 0.0–4.0 秒", "斜一、斜二：第 0.0–4.0 秒", "面對、對面：第 0.0–4.0 秒", "爸爸、孩子：第 0.0", "站著、路人：第 1.", "肚子裡、馬：第 0.0", "疊在一起", "中心只離 24 公分"}) HAS(said, w);
+}
+TEST(moves_close, "動作檢查 擁抱、並肩、扶著、小孩靠著大人、騎馬、牽馬：本來就靠得近，不亂報") {
+    const std::string said = crowd({{"擁抱一", MAN R"("at":[0,10])"}, {"擁抱二", WOMAN R"("at":[0,9.74],"turn":180)"}, {"並肩一", MAN R"("at":[10,10])"}, {"並肩二", WOMAN R"("at":[10.4,10])"}, {"扶著一", MAN R"("at":[20,10])"}, {"扶著二", WOMAN R"("at":[20.33,10.1])"},
+        {"大人", MAN R"("at":[30,10])"}, {"抱著腿的小孩", KID R"("body":{"age":4},"at":[30,9.76],"turn":180)"}, {"牽馬的", R"("make":"human","height":1.7,"hairStyle":"none","path":"牽","side":-0.55,"start":5.3,"speed":1.1,"motion":"walk")"}, {"馬一", R"("make":"horse","path":"牽","start":5,"speed":1.1)"},
+        {"馬二", R"("make":"horse","path":"騎","start":5,"speed":1.1)"}, {"騎馬的", R"("make":"human","height":1.7,"hairStyle":"none","on":"馬二","at":[0,0,0.02],"seat":1.44,"pose":{"base":"sit","RightLeg":[26,0,20],"LeftLeg":[26,0,-20]})"}});
+    CHECK(said.find("疊在一起") == std::string::npos, "%s", said.c_str());
+}
+#undef MAN
+#undef WOMAN
+#undef KID
+
 TEST(cloth_color, "材質 布料只寫 color，織紋的第二個顏色跟著變") {
     const auto M = stdMaterials(); auto get = [&](const char* j, const char* from) { return parseMaterial(Json::parse(j), M.at(from)); };
     for (const char* c : {"cotton", "denim", "knit", "felt", "silk", "cloth"}) { const Material m = get(R"({"color":[0.2,0.1,0.05]})", c); CHECK(m.base2.x <= 0.2f && m.base2.x > 0.08f && fabsf(m.base2.y / m.base2.x - 0.5f * M.at(c).base2.y / M.at(c).base2.x) < 1e-3f, "%s：第二個顏色 %.3f %.3f %.3f", c, m.base2.x, m.base2.y, m.base2.z); }
