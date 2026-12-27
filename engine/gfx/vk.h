@@ -1,4 +1,5 @@
 // Vulkan 的薄包裝：執行時才載入 libvulkan（沒有顯示卡也能跑不需要繪圖的指令）、挑卡、配記憶體、送指令。
+// Mac 沒有 Vulkan：同樣的函式由 metal/vk.mm 用 Metal 做出來，render.cpp 兩邊共用。
 #pragma once
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -43,6 +44,7 @@ struct Vk {
     VkDeviceSize allocated = 0, budgetCap = 0;              // 已配置；上限（和別人共用顯示卡時要自制）
     u32 scratchAlign = 128;
     VkPipelineCache pcache = VK_NULL_HANDLE;
+    f64 sliceMs = 0;                                        // 一次派工大約算幾毫秒就換氣（0：不切）。Mac 的桌面和我們用同一張顯示卡，派太久整個畫面會卡住
 
     bool init(std::string* err);                            // 環境變數 I2M_GPU＝編號可以指定用哪張卡
     void destroy();
