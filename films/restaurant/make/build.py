@@ -34,12 +34,12 @@ MAT.update({
  "燈泡": {"from": "light", "color": "#ffd07a", "x1": 20}, "燈泡殼": {"from": "glass", "color": "#ffdca0"},
  "燈心": {"from": "light", "color": "#fff0c0", "x1": 14}, "燈玻璃": {"from": "light", "color": "#ffd27c", "x1": 3.4},
  "吊燈泡": {"from": "light", "color": "#ffd590", "x1": 6},
- "陶": {"from": "plaster", "color": "#995a3a", "color2": "#6f3d23", "rough": 0.85},
- "灌木葉": {"from": "leaf", "color": "#5b8432", "color2": "#97b04c"},
+ "陶": {"from": "plaster", "color": "#844b30", "color2": "#60341d", "rough": 0.85},
+ "灌木葉": {"from": "leaf", "color": "#4d7430", "color2": "#8ca349"},
  "藤葉": {"from": "ivy", "color": "#48702f", "color2": "#7c9c48"},
  "草": {"from": "grass", "color": "#7f9c3a", "color2": "#4d6b26"},
- "落葉橘": {"from": "leaf", "color": "#c56a2a", "color2": "#dd9040", "trans": 0.3},
- "落葉黃": {"from": "leaf", "color": "#c79a45", "color2": "#dcb768", "trans": 0.3},
+ "落葉橘": {"from": "leaf", "color": "#a9541f", "color2": "#c67a32", "trans": 0.3},
+ "落葉黃": {"from": "leaf", "color": "#b9853a", "color2": "#cf9f50", "trans": 0.3},
  "黑板": {"from": "paint", "color": "#39413c", "color2": "#2f3632", "rough": 0.85, "x1": 0.4},
  "粉筆": {"from": "paint", "color": "#ece9de", "rough": 1.0},
  "紙": {"from": "paint", "color": "#efe5cc", "color2": "#e2d3b2", "rough": 0.8},
@@ -272,4 +272,5 @@ def block(name, items, br="{}"): return f' "{name}": {br[0]}\n' + "\n".join("  "
 def rows(d): k = list(d.items()); return [f"{J(a)}: {J(b)}" + ("," if i+1 < len(k) else "") for i, (a, b) in enumerate(k)]
 def lst(v): last = max((i for i, q in enumerate(v) if not isinstance(q, str)), default=-1); return [q if isinstance(q, str) else J(q)+("," if i < last else "") for i, q in enumerate(v)]
 out = "// 餐廳門口的傍晚。這一份是 make/build.py 產生的：要改就改 make/ 裡的程式再跑一次\n{\n" + ",\n".join([f' {J(a)}: {J(b)}' for a, b in HEAD.items()] + [block("materials", rows(MAT)), block("models", rows(M)), block("place", lst(PLACE), "[]"), block("actors", lst(ACT), "[]"), block("lights", lst(LIGHTS), "[]"), block("shots", lst(SHOTS), "[]")]) + "\n}\n"
-open(os.path.join(FILM, "film.json"), "w").write(out); print("film.json", len(out)//1024, "KB；模型", len(M), "擺放", sum(not isinstance(q, str) for q in PLACE), "材質", len(MAT))
+NAME = sys.argv[1] if len(sys.argv) > 1 else "film.json"      # 想先試試看：python3 make/build.py _試.json，不動正在打包的那一份
+open(os.path.join(FILM, NAME), "w").write(out); print(NAME, len(out)//1024, "KB；模型", len(M), "擺放", sum(not isinstance(q, str) for q in PLACE), "材質", len(MAT))
