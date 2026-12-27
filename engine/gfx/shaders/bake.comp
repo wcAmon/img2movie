@@ -25,7 +25,8 @@ void main() {
         if (r.back) { o.c0.w += 1.0; continue; }
         vec3 L = r.C + r.S; if (any(isnan(L)) || any(isinf(L))) L = vec3(0); L = min(L, vec3(F.misc.y));
         if ((q.mode & 255u) != 0u) o.g.w += d.y > -0.1 && !occluded(p, d, 1e4) ? luma(skyL(d)) / max(1e-6, luma(F.skyAvg.rgb)) : 0.06;
-        o.c0.rgb += L + G; o.g.rgb += G; o.cx += vec4(L * d.x + G * gL.x, 1.0); o.cy += vec4(L * d.y + G * gL.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z + G * gL.z, r.z > 0.08 ? 1.0 : 0.0);
+        o.c0.rgb += L + G; o.g.rgb += G; vec3 X = L * d.x + G * gL.x; if ((q.mode & 255u) == 0u) { float l = luma(L); X = vec3(l * l, 0, 0); }      // 表面的點不看方向，空下來的位置記亮度平方的平均：平均值有多不穩
+        o.cx += vec4(X, 1.0); o.cy += vec4(L * d.y + G * gL.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z + G * gL.z, r.z > 0.08 ? 1.0 : 0.0);
     }
     if (pc.s0 > 0u) { BO a = pc.dst.v[i]; o.c0 += a.c0; o.cx += a.cx; o.cy += a.cy; o.cz += a.cz; o.g += a.g; }
     pc.dst.v[i] = o;

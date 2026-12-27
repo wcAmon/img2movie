@@ -101,6 +101,9 @@ TEST(l_env, "走進去 環境圖 站在看得到亮面的空處，不會站進�
     LiveSrc S; auto put = [&](Mesh g, u32 kind, f32 rough, Vec3 at) { LiveSrcModel M; g.uv.resize(g.p.size()); g.c.assign(g.p.size(), 0xffffff); g.aux.assign(g.p.size(), 0); M.solid = g; M.kinds = {kind}; M.limbs.push_back(Vec4()); M.mat = (u32)S.mats.size() / 24; M.clear = kind == K_GLASS; S.mats.resize(S.mats.size() + 24, 0); f32* q = &S.mats[S.mats.size() - 24]; q[0] = q[1] = q[2] = 0.5f; q[3] = rough; q[20] = (f32)kind; LiveSrcItem t; t.xf = mtrs(at, Quat(), Vec3(1, 1, 1)); t.model = (u32)S.models.size(); S.models.push_back(M); S.items.push_back(t); };
     put(mkBox(Vec3(30, 0.1f, 30)), K_PLAIN, 0.9f, Vec3(0, -0.05f, 0)); put(mkBox(Vec3(6, 4, 6)), K_TILE, 0.25f, Vec3(-8, 2, 0)); put(mkBox(Vec3(0.24f, 0.24f, 0.24f)), K_GLASS, 0, Vec3(3, 1, 1)); envLive(S, {}); CHECK(S.more.env.size() >= 1 && S.more.env.size() <= 4); f32 ball = 9;
     for (Vec3 p : S.more.env) { CHECK(!(fabsf(p.x + 8) < 3.1f && p.y < 4.1f && fabsf(p.z) < 3.1f) && p.y > 0.1f, "站進房子或地底下了：%.2f, %.2f, %.2f", p.x, p.y, p.z); ball = mmin(ball, dist(p, Vec3(3, 1, 1))); } CHECK(ball < 1.8f, "玻璃球旁邊沒有：最近的在 %.2f 公尺", ball);
+    // 一整排粗糙的鐵柱：照出來本來就是糊的，不能把圖都搶過去；也不能貼著東西站（柱子後面一大片看不到，牆在圖上是斜斜的一片）
+    for (int i = 0; i < 28; i++) put(mkBox(Vec3(0.12f, 0.9f, 0.12f)), K_METAL, 0.55f, Vec3(-12 + (f32)i * 0.9f, 0.45f, 8)); S.more.env.clear(); envLive(S, {}); ball = 9; f32 post = 9; const Vec3 first = S.more.env.empty() ? Vec3(0, 0, 8) : S.more.env[0]; for (Vec3 p : S.more.env) { ball = mmin(ball, dist(p, Vec3(3, 1, 1))); for (int i = 0; i < 28; i++) post = mmin(post, len(Vec3(p.x + 12 - (f32)i * 0.9f, 0, p.z - 8))); }
+    CHECK(first.z < 6, "第一張圖給了鐵柱：%.2f, %.2f, %.2f", first.x, first.y, first.z); CHECK(ball < 1.8f, "玻璃球旁邊最近的一張在 %.2f 公尺", ball); CHECK(post > 0.4f, "有一張圖貼著鐵柱站：%.2f 公尺", post);
 }
 
 TEST(l_plant, "走進去 植物 每一片葉子都認得，存成清單再長回來一樣多") {
