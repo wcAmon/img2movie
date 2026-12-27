@@ -31,12 +31,12 @@ struct Site {
     struct Asset { std::string type, tag; std::shared_ptr<const std::string> raw, gz; };
     struct Visit { std::string ip, base, host; bool https = false, admin = false; };      // 誰、從哪個網址來的
     struct Try { int conn = 0; std::string pass, saved, ip; bool https = false, ok = false; };
-    std::map<std::string, Asset> files; std::string ver, engineName, enginePath;
+    std::map<std::string, Asset> files; std::string ver, engineName, enginePath, csp, cspPlay;
     std::thread worker; std::mutex mu; std::condition_variable cv; std::deque<Try> todo, done; bool stop = false; f64 tidied = 0, shrunk = 0; bool more = false;
     Visit visit(const HttpRequest& q); std::string cookie(const HttpRequest& q); bool sameSite(const HttpRequest& q, const Visit& v);
     void api(const HttpRequest& q, HttpResponse& r, const Visit& v); void login(const HttpRequest& q, HttpResponse& r, const Visit& v); void answer(Try& t); Json state(const Visit& v);
     void home(HttpResponse& r, const Visit& v); void scene(HttpResponse& r, const Visit& v, const std::string& id); void admin(HttpResponse& r, const Visit& v); void lost(HttpResponse& r, const std::string& what);
-    void page(HttpResponse& r, const std::string& html, bool mine); std::string tpl(const char* name); std::string meta(const Visit& v, const std::string& title, const std::string& about, const std::string& path, const std::string& cover, const char* css);
+    void page(HttpResponse& r, const std::string& html, bool mine, bool play = false); std::string tpl(const char* name); std::string meta(const Visit& v, const std::string& title, const std::string& about, const std::string& path, const std::string& cover, const char* css);
 };
 
 std::string esc(const std::string& s);                                        // 放進 HTML 之前一定要過這一關

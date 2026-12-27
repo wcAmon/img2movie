@@ -103,10 +103,11 @@ Space Store::space() {
 std::string Store::begin(const std::string& dir, Parcel& p, std::vector<std::string>& need, int* status) {
     need.clear(); std::string e; if (!parseParcel(dir, p, &e)) return failed(status, 422, e); u64 left = 0; std::vector<std::pair<std::string, u32>> want;
     for (auto& it : p.pieces) { Query q(db, "SELECT sum(length(data)) FROM piece WHERE hash = ?1"); q.text(it.first); const i64 have = q.row() ? q.i(0) : 0; if (!have) { need.push_back(it.first); left += it.second; } else if (have != (i64)it.second) return failed(status, 422, "目錄寫的大小和內容對不上：" + it.first); }
+    { Query q(db, "SELECT coalesce(sum(bytes), 0) FROM x_need WHERE up <> ?1 AND hash NOT IN (SELECT hash FROM piece)"); q.text(p.id); if (q.row()) left += (u64)q.i(0); }      // 別的上傳還沒傳到的也要算進去
     const Space s = space(); if (limit && s.scenes + left > limit) return failed(status, 507, "放不下：已經用了 " + std::to_string(s.scenes / 1000000) + " MB，上限是 " + std::to_string(limit / 1000000) + " MB"); if (s.free && s.free < left + (64u << 20)) return failed(status, 507, "伺服器的磁碟快滿了");
     Change c(db); bool ok = c.open && Query(db, "INSERT INTO x_upload(id, dir, at) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET dir = excluded.dir, at = excluded.at").text(p.id).text(dir).num(clockNow()).run() && Query(db, "DELETE FROM x_need WHERE up = ?1").text(p.id).run();
     for (auto& it : p.pieces) ok = ok && Query(db, "INSERT INTO x_need(up, hash, bytes) VALUES(?1, ?2, ?3)").text(p.id).text(it.first).num(it.second).run();      // 已經有的也列進去：上傳到一半的時候，別人刪掉另一個場景不能把共用的包帶走
-    if (ok && c.done()) { *status = 200; return ""; } return trouble(status);
+    ok = ok && sweep(); if (ok && c.done()) { *status = 200; return ""; } return trouble(status);      // 換了一個檔重傳：前一次傳上來、現在用不到的就不要了
 }
 std::string Store::put(const std::string& hash, const std::string& data, int* status) {
     i64 want = -1; { Query q(db, "SELECT bytes FROM x_need WHERE hash = ?1 LIMIT 1"); q.text(hash); if (q.row()) want = q.i(0); } if (want < 0) return failed(status, 409, "現在沒有在等這一包，請重新選一次檔案");
@@ -133,7 +134,7 @@ std::string Store::edit(const std::string& id, const std::string* title, const s
     Change c(db); if (c.open && Query(db, "UPDATE scene SET title = ?2, meta = ?3 WHERE id = ?1").text(id).text(t).text(m.dump()).run() && c.done()) { *status = 200; return ""; } return trouble(status);
 }
 std::string Store::cover(const std::string& id, const std::string& pic, int* status) {
-    const SceneRow* s = find(id); if (!s) return failed(status, 404, "沒有這個場景"); if (!pictureType(pic)) return failed(status, 422, "封面要是 JPEG、PNG 或 WebP 圖片"); const std::string h = pieceName(pic), was = s->cover; bool shared = false; { const Json L = Json::parse(s->list); for (auto& q : L["pieces"].a) shared |= q[3].str() == was; }
+    const SceneRow* s = find(id); if (!s) return failed(status, 404, "沒有這個場景"); if (!pictureType(pic)) return failed(status, 422, "封面要是 JPEG、PNG 或 WebP 圖片"); if (limit && space().scenes + pic.size() > limit) return failed(status, 507, "放不下：空間用完了"); const std::string h = pieceName(pic), was = s->cover; bool shared = false; { const Json L = Json::parse(s->list); for (auto& q : L["pieces"].a) shared |= q[3].str() == was; }
     Json m = metaOf(s->meta); m.set("cover", Json(h)); own(m, "cover"); Change c(db); const bool ok = c.open && Query(db, "INSERT INTO piece(hash, seq, data) VALUES(?1, 0, ?2) ON CONFLICT DO NOTHING").text(h).blob(pic).run() && (was.empty() || shared || Query(db, "DELETE FROM uses WHERE scene = ?1 AND hash = ?2").text(id).text(was).run())
         && Query(db, "INSERT INTO uses(scene, hash) VALUES(?1, ?2) ON CONFLICT DO NOTHING").text(id).text(h).run() && Query(db, "UPDATE scene SET meta = ?2 WHERE id = ?1").text(id).text(m.dump()).run() && sweep(); if (ok && c.done()) { *status = 200; return ""; } return trouble(status);
 }

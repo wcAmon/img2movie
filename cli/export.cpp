@@ -44,7 +44,7 @@ bool makeScene(const std::string& film, const Args& a, const std::string& out, P
 }
 
 static int exportScene(const Args& a) {
-    if (a.pos.empty() || a.has("help")) { LOG("用法：img2movie export scene 影片.json [--out 檔.i2m] [--about 說明] [--title 名稱] [--id 代號] [--cover 圖片 | --no-cover]\n把打包好的場景（先執行 pack）裝成一個檔，拿去自己架的網站或 Nomen Land 的房間上傳。\n  --id     出現在網址裡：小寫英文、數字、減號（預設用影片資料夾的名字）；同一個代號再上傳一次就是更新\n  --cover  封面圖片（會裁成 16:9）。沒寫就算一張：影片裡和參考圖對應的那一刻"); return 2; }
+    if (a.pos.empty() || a.has("help")) { LOG("用法：img2movie export scene 影片.json [--out 檔.i2m] [--about 說明] [--title 名稱] [--id 代號] [--cover 圖片 | --no-cover]\n把打包好的場景（先執行 pack）裝成一個檔，拿去自己架的網站或 Nomen Land 的房間上傳。\n  --id     出現在網址裡：小寫英文、數字、減號（預設用影片資料夾的名字）；同一個代號再上傳一次就是更新\n  --cover  封面圖片（會裁成 16:9）。沒寫就算一張：影片裡和參考圖對應的那一刻"); return a.has("help") ? 0 : 2; }
     Parcel p; std::string err, out = a.str("out"); if (out.empty()) out = "out/" + a.str("id", makeId(folderName(a.pos[0]))) + ".i2m"; if (!makeScene(a.pos[0], a, out, p, &err)) { LOG("✗ %s", err.c_str()); return 1; } LOG("→ %s（%s：%s，%zu 包%s）", out.c_str(), p.title.c_str(), sizeText((f64)p.bytes()).c_str(), p.pieces.size(), p.cover.empty() ? "，沒有封面" : ""); return 0;
 }
 

@@ -56,6 +56,7 @@ struct Vk {
     void submit(VkCommandBuffer cb, VkFence fence);
     void endWait(VkCommandBuffer cb);                       // 送出並等它做完
     VkDeviceSize freeOnDevice() const;                      // 這張卡現在還剩多少顯存
+    f64 gpuMs(VkFence done) const;                          // 等到的那一批在顯示卡上跑了幾毫秒（排隊不算）。0：這個平台沒有記
 private:
     std::vector<std::unique_ptr<MemBlock>> blocks_;
     MemBlock* alloc(const VkMemoryRequirements& r, MemKind kind, VkDeviceSize& off, bool image);
