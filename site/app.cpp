@@ -81,7 +81,10 @@ void Site::handle(const HttpRequest& q, HttpResponse& r) {
         const size_t k = p.find('/', 5); const auto it = files.find(k == std::string::npos ? "" : p.substr(k + 1)); if (it == files.end() || !it->second.gz) { r.status = 404; r.body = "沒有這個檔案"; return; } const Asset& a = it->second; const bool gz = q.header("accept-encoding").find("gzip") != std::string::npos; r.type = a.type; r.data = gz ? a.gz : a.raw; head(r, "Vary", "Accept-Encoding"); if (gz) head(r, "Content-Encoding", "gzip");
         const std::string tag = gz ? a.tag.substr(0, a.tag.size() - 1) + "z\"" : a.tag; if (p.substr(5, k - 5) == ver) return fixed(tag); head(r, "ETag", tag); head(r, "Cache-Control", "no-store"); return;      // 網站剛換新版、頁面還是舊的：給現在的，但不要記住
     }
-    if (p == "/") return home(r, v); if (p.size() > 1 && p.back() == '/') { const size_t a = p.find_first_not_of('/'); r.status = 308; head(r, "Location", a == std::string::npos ? "/" : "/" + p.substr(a, p.find_last_not_of('/') + 1 - a)); return; }      // 多打一個斜線：轉到正確的網址（開頭只留一個斜線，才不會變成別的網站）
+    if (p == "/") return home(r, v); if (p.size() > 1 && p.back() == '/') {      // 多打了斜線：只轉到自己認得的網址，別人寫的字不會跑進 Location（不然可以拿來把人帶到別的網站）
+        const std::string b = p.substr(0, p.find_last_not_of('/') + 1); const bool time = !q.query.empty() && q.query.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789=.&") == std::string::npos;
+        if (b.empty() || b == "/admin" || (starts(b, "/s/") && goodId(b.substr(3)))) { r.status = 308; head(r, "Location", (b.empty() ? "/" : b) + (time ? "?" + q.query : "")); return; }
+    }
     if (starts(p, "/s/")) return scene(r, v, p.substr(3)); if (p == "/admin") return admin(r, v);
     if (p == "/robots.txt") { r.body = "User-agent: *\nDisallow: /admin\nDisallow: /api/\n"; return; } if (p == "/favicon.ico") { r.status = 204; head(r, "Cache-Control", "max-age=86400"); return; } return lost(r, "找不到這一頁");
 }

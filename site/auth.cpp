@@ -1,6 +1,8 @@
 #include "auth.h"
 
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -74,10 +76,11 @@ const char* weakPass(const std::string& s) {
     size_t n = 0; std::string kinds; for (char c : s) { if (((u8)c & 0xC0) != 0x80) n++; if (kinds.find(c) == std::string::npos) kinds += c; } if (n < 10) return "密碼至少要 10 個字"; if (s.size() > 200) return "密碼太長（最多 200 個位元組）"; if (kinds.size() < 5) return "密碼太好猜：至少用 5 種不同的字"; return nullptr;
 }
 
+std::string Guard::home(const std::string& ip) { in6_addr a; if (ip.find(':') == std::string::npos || inet_pton(AF_INET6, ip.c_str(), &a) != 1) return ip; const std::string b((const char*)a.s6_addr, 16); static const std::string four = std::string(10, 0) + "\xff\xff"; return hexOf(b.compare(0, 12, four) == 0 ? b.substr(12) : b.substr(0, 8)); }      // ::ffff:1.2.3.4 其實是 IPv4
 void Guard::miss(const std::string& ip, f64 now) {
     if (who.size() > 20000) for (auto it = who.begin(); it != who.end();) it = it->second.until < now && it->second.last < now - 3600 ? who.erase(it) : std::next(it);
     if (who.size() > 100000) who.clear();                                     // 真的有十萬個位址在猜：記不下就重來，擋不擋得住要靠密碼夠長
-    Who& w = who[ip]; if (w.last < now - 3600) w.bad = 0; w.last = now; if (++w.bad >= 5) w.until = now + mmin(900.0, 30.0 * (f64)(1 << mmin(w.bad - 5, 5)));      // 一小時沒有再錯就重新算
+    Who& w = who[home(ip)]; if (w.last < now - 3600) w.bad = 0; w.last = now; if (++w.bad >= 5) w.until = now + mmin(900.0, 30.0 * (f64)(1 << mmin(w.bad - 5, 5)));      // 一小時沒有再錯就重新算
 }
 
 }  // namespace i2m
