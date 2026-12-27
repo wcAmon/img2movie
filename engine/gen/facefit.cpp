@@ -79,7 +79,7 @@ bool gauss(std::vector<f64>& A, std::vector<f64>& b, int n) {                  /
 
 struct Pull { u32 h[3]; f32 w[3]; Vec3 to, dir; f32 k; bool line; };           // 底模的一點要落在 to；line：只要落在過 to、方向 dir 的那條線上（圖上的點不知道深度）
 struct Fitter {
-    const BodyBase& B; FaceScan& S; const FaceFitOpt& o; FaceFitResult& r; const size_t H; std::vector<Vec3> v, vn; std::vector<f32> see, skinW, capW, capB, sideW; f32 hair = -1;      // v：頭部頂點現在的位置；see：從外面看得到幾成；skinW：這裡的臉模可不可信（頭髮、脖子是 0）；capW：頭髮或帽子底下，要往裡面扣掉它的厚度（hair，負的＝不知道，那就是 0；capB：知道的時候的比重）；sideW：耳朵和鬢角，只貼皮膚顏色的地方
+    const BodyBase& B; FaceScan& S; const FaceFitOpt& o; FaceFitResult& r; const size_t H; std::vector<Vec3> v, vn; std::vector<f32> see, skinW, capW, capB, sideW, duct; f32 hair = -1;      // v：頭部頂點現在的位置；see：從外面看得到幾成；skinW：這裡的臉模可不可信（頭髮、脖子是 0）；capW：頭髮或帽子底下，要往裡面扣掉它的厚度（hair，負的＝不知道，那就是 0；capB：知道的時候的比重）；sideW：耳朵和鬢角，只貼皮膚顏色的地方
     std::vector<u32> tri; std::vector<std::vector<u32>> ring; std::vector<u32> mir; std::vector<Pull> pull; struct Line2 { std::vector<u32> h; std::vector<Vec3> at; Vec3 dir; f32 k; bool own = false; int lid = -1; };      // own：自己在臉模上找到的；lid：0 右下、1 右上、2 左下、3 左上眼皮
     std::vector<Line2> lines;
     Fitter(const BodyBase& b, FaceScan& s, const FaceFitOpt& op, FaceFitResult& rr) : B(b), S(s), o(op), r(rr), H((size_t)b.nh) { hair = op.hair;
@@ -92,10 +92,11 @@ struct Fitter {
         // 看得到幾成：往外的半球撒 48 條射線，沒有被自己擋住的比例。嘴唇裡面、鼻孔、眼皮內側都很小，那些地方不去對臉模
         vn = normals(v); std::vector<Vec3> P = v; Bvh bv; bv.build(P, tri); see.assign(H, 0); skinW.assign(H, 0); capW.assign(H, 0); capB.assign(H, 0); sideW.assign(H, 0); const auto& fade = faceFade(B); const Vec3 e = (B.joint[HB_EYEL] + B.joint[HB_EYER]) * 0.5f; const auto& ears = B.maskOf("ears");
         parallelFor(H, [&](size_t h) { if (mat(h) != BodyBase::SKIN) return; int n = 0; const Vec3 a = perp(vn[h]), b = cross(vn[h], a); for (int i = 0; i < 48; i++) { const f32 u = (i + 0.5f) / 48, t = i * 2.399963f, z = sqrtf(1 - u * 0.9f), q = sqrtf(u * 0.9f); n += !bv.ray(v[h] + vn[h] * 0.0004f, a * (q * cosf(t)) + b * (q * sinf(t)) + vn[h] * z, 0.05f).ok(); } see[h] = n / 48.0f; }, 64);
+        duct.assign(H, 1); for (int s = 0; s < 2; s++) { const std::string d = s ? ".L" : ".R"; const Vec3 q = (v[(size_t)B.headOf[B.lines.at("lidUp" + d)[0]]] + pt(v, ("eye.in" + d).c_str())) * 0.5f; for (size_t h = 0; h < H; h++) duct[h] = mmin(duct[h], msmooth(0.0020f, 0.0045f, dist(v[h], q))); }      // 眼頭的淚阜：臉模上這一小塊又小又亂，照底模的形狀跟著旁邊走
         // 髮際線：和頭髮的範圍同一條（標準頭的那張表，換成平均臉的大小）
         static const std::vector<Vec2> T = {{0, 0.0690f}, {0.436f, 0.0680f}, {0.785f, 0.0570f}, {1.012f, 0.036f}, {1.152f, 0.019f}, {1.290f, -0.005f}, {1.400f, -0.019f}, {1.470f, -0.017f}, {1.540f, 0.006f}, {1.640f, 0.010f}, {1.790f, 0.004f}, {1.900f, -0.018f}, {2.040f, -0.042f}, {2.300f, -0.057f}, {2.618f, -0.064f}, {PI, -0.067f}}; const f32 k = 0.2159f / 0.2086f, z0 = e.z + 0.0728f * k;
         // 下巴線以下是脖子（粗細由身體決定）、耳朵後面是頭髮，都不跟臉模走
-        for (size_t h = 0; h < H; h++) { const Vec3 q(v[h].x, v[h].y - e.y, -(v[h].z - z0)); const f32 az = atan2f(fabsf(q.x), q.z), hl = q.y - lut(T, az) * k; skinW[h] = mat(h) == BodyBase::SKIN ? msmooth(0.12f, 0.35f, see[h]) * msmooth(0.75f, 1.0f, fade[h]) * mmax((1 - msmooth(-0.010f, 0.002f, hl)) * msmooth(1.75f, 1.55f, az), ears[h] > 0.5f ? 0.25f : 0.0f) * mlerp(1.0f, 0.25f, ears[h]) : 0; sideW[h] = mmax(msmooth(0.95f, 1.15f, az), ears[h] > 0.05f ? 1.0f : 0.0f); if (mat(h) == BodyBase::SKIN) capB[h] = 0.35f * msmooth(0.004f, 0.016f, hl) * msmooth(2.1f, 1.5f, az) * (1 - ears[h]); }
+        for (size_t h = 0; h < H; h++) { const Vec3 q(v[h].x, v[h].y - e.y, -(v[h].z - z0)); const f32 az = atan2f(fabsf(q.x), q.z), hl = q.y - lut(T, az) * k; skinW[h] = mat(h) == BodyBase::SKIN ? duct[h] * msmooth(0.12f, 0.35f, see[h]) * msmooth(0.75f, 1.0f, fade[h]) * mmax((1 - msmooth(-0.010f, 0.002f, hl)) * msmooth(1.75f, 1.55f, az), ears[h] > 0.5f ? 0.25f : 0.0f) * mlerp(1.0f, 0.25f, ears[h]) : 0; sideW[h] = mmax(msmooth(0.95f, 1.15f, az), ears[h] > 0.05f ? 1.0f : 0.0f); if (mat(h) == BodyBase::SKIN) capB[h] = 0.35f * msmooth(0.004f, 0.016f, hl) * msmooth(2.1f, 1.5f, az) * (1 - ears[h]); }
         if (hair >= 0) capW = capB;
     }
 
@@ -309,6 +310,8 @@ struct Fitter {
             std::vector<Vec3> y(N); const f32 as = 0.5f * (1 - o.asym); for (size_t i = 0; i < N; i++) { const Vec3 m = x[id[mir[of[i]]]]; y[i] = lerp(x[i], Vec3(-m.x, m.y, m.z), as); } x.swap(y);
         }
         for (size_t i = 0; i < N; i++) v[of[i]] = x[i];
+        // 淚阜附近：移動量從四周平均進來（和耳朵一樣），上下眼皮在眼頭才不會互相穿過
+        std::vector<Vec3> D(H), D2; std::vector<u32> F; for (size_t h = 0; h < H; h++) { D[h] = v[h] - B.mean[B.head[h]]; if (duct[h] < 0.999f && mat(h) <= BodyBase::SOCKET) F.push_back((u32)h); } for (int it = 0; it < 300; it++) { D2 = D; for (u32 h : F) { Vec3 a; for (u32 e : ring[h]) a += D[e]; D2[h] = a / (f32)mmax<size_t>(1, ring[h].size()); } D.swap(D2); } for (u32 h : F) v[h] = B.mean[B.head[h]] + D[h];
     }
     std::vector<Vec3> refN;
 
