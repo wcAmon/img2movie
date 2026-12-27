@@ -47,7 +47,7 @@
     { "scatter": ["grass"], "in": { "box": [-15, -21, 12, 8.4] }, "count": 5200, "clump": 0.3, "avoidPath": { "road": 1.5 }, "avoid": [[-3, -6, 1.3]], "scale": [0.7, 1.5] },
     { "scatter": ["buttercup"], "in": { "box": [-15, -21, 12, 8.4] }, "count": 260, "clump": 0.5, "avoidPath": { "road": 1.7 }, "avoid": [[-3, -6, 1.5]] } ],
   "actors": [
-    { "id": "car", "name": "藍色的車", "make": "prop", "path": "road", "speed": 3.2, "start": 34.8, "model": "car", "parts": [ { "id": "fl", "model": "wheel", "at": [0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [-0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [0.78, 0.325, 1.3], "roll": 0.325 }, { "model": "wheel", "at": [-0.78, 0.325, 1.3], "roll": 0.325 } ] },
+    { "id": "car", "make": "prop", "path": "road", "speed": 3.2, "start": 34.8, "model": "car", "parts": [ { "id": "fl", "model": "wheel", "at": [0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [-0.78, 0.325, -1.3], "roll": 0.325, "steer": true }, { "model": "wheel", "at": [0.78, 0.325, 1.3], "roll": 0.325 }, { "model": "wheel", "at": [-0.78, 0.325, 1.3], "roll": 0.325 } ] },
     { "id": "mill", "make": "prop", "at": [-3, 4.6, -4.95], "model": "blade", "parts": [], "keys": [ { "t": 0, "turn": [0,0,0] }, { "t": 8, "turn": [0,0,480] } ], "ease": 0 },
     { "id": "door", "make": "prop", "at": [-3.35, 0.07, -4.86], "model": "door", "keys": [ { "t": 1, "turn": 0 }, { "t": 3, "turn": -100 } ] }
   ],
