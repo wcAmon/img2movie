@@ -4,11 +4,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <script>const early = { file: "./app/ENGINE_FILE", engine: fetch("./app/ENGINE_FILE"), list: fetch("data/scene.json") }; for (const k of ["engine", "list"]) early[k].catch(() => {});
 // 瀏覽器太舊、看不懂 walk.mjs，或那個檔沒有收到：那裡面的程式一行都不會跑，只能在這裡說（site/web/scene.html 有同樣的一段）
-addEventListener("error", (e) => { const $ = (s) => document.getElementById(s), miss = e.target && e.target.tagName === "SCRIPT"; if (window.scene || !$("fail") || !$("fail").hidden || !(miss || /SyntaxError/.test(e.message))) return; $("fail").hidden = false; $("why").textContent = miss ? "頁面沒有載完整" : "這個瀏覽器太舊了"; $("more").textContent = miss ? "網路可能斷了，接上以後按下面的按鈕再試一次。" : "請更新到最新版再打開（iPhone 和 iPad 是更新系統），也可以換一個瀏覽器或換一台裝置。"; $("again").onclick = () => location.reload(); }, true);</script><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs"><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs">
+addEventListener("error", (e) => { const $ = (s) => document.getElementById(s), miss = e.target && e.target.tagName === "SCRIPT"; if (window.scene || !$("fail") || !$("fail").hidden || !(miss || /SyntaxError/.test(e.message))) return; $("fail").hidden = false; $("why").textContent = miss ? "頁面沒有載完整" : "這個瀏覽器太舊了"; $("more").textContent = miss ? "網路可能斷了，接上以後按下面的按鈕再試一次。" : "請更新到最新版再打開（iPhone 和 iPad 是更新系統），也可以換一個瀏覽器或換一台裝置。"; $("again").onclick = () => location.reload(); }, true);</script><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs">
 <style>
 :root { color-scheme: dark; --ink: #f5f1e9; --dim: #c4beb1; --key: #c9432c; --hot: #ff9079; --face: rgba(24, 23, 21, .82); --line: rgba(255, 255, 255, .15); --gap: 8px; --edge: max(12px, env(safe-area-inset-left)) }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #171715; color: var(--ink); font: 16px/1.5 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+html { touch-action: pan-x pan-y; overscroll-behavior: none } /* 按鈕上點兩下、兩指拉開不要把整頁放大：畫面上的手勢是引擎在用，放大了就縮不回來 */
 [hidden] { display: none !important }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none }
 canvas:active { cursor: grabbing }
@@ -42,7 +43,7 @@ button svg { width: 20px; height: 20px; fill: currentColor; flex: none }
 #clock { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--dim); padding-right: 8px }
 #clock b { color: var(--ink); font-weight: 600 }
 
-.sheet { position: fixed; z-index: 2; right: var(--edge); bottom: calc(130px + env(safe-area-inset-bottom)); width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 210px); overflow: auto; padding: 14px 16px; overscroll-behavior: contain }
+.sheet { position: fixed; z-index: 2; right: var(--edge); bottom: calc(130px + env(safe-area-inset-bottom)); width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 210px); max-height: calc(100dvh - 210px); overflow: auto; padding: 14px 16px; overscroll-behavior: contain }
 .sheet h2 { margin: 0 0 6px; font-size: 16px } .sheet p { margin: 6px 0; font-size: 14px; color: var(--dim) }
 .dial { display: grid; grid-template-columns: 1fr auto; font-size: 15px; margin-top: 4px } .dial output { font-variant-numeric: tabular-nums } .dial.own output { color: var(--hot) }
 .dial input { grid-column: 1 / -1; width: 100%; height: 36px; margin: 0; accent-color: var(--hot); cursor: pointer }
@@ -74,9 +75,13 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
   .sheeted #who, .sheeted #stick, .sheeted #lift { visibility: hidden }
   #dock { grid-template-columns: minmax(0, 1fr) auto } #modes, #tools { grid-column: 1 / -1 } #modes button { padding: 0 11px }
   #row { grid-template-columns: auto 1fr } #time { grid-column: 1 / -1; grid-row: 2 } #clock { text-align: right }
-  .sheet { bottom: calc(224px + env(safe-area-inset-bottom)); max-height: calc(100vh - 290px) } #stick, #lift { bottom: calc(218px + env(safe-area-inset-bottom)) } .wide { display: none }
+  .sheet { bottom: calc(224px + env(safe-area-inset-bottom)); max-height: calc(100vh - 290px); max-height: calc(100dvh - 290px) } #stick, #lift { bottom: calc(218px + env(safe-area-inset-bottom)) } .wide { display: none }
 }
-@media (max-height: 480px) { .wide { display: none } #modes button, #tools button { padding: 0 9px } .sheeted #lift { visibility: hidden } .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 140px) } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 44px } }
+@media (max-height: 480px) { /* 橫著拿的手機：高度只夠放面板，上面那一排先讓開；四個旋鈕排成兩欄，不必捲 */
+  .wide { display: none } #modes button, #tools button { padding: 0 9px } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 58px }
+  .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 132px); max-height: calc(100dvh - 132px - env(safe-area-inset-bottom)) } .sheeted #lift, .sheeted #stick, .sheeted #head, .sheeted #hint { visibility: hidden }
+  #lens { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; width: min(560px, calc(100vw - 24px)) } #lens h2 { margin: 0 } #lens .foot { grid-area: 1 / 2; justify-content: flex-end; margin: 0 } #lens p { grid-column: 1 / -1; margin: 2px 0 0 }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: .01s !important } #ring { animation: none; opacity: 1 } }
 </style></head><body class="busy">
 <canvas tabindex="0" role="application" aria-label="場景畫面。拖曳可以轉頭，空白鍵播放或暫停"></canvas>
