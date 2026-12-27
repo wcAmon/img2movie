@@ -66,7 +66,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 ## 目錄
 
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
-- `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`motions` 人的動作（走停、坐下、拿東西、兩個人說話）、`blender` 接 Blender、`street` 教學做的那條街（一張畫 → 十個人的雨天路口）、`cinema` 水彩畫裡的老戲院門口、`runner` 照一張人物圖做的晨跑的人（動作是自己寫的）、`signs` 招牌和海報；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
+- `examples/`：小例子。`objects` 院子裡的一桌小東西、`night` 同一個院子的晚上、`water-glass` 後院的水池和玻璃、`vehicles` 風車和車子、`motion-props` 會動的東西和拿在手上的東西、`motions` 人的動作（走停、坐下、拿東西、兩個人說話）、`blender` 接 Blender、`street` 教學做的那條街（一張畫 → 十個人的雨天路口）、`cinema` 水彩畫裡的老戲院門口、`runner` 照一張人物圖做的晨跑的人（動作是自己寫的）、`signs` 老街上的招牌和海報；人物有 `people` 廣場上的六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
 - `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器、`live` 走得進去的版本（打包和解開）、`web` 瀏覽器裡的引擎（只編成 WASM）
 - `web/live/`：播放頁、著色器、編好的引擎（`engine.wasm.gz`）
 - `site/`：自己架的網站：伺服器、頁面、[架設說明](site/deploy/README.md)、[測試](site/test/README.md)

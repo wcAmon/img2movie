@@ -10,7 +10,9 @@
 | 招牌、直招、弧形的字、海報、價目表 | `examples/signs`；一整個店門口：`examples/cinema` |
 | 夜景、燈泡、聚光燈 | `examples/night` |
 | 玻璃、水、透光的東西 | `examples/water-glass` |
-| 車（會轉的輪子）、風車、會開的門 | `examples/vehicles` |
+| 車（會轉的輪子）、風車、會開的門、泥土路、柵欄 | `examples/vehicles` |
+| 讓小場景像一個地方：挖了洞的地面、一圈圍牆、牆外的灌木和樹擋住天邊 | `examples/water-glass`（後院）、`examples/objects`（院子） |
+| 同一棟房子轉一轉、換顏色，圍出一條街或一個廣場 | `examples/signs`、`examples/people` |
 | 推車、雨傘、坐在車上的人 | `examples/motion-props` |
 | 石牆、拱門、柱子、樹林、草地、藤蔓、石板路 | `films/ruins` |
 | Blender 做的模型、動畫、攝影機 | `examples/blender` |
