@@ -371,6 +371,14 @@ def plant(hip, q, steps):
     return worst
 
 
+def placing(hip, q, scale=1.0):
+    """片段照影片的座標做好以後（走進來、停、轉身、走出去是一整段），角色的 at、turn 要寫多少，才會剛好落在那裡。scale：這個人的腿是標準身材的幾倍。
+    引擎會把片段轉到 turn 的方向，這裡是同一條規則（engine/anim/take.cpp）：從頭到尾平均面向走的方向（差 15 度以內），turn 就是走的方向；不然是第一格的朝向"""
+    v = hip[-1] - hip[0]; way = float(np.degrees(np.arctan2(-v[0], -v[2]))); turn = float(heading(q[0, 0]))
+    if np.hypot(v[0], v[2]) > 0.4 and abs(np.mean([(float(heading(a)) - way + 180) % 360 - 180 for a in q[:, 0]])) < 15: turn = way
+    return {"at": [round(float(hip[0, 0]) * scale, 4), round(float(hip[0, 2]) * scale, 4)], "turn": round(turn, 2)}
+
+
 def report(hip, q, steps=None):
     """印出來檢查：每一步踩在哪裡、滑多快、鞋底最低到哪裡"""
     steps = steps or find_steps(hip, q)

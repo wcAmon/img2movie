@@ -72,13 +72,11 @@ class Act:
                 if u is None and short > worst[0]: worst = (short, n)
             hip[n], q[n] = hh, qq
         save(os.path.join(OUT, self.name), hip, q, note)
-        y0 = float(heading(q[0, 0])); v = hip[-1] - hip[0]; way = float(np.degrees(np.arctan2(-v[0], -v[2])))      # 和引擎（engine/anim/take.cpp）同一條規則：從頭到尾平均面向走的方向（差 15 度以內），turn 就是走的方向；不然是第一格的朝向
-        if np.hypot(v[0], v[2]) > .4 and abs(np.mean([(float(heading(a)) - way + 180) % 360 - 180 for a in q[:, 0]])) < 15: y0 = way
         p, _ = fk(hip, q); slip = []
         for s, a, b in find_steps(hip, q):
             t = p[a:b + 1, LEG[s][3]][:, [0, 2]] * S; slip.append((round(float(np.linalg.norm(t - t.mean(0), axis=1).max()) * 100, 1), s, a, b))
         print(f"{self.name}：踩著的時候腿最多差 {worst[0]*100:.1f} 公分（第 {worst[1]} 格）；踩著的腳最多移動 {max(slip)}")
-        return {"at": [round(hip[0, 0] * S, 4), round(hip[0, 2] * S, 4)], "turn": round(y0, 2)}, hip, q, S
+        return placing(hip, q, S), hip, q, S
 
 def simple(clip, a, head, target, S, speed=1.0): f = place(clip, a, 8, head, 8, target, S); return lambda t: f(min(8, a + t * speed))
 PLACE = {}; exec(open(os.path.join(HERE, "acts.py")).read()); json.dump(PLACE, open(os.path.join(OUT, "placing.json"), "w"), ensure_ascii=False, indent=1)

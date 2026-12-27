@@ -184,6 +184,17 @@ TEST(take_place, "動作 往 turn 的方向走；arrive 停在 at；只寫 turn 
     const size_t bad = c.errors.size(); Take Q; Q.load(c, J(R"({"motion":[{"clip":"idle"},{"t":3,"clip":"walk","arrive":true}]})"), w, sk, "x"); CHECK(c.errors.size() == bad + 1 && c.errors.back().find("一起寫 at") != std::string::npos, "少寫 at 要說");
 }
 
+// 一整段照影片的座標做的動作：rig.py 的 placing 算出來的 turn，要和引擎擺正的規則一致，不然走到底會差幾十公分（餐廳的媽媽曾經因此站在妹妹身上）
+TEST(take_placing, "動作 餐廳四個人的片段：照 placing.json 放，走到哪裡和片段自己的座標一樣") {
+    GenCtx c; BodyShape b; b.build(c, J(R"({"height":1.7})"), "p"); Skeleton sk; b.skeleton(sk); World w; w.duration = 13; w.dir = joinPath(I2M_ROOT, "films/restaurant"); std::string s, e; CHECK(readFile(joinPath(w.dir, "motion/placing.json"), s), "讀不到 placing.json"); const Json P = Json::parse(s.c_str(), &e);
+    const f32 LR = (sk.b[0].at.y - HUMAN_SOLE) / 1.010f;
+    for (const char* n : {"girl", "mom", "grandpa", "dad"}) {
+        std::string raw; CHECK(readFile(joinPath(w.dir, std::string("motion/") + n + "/root_positions.f32"), raw), "讀不到 %s", n); const f32* r = (const f32*)raw.data(); auto at = [&](f32 t) { const size_t i = (size_t)(t * 30) * 3; return Vec3(-r[i], 0, -r[i + 2]) * LR; };
+        Take T; CHECK(T.load(c, J(strf("{\"motion\":\"motion/%s\"}", n).c_str()), w, sk, "x")); const Quat turn = qy(P[n].f("turn", 0) * DEG); Take::Frame a, f; T.at(1, a);
+        for (f32 t : {3.f, 6.f, 9.f, 12.5f}) { T.at(t, f); const f32 off = dist(xz(rot(turn, f.hip - a.hip)), at(t) - at(1)); CHECK(off < 0.06f, "%s 第 %g 秒：差 %.0f 公分", n, t, off * 100); }
+    }
+}
+
 // ── check --motion：該抓的抓得到，好的動作不亂報
 static std::string moves(const char* s) { Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; CHECK(F.open(J(s), joinPath(tmpDir(), "moves.json")), "%s", F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); int n = 0; std::string a; for (auto& x : checkMoves(F, &n)) a += x + "\n"; CHECK(n >= 1, "沒有量到人"); return a; }
 #define HAS(txt, w) do { const std::string q = txt; CHECK(q.find(w) != std::string::npos, "應該要說「%s」，結果：%s", w, q.empty() ? "什麼都沒說" : q.c_str()); } while (0)
