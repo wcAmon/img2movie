@@ -35,7 +35,7 @@ void main() {
 #endif
     bool lit = vL.a < 0.0 && front; Lv l = lvol(vW + (vL.a < 0.0 ? n0 * 0.2 : vec3(0.0)), rnd); vec3 e1 = lirr(l, s.N), E = e1 * abs(vL.a), e0 = e1; if (lit) { e0 = lirr(l, n0); E = vL.rgb * clamp(luma(e1) / max(1e-4, luma(e0)), 0.35, 2.0); }      // 自己有烘好的光：凹凸偏向亮的一邊亮一點；沒有的（擺很多次的、背面）問空間光點
 #ifdef GLOSS
-    if (glossy(s.kind, m)) { vec3 Fr = (s.F0 + (1.0 - s.F0) * pow(1.0 - max(0.02, dot(s.N, V)), 5.0)) * (1.0 - 0.6 * s.rough); putGloss(s.diff, s.F0, s.N, s.rough, luma(E) / max(1e-4, luma(e1)), min(s.diff, vec3(0.92)) * E * (1.0 - Fr), motion(vW), rnd, 0.0); return; }
+    if (glossy(s.kind, m)) { vec3 Fr = (s.F0 + (1.0 - s.F0) * pow(1.0 - max(0.02, dot(s.N, V)), 5.0)) * (1.0 - 0.6 * s.rough); float occ = luma(E) / max(1e-4, luma(e1)); vec3 R = reflect(-V, s.N), far = envSpec(s.F0, s.rough, max(0.02, dot(s.N, V))) * mix(lrad(l, R), uSkyAvg.rgb, toSky(vW + n0 * 0.2, n0, R, rnd)) * (min(occ, 1.0) * (1.0 - envNear(vW))); putGloss(s.diff, s.F0, s.N, s.rough, occ, amb2(min(s.diff, vec3(0.92)) * E * (1.0 - Fr), far), motion(vW), rnd, 0.0); return; }
 #endif
 #ifdef AHEAD
     { vec3 b0 = lirr(l, n0); litOut(s, V, n0, l, b0, lit ? vL.rgb : b0 * abs(vL.a), lirr(l, -n0) * abs(vL.a), rnd, uPrevVP * vec4(vW, 1.0)); return; }
