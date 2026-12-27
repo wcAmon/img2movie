@@ -53,8 +53,9 @@ void main() {
         if (vis > 0.0) vis *= castVis(P, nl > 0.0 ? N : -N, rnd, 5, 7, false); float ao = cls == 1 || mine ? 1.0 : min(texture(tAO, uv).r, under(P, N, vis)); /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * (DBG == 5 && mine ? 0.0 : ao);
 #ifdef LAMPS
         for (int k = 0; k < int(uLampN.x); k++) {
-            vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; float n2 = dot(N, L2); vec3 D2 = n2 > 0.0 ? diff * (n2 / PI) : tr * (-n2 / PI), S2 = n2 > 0.0 ? shine(F0, sqrt(al * al + sq(uLamp[k].at.w * 0.5 / dl)), N, V, L2, n2, nv) : vec3(0.0); vec3 e = E * (DBG == 4 ? D2 : DBG == 5 ? S2 : D2 + S2);      // 燈是一顆球，不是一個點：反光照它看起來多大散開。比這一點現在的亮度少太多（大太陽下的壁燈）就算了：看不出來，影子圖也不必查
-            if (max(e.r, max(e.g, e.b)) > max(1e-5, 0.004 * max(c.r, max(c.g, c.b)))) c += e * lampVis(k, P, n2 > 0.0 ? N : -N, dl, fract(rnd + float(k) * 0.618));
+            vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; float n2 = dot(N, L2), sg = uLamp[k].at.w / dl, up = sg > abs(n2) ? (n2 + sg) / (2.0 * sg) : step(0.0, n2), n3 = sg > abs(n2) ? (n2 + sg) * 0.5 : n2;      // 燈是一顆球，不是一個點：這一面的地平線上露出幾成（up），露出來的平均多斜（n3）。球面上均勻取點，高度是均勻的，所以都是一次式
+            vec3 D2 = (diff * (up * max(n3, 0.0)) + tr * ((1.0 - up) * (sg > abs(n2) ? (sg - n2) * 0.5 : max(-n2, 0.0)))) / PI, S2 = up > 0.0 ? shine(F0, sqrt(al * al + sq(sg * 0.5)), N, V, normalize(L2 + N * (n3 - n2)), n3, nv) * up : vec3(0.0); vec3 e = E * (DBG == 4 ? D2 : DBG == 5 ? S2 : D2 + S2);      // 反光也照它看起來多大散開。比這一點現在的亮度少太多（大太陽下的壁燈）就算了：看不出來，影子圖也不必查
+            if (max(e.r, max(e.g, e.b)) > max(1e-5, 0.004 * max(c.r, max(c.g, c.b)))) c += e * lampVis(k, P, up > 0.5 || (cls != 1 && up > 0.0) ? N : -N, dl, fract(rnd + float(k) * 0.618));
         }
 #endif
 #ifdef GLOSS

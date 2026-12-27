@@ -256,6 +256,13 @@ TEST(l_two, "走進去 薄殼 開口的做成裡外兩層、邊緣封起來；�
     CastBake q; q.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, q, &e), "%s", e.c_str()); Vec2 a; bool shut = true; for (auto& p : C.parts) { const Vec2 b = face(p.mesh); a = a + b; for (u32 x : p.mesh.aux) shut &= (mats[(size_t)p.mat + (x & 255)].flags & 1) != 0; } CHECK(a.x > 3.9f && a.y > 3.9f && shut, "道具：朝上 %.1f、朝下 %.1f 平方公尺%s", a.x, a.y, shut ? "" : "，沒有標成封閉的殼");
 }
 
+// 範圍沒畫到鏡頭：網頁打得開、也看得到，就是走不動。以前打包完什麼都不說，要上傳以後自己走才會發現
+TEST(l_nowhere, "走進去 打包 explore.area 沒有包到鏡頭和人：會說走不動、怎麼改") {
+    const std::string f = tmpDir() + "/nowhere.json"; for (int k = 0; k < 3; k++) {
+        writeFile(f, strf(R"({"title":"x","duration":1,"sky":{},%s"shots":[{"name":"一","from":0,"to":1,"at":[0,1.5,3],"look":[0,1,0]}],"models":{"地":{"make":"shape","parts":[{"box":[30,0.2,30],"at":[0,-0.1,0],"round":0}]}},"place":[{"model":"地"}]})", k == 0 ? R"("explore":{"area":[8,8,12,12]},)" : k == 1 ? R"("explore":{"area":[-4,-4,4,4]},)" : ""));
+        PackOpt o; o.scene.rays = 8; LivePack a; std::string e; CHECK(packFilm(f, o, a, &e), "%s", e.c_str()); int n = 0; for (auto& s : a.notes) n += s.find("走不動") != std::string::npos; CHECK(n == (k == 0), "%s：提醒了 %d 次", k == 0 ? "範圍在旁邊" : k == 1 ? "範圍包到鏡頭" : "沒寫範圍", n); }
+}
+
 // 減面只問三個角看不看得到，角都貼著、插在別的東西裡就整片收掉：上緣頂到窗楣的板子、四邊插在窗框裡的窗板、夾在兩條橫筆中間的直筆都不見過。桌子底下走路看不到，自由飛看得到，也要留著
 TEST(l_buried, "走進去 減面 角都埋在別的東西裡、中間露出來的面還在") {
     struct Want { const char* what; Vec3 lo, hi, n; f32 area; }; const Want WANT[] = {{"頂到窗楣的板子", {-1.5f, 0.9f, 0.05f}, {-0.5f, 2.1f, 0.07f}, {0, 0, 1}, 1.2f}, {"插在窗框裡的窗板", {0.47f, 0.97f, 0.03f}, {1.53f, 2.03f, 0.05f}, {0, 0, 1}, 1.1236f}, {"兩條橫筆中間的直筆", {2, 0.99f, 0.02f}, {2.1f, 1.51f, 0.035f}, {0, 0, 1}, 0.052f}, {"桌子底下", {-3.1f, 0.7f, 0.5f}, {-1.9f, 0.72f, 1.2f}, {0, -1, 0}, 0.84f}};

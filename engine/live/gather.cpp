@@ -152,6 +152,7 @@ static f32 leafLit(const BakeLight* b) { f32 s = 0, w = 1e-9f; for (int k = 1; k
 // 固定網格的一個角也不只量一點：角的光會一路漸層到隔壁的角，所以量的是「這個角管的那一片」，越靠近算得越重；葉縫裡露出來的牆同樣是越亮的點越看得到
 static const int VERT = 6;
 // 有燈的場景：一條光線碰巧打中燈旁邊極亮的一小塊，那個點就會突然亮好幾倍，牆上變成一粒一粒的亮斑。這種平均值只靠一兩條光線撐起來，很不穩（shaky：標準誤差是平均的幾成）：不穩、又比同一組第二亮的還亮三倍以上，就壓下來
+// c[1] 記的變化量只有三分之一，所以下面的 0.35 等於標準誤差是平均的六成；門檻是拿真的場景試出來的
 // 穩的不動：旁邊幾個被窗板蓋住、量到一片黑的時候，唯一露在外面的那個本來就會亮很多。燈泡直接照到的另外算過了，不會有亮斑；反彈來的那份才會
 static f32 bounced(const BakeLight& b) { return mmax(0.0f, lum(b.c[0] - b.glow)); }
 static f32 shaky(const BakeLight& b, int rays) { const f32 m = bounced(b); return m > 0 ? sqrtf(mmax(0.0f, b.c[1].x - m * m) / mmax(1.0f, (f32)rays * (1 - b.inside))) / m : 0; }

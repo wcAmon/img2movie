@@ -75,10 +75,10 @@
 3424983001 238 web/live/glsl/hash.glsl
 3333701603 2009 web/live/glsl/inst.glsl
 910032594 969 web/live/glsl/item.glsl
-1252035754 5108 web/live/glsl/lamps.glsl
+2513471692 5289 web/live/glsl/lamps.glsl
 2819388894 2816 web/live/glsl/leaf.glsl
 402012592 577 web/live/glsl/lens.glsl
-2019703682 8519 web/live/glsl/light.frag.glsl
+4052055108 8919 web/live/glsl/light.frag.glsl
 3033844319 1875 web/live/glsl/mats.glsl
 4288987291 12937 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl

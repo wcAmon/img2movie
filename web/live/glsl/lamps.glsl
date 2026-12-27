@@ -6,7 +6,8 @@ float lampO1(int k, ivec2 p) { if (p.x < 0 || p.x > 15) p = ivec2(p.x < 0 ? 0 : 
 float lampOpen(int k, vec3 d) { vec2 q = (octEnc(d) * 0.5 + 0.5) * 16.0 - 0.5, f = fract(q); ivec2 p = ivec2(floor(q)); return mix(mix(lampO1(k, p), lampO1(k, p + ivec2(1, 0)), f.x), mix(lampO1(k, p + ivec2(0, 1)), lampO1(k, p + ivec2(1, 1)), f.x), f.y); }
 vec3 lampE(int k, vec3 P, out vec3 L, out float dl) {                         // 沒有東西擋住時照過來多少（同 path.glsl 的 lampPick）
     LampU l = uLamp[k]; vec3 d = l.at.xyz - P; float d2 = max(dot(d, d), 1e-8); dl = sqrt(d2); L = d / dl;
-    return (l.map.y < 0.0 ? lampOpen(k, -L) : 1.0) * l.power.rgb / max(d2, l.at.w * l.at.w) * (l.dir.w <= -1.0 ? 1.0 : smoothstep(l.dir.w, max(l.power.w, l.dir.w + 1e-3), -dot(L, l.dir.xyz)));
+    float o = l.map.y < 0.0 ? mix(1.0, lampOpen(k, -L), smoothstep(-l.map.y, -l.map.y * 1.4, dl)) : 1.0;      // 那張表只記方向：貼著燈的燈罩、燈桿頭、牆，擋住的是後面的東西，不是自己
+    return o * l.power.rgb / max(d2, l.at.w * l.at.w) * (l.dir.w <= -1.0 ? 1.0 : smoothstep(l.dir.w, max(l.power.w, l.dir.w + 1e-3), -dot(L, l.dir.xyz)));
 }
 float lampZ(float z, vec4 m) { return 2.0 * m.y * m.z / (m.z + m.y - (2.0 * z - 1.0) * (m.z - m.y)); }      // 影子圖的深度 → 離燈多遠（沿那一張的正前方）
 vec2 ring(int i, int n, float a) { float r = sqrt((float(i) + 0.5) / float(n)), t = float(i) * 2.39996 + a; return r * vec2(cos(t), sin(t)); }
