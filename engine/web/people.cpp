@@ -10,7 +10,7 @@ const int PW = 2048;
 }  // namespace
 
 bool People::take(u32 kind, const void* p, size_t n) {
-    if (kind == 0) { C = LiveCast(); return timed = unpackCastTime(p, n, C); } if (kind == 1) { CastPart q; if (!unpackCastPart(p, n, q)) return false; C.parts.push_back(std::move(q)); return true; } CastHair h; if (!unpackCastHair(p, n, h)) return false; C.hairs.push_back(std::move(h)); return true;
+    if (kind == 0) return timed = C.takeTime(p, n); if (kind == 1) { CastPart q; if (!unpackCastPart(p, n, q)) return false; C.parts.push_back(std::move(q)); return true; } CastHair h; if (!unpackCastHair(p, n, h)) return false; C.hairs.push_back(std::move(h)); return true;
 }
 void People::build(const std::vector<f32>& mats, u32 castMat) {               // 全部收齊：排成顯示卡要的樣子
     const u32 G = C.glows, G4 = (G + 3) / 4 * 4; u32 gr = 0; std::vector<f64> gb, gh;      // 身上的光：一列一個點，先是全部頂點的正面，再來布的背面、引導髮
@@ -36,7 +36,7 @@ void People::face(const std::vector<f32>& mats) {
     }
 }
 bool People::step(const std::vector<f32>& mats, u32 castMat, int hairMax) {
-    const u32 s = at_++; if (s == 0) { build(mats, castMat); return true; }
+    const u32 s = at_++; if (s == 0) { if (!C.linked(mats, castMat)) fail("人物的資料對不起來"); build(mats, castMat); return true; }
     if (s == 1) {
         va_ = gl_createVertexArray(); bindArray(va_); bindBuffer(GL_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ARRAY_BUFFER, Vb_.data(), (unsigned)(Vb_.size() * sizeof(CastVtx)), GL_STATIC_DRAW); gl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ELEMENT_ARRAY_BUFFER, Ib_.data(), (unsigned)(Ib_.size() * 4), GL_STATIC_DRAW);
         struct A { int l, n; u32 t; int norm, at, whole; }; for (const A& a : {A{0, 3, GL_FLOAT, 0, 0, 0}, A{1, 2, GL_SHORT, 1, 12, 0}, A{2, 4, GL_UNSIGNED_BYTE, 1, 16, 0}, A{3, 4, GL_UNSIGNED_BYTE, 0, 20, 1}, A{4, 2, GL_FLOAT, 0, 24, 0}, A{5, 4, GL_UNSIGNED_SHORT, 0, 32, 1}, A{6, 4, GL_UNSIGNED_BYTE, 0, 40, 0}}) { const int all = (int)sizeof(CastVtx); gl_enableVertexAttribArray(a.l); if (a.whole) gl_vertexAttribIPointer(a.l, a.n, a.t, all, (unsigned)a.at); else gl_vertexAttribPointer(a.l, a.n, a.t, a.norm, all, (unsigned)a.at); } bindArray(0); std::vector<CastVtx>().swap(Vb_); std::vector<u32>().swap(Ib_);

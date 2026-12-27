@@ -20,20 +20,22 @@ const f32 GY = 5, GC = 6, GD = 8, GE = 6, GS = 20; const int GN = 13;         //
 struct GridModels { Num fl[3], y[4], v[GN][3]; };
 template <class C> bool gridIO(C& c, LiveGrid& g, std::vector<i32>& F, std::vector<i32>& V, PackCost* k) {
     std::unique_ptr<GridModels> M(new GridModels); const f64 t0 = sizeNow(c); f32* h[6] = {&g.x, &g.z, &g.step, &g.a, &g.b, &g.c}; for (f32* p : h) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); }
-    g.nx = (int)c.raw((u32)g.nx, 8); g.ny = (int)c.raw((u32)g.ny, 8); g.nz = (int)c.raw((u32)g.nz, 8); if (g.nx < 2 || g.nz < 2 || g.ny < 1) return false; const size_t A = (size_t)g.nx * g.nz, N = A * g.ny; F.resize(A); V.resize(N * GN);
-    for (int z = 0; z < g.nz; z++) for (int x = 0; x < g.nx; x++) { i32& v = F[(size_t)z * g.nx + x]; const i32 L = x ? (&v)[-1] : 0, B = z ? (&v)[-g.nx] : 0, D = x && z ? (&v)[-g.nx - 1] : 0, p = x && z ? L + B - D : x ? L : B; v = p + M->fl[(x > 0) + (z > 0)].io(c, v - p); }
+    if (!C::W && (!sane(g.x) || !sane(g.z) || !(g.step >= 1e-3f && g.step <= 1e4f) || !(g.a >= 1e-4f && g.a <= 1e3f) || !(g.b >= 1.01f && g.b <= 16) || !sane(g.c, 1e3f))) return false;
+    g.nx = (int)c.raw((u32)g.nx, 8); g.ny = (int)c.raw((u32)g.ny, 8); g.nz = (int)c.raw((u32)g.nz, 8); if (g.nx < 2 || g.nz < 2 || g.ny < 1 || g.ny > 32 || g.nx * g.ny * g.nz > 1 << 20 || !sane(g.up(g.ny - 1))) return false;      // 真的場景最大六十乘九乘六十四
+    const size_t A = (size_t)g.nx * g.nz, N = A * g.ny; F.resize(A); V.resize(N * GN);
+    for (int z = 0; z < g.nz; z++) for (int x = 0; x < g.nx; x++) { i32& v = F[(size_t)z * g.nx + x]; const i32 L = x ? (&v)[-1] : 0, B = z ? (&v)[-g.nx] : 0, D = x && z ? (&v)[-g.nx - 1] : 0, p = x && z ? L + B - D : x ? L : B; v = p + M->fl[(x > 0) + (z > 0)].io(c, v - p); if (v > 10000000 || v < -10000000) return false; }      // 地面離原點一百公里以內
     const f64 t1 = sizeNow(c);
     for (int j = 0; j < g.ny; j++) for (int z = 0; z < g.nz; z++) for (int x = 0; x < g.nx; x++) {
-        i32* v = &V[g.id(x, j, z) * GN]; const i32* nb[4]; int n = 0; if (x) nb[n++] = v - GN; if (z) nb[n++] = v - GN * g.nx * g.ny; if (j) nb[n++] = v - GN * g.nx; if (z && x + 1 < g.nx) nb[n++] = v - GN * (g.nx * g.ny - 1);
+        if (x == 0 && c.dry()) return false; i32* v = &V[g.id(x, j, z) * GN]; const i32* nb[4]; int n = 0; if (x) nb[n++] = v - GN; if (z) nb[n++] = v - GN * g.nx * g.ny; if (j) nb[n++] = v - GN * g.nx; if (z && x + 1 < g.nx) nb[n++] = v - GN * (g.nx * g.ny - 1);
         i32 lo = 1 << 20, hi = -(1 << 20); for (int q = 0; q < n; q++) { lo = mmin(lo, nb[q][0]); hi = mmax(hi, nb[q][0]); } const int busy = n ? (hi - lo < 3 ? 0 : hi - lo < 7 ? 1 : hi - lo < 14 ? 2 : 3) : 3;
-        for (int k2 = 0; k2 < GN; k2++) { i32 s = 0; for (int q = 0; q < n; q++) s += nb[q][k2]; const i32 p = n ? (s >= 0 ? (s + n / 2) / n : -((-s + n / 2) / n)) : 0; Num& m = k2 == 0 ? M->y[busy] : M->v[k2][mmin(2, busy)]; v[k2] = p + m.io(c, v[k2] - p); }
+        for (int k2 = 0; k2 < GN; k2++) { i32 s = 0; for (int q = 0; q < n; q++) s += nb[q][k2]; const i32 p = n ? (s >= 0 ? (s + n / 2) / n : -((-s + n / 2) / n)) : 0; Num& m = k2 == 0 ? M->y[busy] : M->v[k2][mmin(2, busy)]; v[k2] = p + m.io(c, v[k2] - p); if (v[k2] > 256 || v[k2] < -256) return false; }      // 真的場景都在八十三以內
     }
     if (k) { k->a += t1 - t0; k->b += sizeNow(c) - t1; } return true;
 }
 
 // ── 擺放 ──
 // 三種寫法：一件一件精準放的（柱子、牆）；幾十到幾百件的（樹、灌木）；到處撒的（草）：位置照格子存，轉幾度、多大、多傾自己擲
-const int TN = 16; const u32 LOTS = 300; const f32 CELL = 0.25f;
+const int TN = 16; const u32 LOTS = 300; const f32 CELL = 0.25f; const u32 PUT_MOST = 1 << 19, CELL_MOST = 1 << 22;      // 一件一件放的、撒的各最多幾件（真的場景一千八、兩萬一）；格子最多幾格（五十九萬）
 struct Table { i32 q[TN + 1] = {}; f32 val(f32 u) const { const f32 x = msat(u) * TN; const int i = mmin((int)x, TN - 1); return (f32)q[i] + (f32)(q[i + 1] - q[i]) * (x - (f32)i); } void fit(std::vector<f32> v) { std::sort(v.begin(), v.end()); for (int k = 0; k <= TN && !v.empty(); k++) { const f32 u = mclamp((f32)k / TN, 0.004f, 0.996f) * (f32)(v.size() - 1); const size_t i = (size_t)u; q[k] = rnd(v[i] + (v[mmin(i + 1, v.size() - 1)] - v[i]) * (u - (f32)i)); } } };
 struct Kind { u32 way = 0, n = 0, mask = 7; i32 wind = 0, cal[2] = {64, 64}; Table size, asp, tone; };      // way：0 精準、1 中等、2 撒的
 struct Fine { u32 model = 0, seed = 0; i32 p[3] = {0, 0, 0}, q[4] = {0, 0, 0, 0}, s[3] = {0, 0, 0}, t[3] = {0, 0, 0}; };
@@ -43,14 +45,15 @@ struct ItemModels { Num way, n, mask, wind, cal, tab[3][2], fp[2][3], fq[2][4], 
 template <class C> bool itemsIO(C& c, Items& I, PackCost* cost) {
     std::unique_ptr<ItemModels> M(new ItemModels); const f64 t0 = sizeNow(c); { const i32 n = M->hd[0].io(c, (i32)I.kind.size()); if (n < 0 || n > 1 << 16) return false; I.kind.resize((size_t)n); }
     for (auto& k : I.kind) { k.way = c.raw(k.way, 2); k.n = (u32)M->n.io(c, (i32)k.n); if (k.n > 1u << 20) return false; k.mask = (u32)M->mask.io(c, (i32)k.mask - 7) + 7; k.wind = M->wind.io(c, k.wind); for (i32& q : k.cal) q = 64 + M->cal.io(c, q - 64); if (k.way == 2) { int j = 0; for (Table* t : {&k.size, &k.asp, &k.tone}) { i32 p = 0; for (int i = 0; i <= TN; i++) { t->q[i] = p + M->tab[j][i > 0].io(c, t->q[i] - p); p = t->q[i]; } j++; } } }
+    u64 all = 0; for (auto& k : I.kind) if (k.way < 2 && (all += k.n) > PUT_MOST) return false; if (c.dry()) return false;
     const f64 t1 = sizeNow(c); if constexpr (!C::W) { I.fine.clear(); for (u32 m = 0; m < I.kind.size(); m++) if (I.kind[m].way < 2) for (u32 i = 0; i < I.kind[m].n; i++) { Fine f; f.model = m; I.fine.push_back(f); } I.lots.clear(); for (u32 m = 0; m < I.kind.size(); m++) if (I.kind[m].way == 2) I.lots.push_back(m); if (I.lots.size() > 16) return false; }
-    u32 last = ~0u; i32 p[3] = {0, 0, 0}; for (auto& f : I.fine) { const u32 w = I.kind[f.model].way; if (f.model != last) { last = f.model; if (w) p[0] = p[1] = p[2] = 0; } for (int k = 0; k < 3; k++) { if (!w) p[k] = 0; f.p[k] = p[k] += M->fp[w][k].io(c, f.p[k] - p[k]); } for (int k = 0; k < 4; k++) f.q[k] = M->fq[w][k].io(c, f.q[k]); for (int k = 0; k < 3; k++) f.s[k] = M->fs[w][k].io(c, f.s[k]); for (int k = 0; k < 3; k++) f.t[k] = M->ft[w][k].io(c, f.t[k]); if (!w) f.seed = c.raw(f.seed, 16); }
-    const f64 t2 = sizeNow(c); I.cx = M->hd[1].io(c, I.cx); I.cz = M->hd[1].io(c, I.cz); I.nx = (u32)M->hd[2].io(c, (i32)I.nx); I.nz = (u32)M->hd[2].io(c, (i32)I.nz); if ((u64)I.nx * I.nz > 1u << 24) return false; I.cell.resize((size_t)I.nx * I.nz);
+    u32 last = ~0u; i32 p[3] = {0, 0, 0}; for (auto& f : I.fine) { const u32 w = I.kind[f.model].way; if (f.model != last) { last = f.model; if (w) p[0] = p[1] = p[2] = 0; } for (int k = 0; k < 3; k++) { if (!w) p[k] = 0; f.p[k] = p[k] = sum(p[k], M->fp[w][k].io(c, f.p[k] - p[k])); } for (int k = 0; k < 4; k++) f.q[k] = M->fq[w][k].io(c, f.q[k]); for (int k = 0; k < 3; k++) f.s[k] = M->fs[w][k].io(c, f.s[k]); for (int k = 0; k < 3; k++) f.t[k] = M->ft[w][k].io(c, f.t[k]); if (!w) f.seed = c.raw(f.seed, 16); }
+    const f64 t2 = sizeNow(c); I.cx = M->hd[1].io(c, I.cx); I.cz = M->hd[1].io(c, I.cz); I.nx = (u32)M->hd[2].io(c, (i32)I.nx); I.nz = (u32)M->hd[2].io(c, (i32)I.nz); if (I.nx > CELL_MOST || I.nz > CELL_MOST || (u64)I.nx * I.nz > CELL_MOST || c.dry()) return false; I.cell.resize((size_t)I.nx * I.nz); all = 0;
     std::vector<i32> dy(I.cell.size(), 0); std::vector<u8> kd(I.cell.size(), 16); u32 lk = 16;
     for (u32 z = 0; z < I.nz; z++) for (u32 x = 0; x < I.nx; x++) {
-        const size_t at = (size_t)z * I.nx + x; auto& v = I.cell[at]; const u32 a = x ? (u32)I.cell[at - 1].size() : 0, b = z ? (u32)I.cell[at - I.nx].size() : 0, e = z && x + 1 < I.nx ? (u32)I.cell[at - I.nx + 1].size() : 0, w = (a > 0) + (b > 0) + (e > 0) + (a + b + e > 5); dy[at] = a ? dy[at - 1] : b ? dy[at - I.nx] : x ? dy[at - 1] : 0; if (z && !a) lk = kd[at - I.nx]; kd[at] = (u8)lk;
-        u32 n = c.bit(M->any[w], !v.empty()); if (n) n += (u32)M->more[mmin(w, 2u)].io(c, (i32)v.size() - 1); if (n > 4096) return false; v.resize(n);
-        for (auto& s : v) { s.kind = M->kind[lk].io(c, s.kind); lk = s.kind; kd[at] = (u8)lk; if (s.kind >= I.lots.size()) return false; s.x = c.raw(s.x, 3); s.z = c.raw(s.z, 3); const i32 d = M->y.io(c, s.y - dy[at]); s.y = dy[at] + d; if (d < 30 && d > -30) dy[at] = s.y; s.tx = M->tilt[0].io(c, s.tx); s.tz = M->tilt[1].io(c, s.tz); }
+        if (x == 0 && c.dry()) return false; const size_t at = (size_t)z * I.nx + x; auto& v = I.cell[at]; const u32 a = x ? (u32)I.cell[at - 1].size() : 0, b = z ? (u32)I.cell[at - I.nx].size() : 0, e = z && x + 1 < I.nx ? (u32)I.cell[at - I.nx + 1].size() : 0, w = (a > 0) + (b > 0) + (e > 0) + (a + b + e > 5); dy[at] = a ? dy[at - 1] : b ? dy[at - I.nx] : x ? dy[at - 1] : 0; if (z && !a) lk = kd[at - I.nx]; kd[at] = (u8)lk;
+        u32 n = c.bit(M->any[w], !v.empty()); if (n) n += (u32)M->more[mmin(w, 2u)].io(c, (i32)v.size() - 1); if (n > 4096 || (all += n) > PUT_MOST) return false; v.resize(n);
+        for (auto& s : v) { s.kind = M->kind[lk].io(c, s.kind); lk = s.kind; kd[at] = (u8)lk; if (s.kind >= I.lots.size()) return false; s.x = c.raw(s.x, 3); s.z = c.raw(s.z, 3); const i32 d = M->y.io(c, s.y - dy[at]); s.y = sum(dy[at], d); if (d < 30 && d > -30) dy[at] = s.y; s.tx = M->tilt[0].io(c, s.tx); s.tz = M->tilt[1].io(c, s.tz); }
     }
     if (cost) { cost->a += t1 - t0; cost->b += t2 - t1; cost->c += sizeNow(c) - t2; } return true;
 }
@@ -84,14 +87,15 @@ std::string packItems(const LiveSrc& S, PackCost* cost) {
     Enc c; itemsIO(c, I, cost); return c.done();
 }
 bool unpackItems(const void* d, size_t n, LiveSrc& S) {
-    Items I; Dec c(d, n); if (!itemsIO(c, I, nullptr)) return false; S.items.clear();
+    Items I; Dec c(d, n); if (!itemsIO(c, I, nullptr) || I.kind.size() > S.models.size()) return false; S.items.clear(); bool ok = true;
+    auto put = [&](const LiveSrcItem& t) { for (auto& r : t.xf.m) for (f32 v : r) ok = ok && sane(v, 1e5f); for (int k = 0; k < 3; k++) ok = ok && sane(t.tint[k]); S.items.push_back(t); };      // 放在哪裡、多大：都在一百公里以內
     auto base = [&](u32 m, Vec3 p) { const Kind& k = I.kind[m]; LiveSrcItem t; t.model = m; t.mask = k.mask; t.wind = (f32)k.wind * 0.001f; t.cal = (f32)k.cal[S.grid[0].has(p, 0.5f) ? 0 : 1] / 64; t.seed = hash2((u32)S.items.size(), 77) & 0xffff; return t; };
-    for (auto& f : I.fine) { const u32 w = I.kind[f.model].way; const Vec3 p = Vec3((f32)f.p[0], (f32)f.p[1], (f32)f.p[2]) * PSTEP[w]; const Quat q = norm(Quat{(f32)f.q[0], (f32)f.q[1], (f32)f.q[2], (f32)f.q[3]}); auto e = [&](int k) { return exp2f((f32)(f.s[1] + (k == 1 ? 0 : f.s[k])) / SSTEP[w]); }; LiveSrcItem t = base(f.model, p); if (!w) t.seed = f.seed; t.xf = basis(rot(q, Vec3(1, 0, 0)) * e(0), rot(q, Vec3(0, 1, 0)) * e(1), rot(q, Vec3(0, 0, 1)) * e(2), p); const f32 g = 0.9f + (f32)f.t[1] * 0.01f; t.tint = Vec3(g + (f32)f.t[0] * 0.01f, g, g + (f32)f.t[2] * 0.01f); S.items.push_back(t); }
+    for (auto& f : I.fine) { const u32 w = I.kind[f.model].way; const Vec3 p = Vec3((f32)f.p[0], (f32)f.p[1], (f32)f.p[2]) * PSTEP[w]; const Quat q = norm(Quat{(f32)f.q[0], (f32)f.q[1], (f32)f.q[2], (f32)f.q[3]}); auto e = [&](int k) { return exp2f((f32)(f.s[1] + (k == 1 ? 0 : f.s[k])) / SSTEP[w]); }; LiveSrcItem t = base(f.model, p); if (!w) t.seed = f.seed; t.xf = basis(rot(q, Vec3(1, 0, 0)) * e(0), rot(q, Vec3(0, 1, 0)) * e(1), rot(q, Vec3(0, 0, 1)) * e(2), p); const f32 g = 0.9f + (f32)f.t[1] * 0.01f; t.tint = Vec3(g + (f32)f.t[0] * 0.01f, g, g + (f32)f.t[2] * 0.01f); put(t); }
     u32 at = 0; for (u32 z = 0; z < I.nz; z++) for (u32 x = 0; x < I.nx; x++) for (auto& s : I.cell[(size_t)z * I.nx + x]) {
         const Kind& k = I.kind[I.lots[s.kind]]; const u32 i = at++; Vec3 p((f32)(I.cx + (i32)x) * CELL + ((f32)s.x + dice(i, 0)) * (CELL / 8), 0, (f32)(I.cz + (i32)z) * CELL + ((f32)s.z + dice(i, 1)) * (CELL / 8)); p.y = floorAt(S, p.x, p.z) + (f32)s.y * 0.01f;
-        const Vec3 Y = norm(Vec3(((f32)s.tx + dice(i, 2) - 0.5f) * 0.1f, 1, ((f32)s.tz + dice(i, 3) - 0.5f) * 0.1f)); const f32 a = dice(i, 4) * TAU; const Vec3 X = norm(cross(Vec3(cosf(a), 0, sinf(a)), Y)), Z = cross(X, Y); const f32 h = k.size.val(dice(i, 5)) / 128, w = h * k.asp.val(dice(i, 6)) / 128; LiveSrcItem t = base(I.lots[s.kind], p); t.xf = basis(X * w, Y * h, Z * w, p); t.tint = Vec3(k.tone.val(dice(i, 7)) / 255); S.items.push_back(t);
+        const Vec3 Y = norm(Vec3(((f32)s.tx + dice(i, 2) - 0.5f) * 0.1f, 1, ((f32)s.tz + dice(i, 3) - 0.5f) * 0.1f)); const f32 a = dice(i, 4) * TAU; const Vec3 X = norm(cross(Vec3(cosf(a), 0, sinf(a)), Y)), Z = cross(X, Y); const f32 h = k.size.val(dice(i, 5)) / 128, w = h * k.asp.val(dice(i, 6)) / 128; LiveSrcItem t = base(I.lots[s.kind], p); t.xf = basis(X * w, Y * h, Z * w, p); t.tint = Vec3(k.tone.val(dice(i, 7)) / 255); put(t);
     }
-    return true;
+    if (!ok) S.items.clear(); return ok;
 }
 
 // ── 每片葉子的亮度 ── 同一段莖上相鄰的幾片差不多亮，用前兩片猜
@@ -123,7 +127,7 @@ std::string packSolid(const Mesh& m, const std::vector<u8>& limb, const std::vec
     std::string o; o.push_back((char)light.size()); for (u8 x : meta) o.push_back((char)x); if (fl) o.append((const char*)&flat, 4); return o + encodeGeo(std::move(g), order);
 }
 bool unpackSolid(const void* d, size_t n, const std::vector<u32>& kinds, Mesh& m, std::vector<u8>& limb, f32& flat, std::vector<std::vector<Vec3>>& light) {
-    const u8* p = (const u8*)d; if (n < 1) return false; const size_t L = p[0], K = 9 + L * 3, H = 1 + K * 2 + (anyFlat(kinds) ? 4 : 0); if (n < H) return false; flat = 0; if (H > 1 + K * 2) memcpy(&flat, p + 1 + K * 2, 4); GeoQ g; if (!decodeGeo(p + H, n - H, g)) return false;
+    const u8* p = (const u8*)d; if (n < 1) return false; const size_t L = p[0], K = 9 + L * 3, H = 1 + K * 2 + (anyFlat(kinds) ? 4 : 0); if (n < H) return false; flat = 0; if (H > 1 + K * 2) memcpy(&flat, p + 1 + K * 2, 4); GeoQ g; if (!sane(flat, 1e3f) || !decodeGeo(p + H, n - H, g) || L * g.verts() > 1 << 23) return false;      // 每一次擺放、每個頂點各有自己的光
     const size_t N = g.verts(); std::vector<int> at(K, -1); int c = 0; for (size_t k = 0; k < K; k++) if (!p[1 + k * 2]) at[k] = c++; if (c != g.chans) return false; auto ch = [&](size_t i, size_t k) -> u32 { return at[k] < 0 ? p[2 + k * 2] : g.at[i * (size_t)g.chans + (size_t)at[k]]; }; m = Mesh(); m.p.resize(N); m.n.resize(N); m.c.resize(N); m.aux.resize(N); m.uv.resize(N); m.idx = std::move(g.idx); limb.assign(at[8] < 0 && !p[2 + 8 * 2] ? 0 : N, 0); light.assign(L, std::vector<Vec3>(N));
     for (size_t i = 0; i < N; i++) {
         m.p[i] = g.org + Vec3((f32)g.x[i * 3], (f32)g.x[i * 3 + 1], (f32)g.x[i * 3 + 2]) * g.step; m.n[i] = octDec(Vec2((f32)g.n[i * 2] / 63, (f32)g.n[i * 2 + 1] / 63)); auto up = [](u32 v, u32 s) { return mmin(255u, v * s); };

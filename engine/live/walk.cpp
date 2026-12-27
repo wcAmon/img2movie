@@ -4,15 +4,17 @@
 namespace i2m {
 namespace {
 const f32 UP = 0.34f, DOWN = 0.6f, QH = 100;                                  // 一步跨得上、跨得下多高；高度存到公分
+const u32 MOST = 1 << 22;                                                     // 最多幾格、一共幾層（真的場景最多八萬）
 template <class C> bool walkIO(C& c, WalkMap& w, std::vector<i32>& H) {
-    Num hd, n[4], first[3], more; for (f32* p : {&w.x, &w.z, &w.step}) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); } w.nx = hd.io(c, w.nx); w.nz = hd.io(c, w.nz); if (w.nx < 0 || w.nz < 0 || (u64)w.nx * (u64)w.nz > 1u << 24) return false;
+    Num hd, n[4], first[3], more; for (f32* p : {&w.x, &w.z, &w.step}) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); } w.nx = hd.io(c, w.nx); w.nz = hd.io(c, w.nz); if (w.nx < 0 || w.nz < 0 || w.nx > (i32)MOST || w.nz > (i32)MOST || (u64)w.nx * (u64)w.nz > MOST) return false;
+    if (!C::W && (!sane(w.x) || !sane(w.z) || !(w.step >= 0.01f && w.step <= 10))) return false;
     const size_t N = (size_t)w.nx * (size_t)w.nz; if constexpr (!C::W) { w.at.assign(N + 1, 0); H.clear(); }
     auto cnt = [&](int i, int k) { return i < 0 || k < 0 ? 0 : (int)(w.at[(size_t)k * (size_t)w.nx + (size_t)i + 1] - w.at[(size_t)k * (size_t)w.nx + (size_t)i]); }; i32 last = 0;
     for (int k = 0; k < w.nz; k++) for (int i = 0; i < w.nx; i++) {
-        const size_t a = (size_t)k * (size_t)w.nx + (size_t)i; const int l = cnt(i - 1, k), t = cnt(i, k - 1), g = mmax(l, t); const i32 q = g + n[mmin(l, 1) + 2 * mmin(t, 1)].io(c, C::W ? cnt(i, k) - g : 0); if (q < 0 || q > 64) return false; if constexpr (!C::W) w.at[a + 1] = w.at[a] + (u32)q;
+        if (i == 0 && c.dry()) return false; const size_t a = (size_t)k * (size_t)w.nx + (size_t)i; const int l = cnt(i - 1, k), t = cnt(i, k - 1), g = mmax(l, t); const i32 q = g + n[mmin(l, 1) + 2 * mmin(t, 1)].io(c, C::W ? cnt(i, k) - g : 0); if (q < 0 || q > 64) return false; if constexpr (!C::W) { w.at[a + 1] = w.at[a] + (u32)q; if (w.at[a + 1] > MOST) return false; }
         for (i32 e = 0; e < q; e++) {                                         // 每一層的高度：猜成左邊、上面那兩格同一層的樣子（平面往前延伸）
             i32 p = last; int how = 0; if (e < l) { p = H[w.at[a - 1] + (u32)e]; how = 1; } if (e < t) { const i32 u = H[w.at[a - (size_t)w.nx] + (u32)e]; if (how) { p = e < cnt(i - 1, k - 1) ? p + u - H[w.at[a - (size_t)w.nx - 1] + (u32)e] : (p + u) / 2; how = 2; } else p = u, how = 1; }
-            const i32 v = p + (e ? more : first[how]).io(c, C::W ? H[w.at[a] + (u32)e] - p : 0); if constexpr (!C::W) H.push_back(v); last = v;
+            const i32 v = sum(p, (e ? more : first[how]).io(c, C::W ? H[w.at[a] + (u32)e] - p : 0)); if constexpr (!C::W) H.push_back(v); last = v;
         }
     }
     return true;

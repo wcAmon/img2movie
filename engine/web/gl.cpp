@@ -79,7 +79,7 @@ static void wants(const std::string& s, u64& uni, u64& smp) {
 }
 Prog* program(const char* vs, const char* fs, const std::string& defs) { Prog* p = new Prog; const std::string a = source(vs, defs), b = source(fs, defs); wants(a, p->uni, p->smp); wants(b, p->uni, p->smp); p->name = std::string(vs) + " " + fs; p->id = gl_createProgram(a.data(), (int)a.size(), b.data(), (int)b.size()); return p; }
 Prog& Prog::use() {
-    if (N.prog != id) { if (!open) gl_programCheck(id); gl_useProgram(N.prog = id); } if (open) return *this; open = true;
+    if (N.prog != id) { if (!id) fail("場景的目錄和內容對不起來"); if (!open) gl_programCheck(id); gl_useProgram(N.prog = id); } if (open) return *this; open = true;
     auto at = [&](const NameNum& n) { return gl_uniformLocation(id, n.name, (int)strlen(n.name)); }; for (int k = 0; k < SMP_COUNT; k++) if (smp >> k & 1) if (const u32 l = at(SMP[k])) gl_uniform1i(l, SMP[k].n); for (int k = 0; k < UNI_COUNT; k++) if (uni >> k & 1) loc[k] = at(UNI[k]);
     gl_uniformBlock(id, "Frame", 5, 0); gl_uniformBlock(id, "Mats", 4, matSlot(0)); gl_uniformBlock(id, "Lamps", 5, 2); for (u32 i = 1; i < gMatBlocks; i++) { const char n[] = {'M', 'a', 't', 's', (char)('0' + i)}; gl_uniformBlock(id, n, 5, matSlot(i)); } return *this;
 }
