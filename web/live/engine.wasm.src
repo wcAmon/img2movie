@@ -7,9 +7,9 @@
 378228714 5086 engine/geo/mesh.h
 1502829605 29262 engine/gfx/shaders/material.glsl
 1801688547 3355 engine/gfx/shaders/shade.glsl
-3829269073 6814 engine/gfx/sky.cpp
+275635228 12643 engine/gfx/sky.cpp
 186987977 1878 engine/gfx/sky.h
-197922052 9252 engine/live/bundle.cpp
+2001121410 9377 engine/live/bundle.cpp
 289361656 2482 engine/live/bundle.h
 1364396607 42297 engine/live/cast.cpp
 2839610659 9429 engine/live/cast.h
@@ -29,7 +29,7 @@
 1101818948 7787 engine/live/source.h
 2404091406 8357 engine/live/walk.cpp
 2121386828 1746 engine/live/walk.h
-282962445 12521 engine/web/crate.cpp
+1477902464 12567 engine/web/crate.cpp
 3969212068 3635 engine/web/crate.h
 3597304695 9958 engine/web/gl.cpp
 996378122 10571 engine/web/gl.h
