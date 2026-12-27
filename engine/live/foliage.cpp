@@ -114,6 +114,9 @@ struct Scan {
 Foliage findFoliage(const Model& m) {
     Foliage F; F.rest.resize(m.parts.size() + 1); const Mesh* one = &m.mesh;
     for (size_t k = 0; k <= m.parts.size(); k++) { const Mesh& q = k ? m.parts[k - 1].mesh : *one; if (q.idx.empty()) continue; Scan s{q, m.mats, F, (u16)k, k ? m.parts[k - 1].pivot : Vec3()}; s.run(F.rest[k]); }
+    // 只有管子，而且每一根都是六邊以上：那是繩子、欄杆、把手，不是植物（植物的細莖是三到五邊）。照一般網格減面、烘光，不要當成莖去抽稀
+    bool man = F.leaf.empty() && F.blade.empty() && F.fuzz.empty() && !F.stem.empty(); for (auto& s : F.stem) man &= s.side >= 6;
+    if (man) { F.stem.clear(); for (size_t k = 0; k <= m.parts.size(); k++) { F.rest[k] = k ? m.parts[k - 1].mesh : *one; if (k) for (auto& p : F.rest[k].p) p += m.parts[k - 1].pivot; } }
     return F;
 }
 void growLeaf(Mesh& m, const LeafRec& l) {
