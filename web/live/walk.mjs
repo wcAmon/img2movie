@@ -37,10 +37,18 @@ export async function open({ early = {}, files = { engine: first(() => early.eng
   // 網路斷了就等，接上自己繼續（引擎自己只試四次，三秒就放棄）。別的錯照樣往外丟
   const cutOff = (e) => /failed to fetch|load failed|network ?error|connection was lost|internet connection/i.test(String(e && e.message || e)); let line = null; const online = () => line ||= new Promise((r) => addEventListener("online", () => { line = null; r(); }, { once: true }));
   const wait = (get) => async (...a) => { for (let k = 0; ; k++) try { return await get(...a); } catch (e) { if (!cutOff(e) && navigator.onLine) throw e; if (k) $(E ? "#net" : "#say").textContent = "網路斷了，接上就會自己繼續"; await Promise.race([online(), new Promise((r) => setTimeout(r, Math.min(6000, 400 << k)))]); } };
+  // 打不開的原因講成人話，也說可以怎麼辦
+  const plain = (e) => {
+    const s = String(e && e.message || e); if (cutOff(e)) return ["網路斷了", "接上就會自己重新載入。"];
+    if (/WebGL ?2/.test(s)) return ["這個瀏覽器畫不出立體畫面", "這一頁要用顯示卡畫圖（WebGL 2）。先把瀏覽器更新到最新版；已經是最新版的話，到瀏覽器的設定裡打開「使用硬體加速」（也叫「圖形加速」）再試。還是不行，就換一個瀏覽器或換一台裝置。"];
+    if (/浮點貼圖/.test(s)) return ["這台裝置的顯示晶片太舊", "請換一台比較新的手機或電腦。"];
+    if (/WebAssembly|DecompressionStream|CompileError|LinkError/.test(s + (e && e.name))) return ["這個瀏覽器太舊了", "請更新到最新版再打開。iPhone 和 iPad 是更新系統（iOS 16.4 以後）；也可以換一個瀏覽器或換一台裝置。"];
+    return ["打不開這個場景", /[\u4e00-\u9fff]/.test(s) ? s : "重新載入再試一次。一直這樣的話，請把這一行告訴網站的主人：" + s];
+  };
   try {
     show("#slow", !isSecureContext && /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent)); const list = async () => { const m = await wait(from.list)(); document.title = m.title || "走進場景"; for (const s of ["#title", "#big"]) $(s).textContent = document.title; return m; };
     E = await boot(cv, { files: { engine: wait(files.engine) }, from: { list, piece: wait(from.piece) }, quality: opt.get("q") || (touch ? "low" : "high"), touch, still: calmly || opt.get("play") === "0", on: (what, k) => { $("#say").textContent = `${what}　${Math.round((k || 0) * 100)}%`; $(".bar i").style.transform = `scaleX(${Math.max(0.03, k || 0)})`; } });
-  } catch (e) { console.error(e); if (!lost) fail(cutOff(e) ? "網路斷了" : "打不開這個場景", cutOff(e) ? "接上就會自己重新載入。" : String(e && e.message || e)); if (cutOff(e)) { await new Promise((r) => setTimeout(r, 1500)); await wait(files.engine)(); again(); } throw e; }
+  } catch (e) { console.error(e); if (!lost) fail(...plain(e)); if (cutOff(e)) { await new Promise((r) => setTimeout(r, 1500)); await wait(files.engine)(); again(); } throw e; }
   const { X, P, M } = E, people = []; for (let i = 0, a; (a = X.actor(i)) >= 0; i++) people.push(M.actors[a].name);
 
   // ── 引擎說哪些東西變了，就改哪些（player.h 的 Paint）──

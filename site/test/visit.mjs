@@ -44,6 +44,13 @@ async function run(kind) {
   await step("有幾包一直拿不到：說出來，而且不會自己不見", { hush: /500|沒有載到|下載失敗/ }, async (p) => { let n = 0; await p.route("**/p/*", (r) => ++n > A.list.first ? r.fulfill({ status: 500, body: "" }) : r.continue()); await visit(p, "play=0", false); await p.waitForFunction(() => /沒有載到/.test(document.querySelector("#net").textContent), null, { timeout: 12000 }); await sleep(3000); must(/沒有載到/.test(await text(p, "#net")), "說了一下就不見了"); });
   await step("還沒看到畫面就斷網：會說，接上以後自己開", { hush: NET }, async (p) => { await cut(p, ["**/engine/*", "**/p/*"]); await p.goto(B + PAGE + "?play=0"); await p.waitForFunction(() => /網路/.test((document.querySelector("#fail").hidden ? document.querySelector("#load") : document.querySelector("#fail")).textContent), null, { timeout: 12000 }); must(!/[a-z]{5}/i.test(await p.evaluate(() => document.querySelector("#fail").hidden ? document.querySelector("#say").textContent : document.querySelector("#fail").textContent)), "畫面上有英文的錯誤訊息"); await sleep(3000); await mend(p); await ready(p); });
 
+  // ── 舊的瀏覽器、開不了 ──
+  const plain = async (p) => { await p.waitForFunction(() => document.querySelector("#fail") && !document.querySelector("#fail").hidden, null, { timeout: 15000 }); const s = await text(p, "#fail"); must(/更新|換/.test(s), "沒有說可以怎麼辦：" + s); must(!/(undefined|not |is not|error|cannot|unexpected)/i.test(s), "英文的錯誤訊息：" + s); return s; };
+  await step("開不了 WebGL 2：說清楚，也說可以怎麼辦", { init: () => { HTMLCanvasElement.prototype.getContext = () => null; }, hush: /./ }, async (p) => { await p.goto(B + PAGE); must(/WebGL|顯示|立體/.test(await plain(p)), "沒有說是什麼開不了"); });
+  await step("沒有 WebAssembly：說清楚", { init: () => { delete window.WebAssembly; }, hush: /./ }, async (p) => { await p.goto(B + PAGE); await plain(p); });
+  await step("看不懂引擎的 WebAssembly（舊的 Safari 沒有 SIMD）：說清楚", { init: () => { WebAssembly.compile = WebAssembly.compileStreaming = async () => { throw new WebAssembly.CompileError("WebAssembly.Module doesn't parse at byte 42: invalid opcode"); }; }, hush: /./ }, async (p) => { await p.goto(B + PAGE); await plain(p); });
+  await step("太舊，看不懂頁面的程式：不會一直停在「準備中」", { hush: /./ }, async (p) => { await p.route("**/walk*.mjs", (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "export let open = 1 2;" })); await p.goto(B + PAGE); await plain(p); });
+
   await step("伺服器沒有說出錯", {}, async () => must(!/資料庫|✗/.test(said.join("")), said.join("")));
   await br.close(); srv.kill("SIGTERM"); await new Promise((r) => { srv.once("exit", r); setTimeout(r, 3000); }); fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="zh-Hant"><head>{{{head}}}<link rel="stylesheet" href="{{css}}">
 <script type="application/json" id="i2m-site">{{{config}}}</script>
-<script>const early = JSON.parse(document.getElementById("i2m-site").textContent); early.wasm = fetch(early.engine); early.box = new Map(early.first.map((h) => [h, fetch("/p/" + h)])); for (const p of [early.wasm, ...early.box.values()]) p.catch(() => {});</script>
+<script>const early = JSON.parse(document.getElementById("i2m-site").textContent); early.wasm = fetch(early.engine); early.box = new Map(early.first.map((h) => [h, fetch("/p/" + h)])); for (const p of [early.wasm, ...early.box.values()]) p.catch(() => {});
+// 瀏覽器太舊、看不懂 walk.mjs，或那個檔沒有收到：那裡面的程式一行都不會跑，只能在這裡說（web/live/walk.html 有同樣的一段）
+addEventListener("error", (e) => { const $ = (s) => document.getElementById(s), miss = e.target && e.target.tagName === "SCRIPT"; if (window.scene || !$("fail") || !$("fail").hidden || !(miss || /SyntaxError/.test(e.message))) return; $("fail").hidden = false; $("why").textContent = miss ? "頁面沒有載完整" : "這個瀏覽器太舊了"; $("more").textContent = miss ? "網路可能斷了，接上以後按下面的按鈕再試一次。" : "請更新到最新版再打開（iPhone 和 iPad 是更新系統），也可以換一個瀏覽器或換一台裝置。"; $("again").onclick = () => location.reload(); }, true);</script>
 {{{preload}}}</head><body class="busy">
 <!--walk-->
 <nav id="site"><a class="box" href="/" aria-label="所有場景"><svg viewBox="0 0 20 20"><path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z"/></svg><span>所有場景</span></a><button id="cover" class="box" hidden>設成封面</button><button id="give" class="box" aria-expanded="false" aria-controls="share"><svg viewBox="0 0 20 20"><path d="M10 2l5 5h-4v7H9V7H5zM3 11h2v5h10v-5h2v7H3z"/></svg><span>分享</span></button></nav>
