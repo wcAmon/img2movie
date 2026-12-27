@@ -11,6 +11,7 @@
 namespace i2m {
 
 enum PieceKind : u32 { PK_HEAD, PK_GRID, PK_ITEMS, PK_PLANT, PK_LEAFLIGHT, PK_SOLID, PK_TIME, PK_PART, PK_HAIR, PK_WALK, PK_EXTRA, PK_COUNT };      // PK_EXTRA：燈、環境圖站在哪裡畫（有才放）
+const u32 LIVE_KINDS = 21;                                                    // 材質有幾種（gfx/render.h 的 K_COUNT；tests/review.cpp 會對）
 struct LivePiece { u32 kind = 0, index = 0, level = 0; std::string data; };   // level：固定網格 0 粗、1 細
 struct LiveHead {
     SkyDesc sky; f32 fog[11] = {}, grade[8] = {}, wind[6] = {};               // 照 LiveLoad::json 裡的次序

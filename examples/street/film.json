@@ -3,26 +3,27 @@
   "title": "巴黎街道，雨天", "size": [1656, 1256], "fps": 24, "duration": 9,
   "reference": { "image": "reference.jpg", "time": 4 },
   "render": { "spp": 96, "slices": 6, "shutter": 0.4 },
-  "sky": { "azimuth": 200, "elevation": 40, "sunPower": 0.05, "disc": false, "clouds": 0, "skyPower": 5, "zenith": [0.60, 0.56, 0.43], "horizon": [0.88, 0.755, 0.47], "ground": [0.30, 0.29, 0.26] },
-  "fog": { "density": 0.0035, "base": 0, "height": 60, "maxDist": 320, "color": [0.80, 0.75, 0.58], "forward": 0 },
-  "grade": { "exposure": 0.82 },
+  "sky": { "azimuth": 200, "elevation": 40, "sunPower": 0.05, "disc": false, "clouds": 0, "skyPower": 5, "zenith": [0.57, 0.575, 0.52], "horizon": [0.89, 0.755, 0.44], "ground": [0.30, 0.29, 0.26] },
+  "fog": { "density": 0.0035, "base": 0, "height": 60, "maxDist": 320, "color": [0.78, 0.76, 0.66], "forward": 0 },
+  "grade": { "exposure": 1.25, "contrast": 1.2 },
   "explore": { "area": [-11.5, -24, 2.1, 7] },
   "wind": { "dir": [1, 0, 0.3], "strength": 0.6 },
-  "ground": { "size": 340, "noise": 0, "hillHeight": 0, "material": "鋪石" },
   "materials": {
     "鋪石": { "from": "brick", "color": "#adaba2", "color2": "#98968e", "color3": "#706e66", "x1": 0.31, "x2": 0.23, "rough": 0.16, "bump": 1.2 },
     "濕石頭": { "from": "concrete", "color": "#a3a09a", "rough": 0.14, "bump": 0.6 },
     "石縫": { "from": "concrete", "color": "#5a564a", "rough": 0.35 },
     "人行道石": { "from": "concrete", "color": "#9aa294", "rough": 0.16 },
-    "牆面": { "from": "plaster", "color": "#c9bf98" },
+    "牆面": { "from": "plaster", "color": "#c4bca0" },
     "鋅": { "from": "paint", "color": "#8499a3", "rough": 0.5 },
     "窗": { "from": "paint", "color": "#6f828e", "rough": 0.25 },
     "百葉": { "from": "paint", "color": "#a8a48a", "rough": 0.7 },
     "店面藍": { "from": "paint", "color": "#4c606e", "rough": 0.5 },
     "煙囪磚": { "from": "paint", "color": "#855a4c", "rough": 0.8 },
-    "鑄鐵綠": { "from": "paint", "color": "#1d6b4c", "rough": 0.35 },
-    "紅漆": { "from": "paint", "color": "#a8665a", "rough": 0.4 },
-    "綠漆": { "from": "paint", "color": "#3c7a66", "rough": 0.4 },
+    "金漆": { "from": "paint", "color": "#d9b35c", "rough": 0.35 },
+    "亮窗": { "from": "light", "color": "#ffcf8a", "x1": 1.5 },
+    "鑄鐵綠": { "from": "paint", "color": "#18604a", "rough": 0.35 },
+    "紅漆": { "from": "paint", "color": "#a8665a", "rough": 0.4, "x1": 0.03 },
+    "綠漆": { "from": "paint", "color": "#3c7a66", "rough": 0.4, "x1": 0.03 },
     "傘布": { "from": "cotton", "color": "#747b90", "rough": 0.45, "trans": 0.25, "sheen": 0 }
   },
   "models": {
@@ -62,7 +63,7 @@
       { "box": [34, 17, 12], "at": [17, 13.2, 6], "round": 0 }, { "box": [34, 4.8, 11.8], "at": [17, 2.4, 6.05], "round": 0, "material": "店面藍" },
       { "box": [34, 0.3, 0.5], "at": [17, 4.9, 0], "round": 0 }, { "box": [34, 0.22, 1.1], "at": [17, 8.3, -0.2], "round": 0 }, { "box": [34, 0.2, 0.4], "at": [17, 11.7, 0], "round": 0 }, { "box": [34, 0.22, 1.1], "at": [17, 15.1, -0.2], "round": 0 }, { "box": [34, 0.6, 1.2], "at": [17, 21.6, 0], "round": 0 },
       { "box": [34, 0.05, 0.05], "at": [17, 9.3, -0.7], "round": 0, "material": "店面藍", "repeat": { "count": 1, "step": [0, 0, 0], "rows": 2, "rowStep": [0, 6.8, 0] } }, { "box": [0.03, 0.95, 0.03], "at": [0.08, 8.85, -0.7], "round": 0, "material": "店面藍", "repeat": { "count": 212, "step": [0.16, 0, 0], "rows": 2, "rowStep": [0, 6.8, 0] } },
-      { "box": [1.5, 2.6, 0.14], "at": [1.7, 6.7, 0], "round": 0.01, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [1.8, 0.14, 0.34], "at": [1.7, 8.1, 0], "round": 0.01, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
+      { "box": [1.5, 2.6, 0.14], "at": [1.7, 6.7, 0], "round": 0, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [1.8, 0.14, 0.34], "at": [1.7, 8.1, 0], "round": 0, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
       { "box": [1.0, 2.1, 0.18], "at": [1.7, 6.65, 0], "round": 0, "material": "窗", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.05, 2.1, 0.22], "at": [1.7, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [1.05, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [2.35, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
       { "box": [2.0, 3.4, 0.2], "at": [1.7, 1.9, 0.1], "round": 0, "material": "窗", "repeat": { "count": 13, "step": [2.6, 0, 0] } },
       { "extrude": [[0, 21.8], [-1.6, 25.2], [-12, 26], [-12, 21.8]], "depth": 34, "turn": [0, 90, 0], "at": [17, 0, 0], "material": "鋅" }, { "box": [1.0, 3, 3], "at": [4, 27, 5], "round": 0, "material": "煙囪磚", "repeat": { "count": 3, "step": [12, 0, 0] } } ] },
@@ -70,18 +71,25 @@
     "店面": { "make": "shape", "material": "紅漆", "parts": [
       { "box": [0.5, 5.2, 17], "at": [0.25, 2.6, 0], "round": 0 }, { "box": [0.52, 0.92, 17], "at": [0.25, 0.46, 0], "round": 0, "material": "綠漆" }, { "box": [0.60, 0.10, 17], "at": [0.25, 0.05, 0], "round": 0.01, "material": "綠漆" }, { "box": [0.58, 0.07, 17], "at": [0.25, 0.94, 0], "round": 0.01, "material": "綠漆" },
       { "box": [0.56, 4.2, 0.22], "at": [0.25, 3.1, -8.3], "round": 0.01, "repeat": { "count": 8, "step": [0, 0, 2.2] } }, { "box": [0.54, 0.10, 17], "at": [0.25, 3.35, 0], "round": 0.01 }, { "box": [0.54, 0.9, 0.06], "at": [0.25, 0.46, -7.2], "round": 0.01, "material": "綠漆", "repeat": { "count": 8, "step": [0, 0, 2.2] } },
-      { "box": [0.55, 1.5, 1.4], "at": [0.25, 2.3, -7.1], "round": 0.01, "color": "#f0dcd4", "repeat": { "count": 7, "step": [0, 0, 2.2] } },
+      { "box": [0.55, 1.5, 1.4], "at": [0.25, 2.3, -7.2], "round": 0.01, "color": "#f0dcd4", "repeat": { "count": 4, "step": [0, 0, 2.2] } },
+      // 參考圖後面（z 往正的）的那一段：三扇亮著的櫥窗和店名，走過去才看得到
+      { "box": [0.53, 1.95, 1.7], "at": [0.25, 2.05, 1.6], "round": 0, "material": "亮窗", "repeat": { "count": 3, "step": [0, 0, 2.2] } },
+      { "box": [0.58, 1.95, 0.05], "at": [0.25, 2.05, 1.05], "round": 0, "repeat": { "count": 2, "step": [0, 0, 1.1], "rows": 3, "rowStep": [0, 0, 2.2] } }, { "box": [0.58, 0.05, 1.7], "at": [0.25, 2.5, 1.6], "round": 0, "repeat": { "count": 3, "step": [0, 0, 2.2] } },
+      { "box": [0.66, 0.62, 6.5], "at": [0.25, 4.2, 3.8], "round": 0.01, "material": "綠漆" }, { "text": "BOULANGERIE", "size": 0.36, "gap": 0.12, "depth": 0.03, "at": [-0.09, 4.2, 3.8], "turn": [0, 90, 0], "material": "金漆" },
       { "cylinder": [0.05, 5.2], "at": [-0.10, 2.6, -8.45], "material": "店面藍" }, { "box": [7, 5.2, 0.4], "at": [3.5, 2.6, -8.4], "round": 0 } ] },
+    "藥局": { "make": "shape", "material": "金漆", "parts": [ { "text": "PHARMACIE", "size": 0.62, "gap": 0.1, "depth": 0.08 } ] },
+    "咖啡館": { "make": "shape", "material": "金漆", "parts": [ { "text": "CAFÉ DE LA PLUIE", "size": 0.5, "gap": 0.1, "depth": 0.06 } ] },
     // 店面樓上三層：參考圖拍不到，走進去抬頭才看得到
     "樓上": { "make": "shape", "material": "牆面", "parts": [
       { "box": [17, 11.4, 8], "at": [8.5, 5.7, 4], "round": 0 }, { "box": [17, 0.3, 0.6], "at": [8.5, 0.1, 0], "round": 0 }, { "box": [17, 0.22, 1.0], "at": [8.5, 3.6, -0.2], "round": 0 }, { "box": [17, 0.6, 1.0], "at": [8.5, 11.3, 0], "round": 0 },
-      { "box": [1.5, 2.6, 0.14], "at": [1.9, 2.0, 0], "round": 0.01, "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } }, { "box": [1.0, 2.1, 0.18], "at": [1.9, 1.95, 0], "round": 0, "material": "窗", "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } },
+      { "box": [1.5, 2.6, 0.14], "at": [1.9, 2.0, 0], "round": 0, "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } }, { "box": [1.0, 2.1, 0.18], "at": [1.9, 1.95, 0], "round": 0, "material": "窗", "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } },
       { "extrude": [[0, 11.5], [-1.6, 14.6], [-8, 15.2], [-8, 11.5]], "depth": 17, "turn": [0, 90, 0], "at": [8.5, 0, 0], "material": "鋅" } ] },
     // 原點在握把上面一點：手握住的地方。傘面 8 片，半徑 0.5
     "傘": { "make": "shape", "parts": [
       { "cylinder": [0.007, 0.77], "at": [0, 0.275, 0], "material": "wood" }, { "tube": [[0, -0.10, 0], [0, -0.17, 0], [0.02, -0.20, 0], [0.045, -0.18, 0]], "r": 0.009, "material": "wood" }, { "cone": [0.006, 0.003, 0.06], "at": [0, 0.685, 0], "material": "iron" },
       { "lathe": [[0.0, 0.65], [0.135, 0.636], [0.27, 0.587], [0.395, 0.495], [0.50, 0.37], [0.497, 0.368], [0.39, 0.487], [0.265, 0.580], [0.135, 0.629], [0.0, 0.643]], "sides": 8, "turn": [0, 22.5, 0], "material": "傘布" },
       { "tube": [[0.0, 0.63, 0], [0.25, 0.564, 0], [0.365, 0.475, 0], [0.466, 0.362, 0]], "r": 0.0025, "material": "iron", "repeat": { "ring": 8, "radius": 0 } } ] },
+    "耳環": { "make": "shape", "material": "gold", "parts": [ { "ball": 0.0045 }, { "tube": [[0, 0.004, 0], [0, 0.011, 0]], "r": 0.0008 } ] },
     "領結": { "make": "shape", "material": "silk", "color": "#15161a", "parts": [ { "extrude": [[0.004, 0.006], [0.040, 0.019], [0.046, 0.014], [0.046, -0.014], [0.040, -0.019], [0.004, -0.006]], "depth": 0.009, "round": 0.003, "smooth": true, "turn": [0, 12, 0], "mirror": "x" }, { "box": [0.013, 0.017, 0.015], "round": 0.005 } ] },
     "車輪": { "make": "shape", "material": "paint", "color": "#a03a34", "parts": [ { "torus": [0.60, 0.028], "turn": [0, 0, 90] }, { "cylinder": [0.07, 0.16], "turn": [0, 0, 90] }, { "box": [0.035, 1.18, 0.035], "repeat": { "count": 6, "turn": [30, 0, 0] } } ] },
     "車身": { "make": "shape", "material": "paint", "color": "#2e3c4c", "parts": [ { "box": [1.25, 1.25, 1.7], "at": [0, 1.45, 0.3], "round": 0.06 }, { "box": [1.35, 0.06, 1.8], "at": [0, 2.10, 0.3] }, { "box": [1.0, 0.5, 0.6], "at": [0, 1.35, -0.9], "round": 0.04 }, { "box": [0.05, 0.05, 2.2], "at": [0.36, 0.95, -2.0], "mirror": "x" }, { "box": [0.05, 0.5, 0.7], "at": [0.62, 1.75, 0.3], "material": "窗", "mirror": "x" } ] }
@@ -96,6 +104,7 @@
     "馬車路": [[4, -21], [-8.9, -24], [-24, -28]]
   },
   "place": [
+    { "id": "地", "model": { "make": "shape", "material": "鋪石", "parts": [ { "box": [340, 0.2, 440], "round": 0 } ] }, "at": [0, -0.1, -120], "floor": true },      // 平的地面：一塊大板子就好，比 ground 省
     { "id": "路面", "model": "石塊", "at": [-12.95, -0.030, -28.2], "scale": 1.3, "repeat": { "count": 4, "step": [3.224, 0, 0], "rows": 30, "rowStep": [0, 0, 1.196] } },
     // 腳踩的是這片看不見的平板：石頭一塊塊高高低低，直接踩上去膝蓋會一直彎著
     { "id": "踩的面", "model": { "make": "shape", "parts": [ { "box": [12.9, 0.02, 36.4], "round": 0 } ] }, "at": [-6.8, 0.024, -10.4], "floor": true, "camera": false, "shadow": false, "bounce": false },
@@ -108,22 +117,30 @@
     { "id": "遠樓", "model": "樓角", "at": [9.0, 0, -110], "turn": 180, "scale": 0.94 }, { "id": "遠樓右", "model": "長樓", "at": [45.2, 0, -292.7], "turn": -100.8 }, { "id": "轉角塔", "model": "塔", "at": [17.6, 0, -86], "turn": 168 },
     // 鏡頭背後和左右：參考圖拍不到的地方，用同樣的樓接下去（自己猜的）。放得夠遠，才不會擋掉照在主角臉上的天光
     { "id": "店面樓上", "model": "樓上", "at": [2.55, 5.2, 9.9], "turn": 90 }, { "id": "背後的樓", "model": "街屋", "at": [-24, 0, 58] }, { "id": "背後的樓2", "model": "街屋", "at": [12, 0, 61] }, { "id": "左邊近的樓", "model": "街屋", "at": [-44, 0, 2], "turn": -92 }, { "id": "右街底的樓", "model": "街屋", "at": [40, 0, 6], "turn": 90 },
+    { "id": "左後的樓", "model": "街屋", "at": [-44, 0, -33], "turn": -92 }, { "id": "左後的樓2", "model": "街屋", "at": [-43, 0, 37], "turn": -92 }, { "id": "背後的樓3", "model": "街屋", "at": [-59, 0, 62] }, { "id": "右街底的樓2", "model": "街屋", "at": [40, 0, 41], "turn": 90 },
+    { "id": "藥局的招牌", "model": "藥局", "at": [-14.4, 4.6, -78.98], "turn": 180 }, { "id": "咖啡館的招牌", "model": "咖啡館", "at": [-17.0, 4.2, -20], "turn": -92 },
     { "id": "路燈2", "model": "路燈", "at": [0, 0.10, 11] }
   ],
   "lights": [      // 傘下的臉本來只有地面反上來的光：前面補一盞很大很柔的燈，跟著兩個人退
-    { "at": { "of": "紳士", "offset": [0.7, 1.5, 2.1] }, "color": "#e4e9f0", "power": 7, "radius": 0.5 } ],
+    { "at": { "of": "紳士", "offset": [0.7, 1.5, 2.1] }, "color": "#e4e9f0", "power": 11, "radius": 0.5 } ],
   "actors": [
     // 主角兩人：第 4 秒走到離原點 2.8 公尺，鏡頭跟著往後退，所以大小一直一樣
-    { "id": "紳士", "name": "撐傘的紳士", "make": "human", "path": "人行道上", "start": 7.8, "speed": 0.85, "motion": "walk", "seed": 4, "height": 1.74, "body": { "sex": "male" }, "hairStyle": "short", "hairColor": "#3a2a1e", "beard": 0.014, "beardStyle": "mustache", "beardColor": "#5a4028",
-      "wear": [ { "kind": "shirt", "color": "#eceae2", "tuck": true }, { "kind": "trousers", "color": "#cfc4be", "material": "wool" }, { "kind": "vest", "open": false, "fit": "slim", "color": "#566370", "buttons": 6, "buttonColor": "#2a3038", "material": "wool" },
-                { "kind": "coat", "color": "#3a4046", "material": "wool" }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416", "color2": "#1c1c20" } ],
+    { "id": "紳士", "name": "撐傘的紳士", "make": "human", "path": "人行道上", "start": 7.8, "speed": 0.85, "motion": "walk", "seed": 4, "height": 1.78, "face": { "from": "man-2" },
+      "hairStyle": "short", "hairLength": 0.05, "hairColor": "#3a2a1e", "beard": 0.016, "beardStyle": "mustache", "beardColor": "#54381f",
+      "wear": [ { "kind": "shirt", "color": "#eceae2", "tuck": true }, { "kind": "trousers", "color": "#8a827e", "material": "wool" }, { "kind": "vest", "open": false, "fit": "slim", "color": "#454f58", "buttons": 6, "buttonColor": "#2a3038", "material": "wool" },
+                { "kind": "coat", "color": "#2c3034", "material": "wool", "gap": 0.14, "length": 0.55, "flare": 0.22 }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416", "color2": "#1c1c20" } ],
       "parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ],
-      "hands": { "left": { "at": [-0.14, 1.33, 0.25], "grip": "fist" }, "right": { "at": [0.20, 0.88, 0.07], "grip": "relaxed" } }, "gaze": [ { "t": 0, "at": [0.6, 1.5, 4] }, { "t": 3.4, "at": [2.6, 1.55, 3.4], "over": 0.9 } ], "expression": {} },
+      "hands": { "left": { "at": [-0.14, 1.36, 0.25], "grip": "fist" } },
+      "gaze": [ { "t": 0, "at": [0.3, 1.5, 6] }, { "t": 3.0, "at": [2.6, 1.55, 3.6], "over": 0.8 }, { "t": 6.7, "at": "女士.head", "over": 0.7 }, { "t": 8.6, "at": [0.2, 1.5, 9], "over": 0.6 } ],
+      "expression": [ { "t": 0, "smile": 0.05 }, { "t": 6.9, "smile": 0.35, "over": 0.6 } ] },
     { "id": "紳士的傘", "make": "prop", "model": "傘", "hold": { "of": "紳士.hand.L", "upright": 0.97, "turn": [0, 0, 4] } },
-    { "id": "女士", "name": "挽著他的女士", "make": "human", "path": "人行道上", "start": 7.7, "side": -0.47, "speed": 0.85, "motion": "walk", "seed": 7, "height": 1.72, "hairStyle": "bun", "hairColor": "#2a1c14",
+    { "id": "女士", "name": "挽著他的女士", "make": "human", "path": "人行道上", "start": 7.7, "side": -0.47, "speed": 0.85, "motion": "walk", "seed": 7, "height": 1.68, "face": { "from": "woman-2" }, "hairStyle": "bun", "hairColor": "#2a1c14",
       "wear": [ { "kind": "top", "color": "#5d524c", "neck": "high", "fit": "slim", "length": "hip", "buttons": 12, "buttonColor": "#2c221e", "flare": 0.16, "material": "wool", "tuck": false }, { "kind": "skirt", "color": "#574d48", "length": "floor", "flare": 0.30, "pleats": 18, "material": "wool" }, { "kind": "boots", "color": "#1c1614" },
-                { "kind": "hat", "crown": 0.13, "brim": 0.004, "dome": 3, "roll": 0.045, "lift": 0.035, "y": 0.035, "color": "#3a2b22", "material": "wool" } ],
-      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.03, 0.03, 0.05], "follow": 1, "grip": "relaxed" } }, "gaze": [ { "t": 0, "at": [0.3, 1.5, 4] }, { "t": 3.7, "at": [2.6, 1.45, 3.2], "over": 0.9 } ], "expression": { "smile": 0.12 } },
+                { "kind": "hat", "crown": 0.105, "brim": 0.03, "curl": 0.6, "dome": 2.6, "y": 0.058, "color": "#33261e", "material": "felt" } ],
+      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.03, 0.05, 0.08], "follow": 1, "grip": "relaxed" } }, 
+      "parts": [ { "model": "耳環", "on": "head", "at": [0.070, -0.058, -0.045], "mirror": true } ],
+      "gaze": [ { "t": 0, "at": [0.2, 1.45, 6] }, { "t": 3.3, "at": [2.9, 1.45, 3.4], "over": 0.8 }, { "t": 6.4, "at": "紳士.head", "over": 0.6 }, { "t": 8.3, "at": [0.5, 1.45, 9], "over": 0.7 } ],
+      "expression": [ { "t": 0, "smile": 0.15 }, { "t": 6.6, "smile": 0.6, "over": 0.5 }, { "t": 8.4, "smile": 0.3, "over": 0.6 } ] },
     // 右邊的背影：往畫面裡走，第 4 秒在 2.6 公尺外
     { "id": "背影", "name": "往街裡走的人", "make": "human", "path": "右邊的人", "start": 8.05, "speed": 0.85, "motion": "walk", "seed": 8, "height": 1.76, "body": { "sex": "male", "weight": 0.2 }, "hairStyle": "short", "hairColor": "#4a3a2c",
       "wear": [ { "kind": "shirt", "color": "#eceae2" }, { "kind": "trousers", "color": "#23262a", "material": "wool" }, { "kind": "coat", "color": "#2f4048", "material": "wool", "open": false }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.15, "brim": 0.05, "curl": 0.35, "color": "#1a2028" } ],
@@ -142,14 +159,14 @@
     { "id": "左二", "name": "一起躲雨的朋友", "make": "human", "path": "左邊兩人", "start": 5.75, "side": -0.55, "speed": 0.9, "motion": "stroll", "seed": 23, "height": 1.66, "body": { "sex": "male" }, "hairStyle": "short",
       "wear": [ { "kind": "shirt", "color": "#c8c8c0" }, { "kind": "trousers", "color": "#6a6862", "material": "wool" }, { "kind": "coat", "color": "#5a5a54", "material": "wool", "open": false }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.10, "brim": 0.04, "dome": 2.6, "color": "#2a2a28" } ] },
     // 遠處：走遠的兩人、更遠的兩人、馬車
-    { "id": "遠一", "name": "遠處的女士", "make": "human", "path": "走遠的", "start": 7.5, "speed": 0.9, "motion": "stroll", "seed": 31, "height": 1.62, "hairStyle": "none", "wear": [ { "kind": "top", "color": "#4a4a50" }, { "kind": "skirt", "color": "#4a4a50", "length": "floor", "flare": 0.3 }, { "kind": "hat", "crown": 0.1, "brim": 0.04, "color": "#2a2a30" } ], "hands": { "right": { "at": [0.10, 1.22, 0.24], "grip": "fist" } } },
+    { "id": "遠一", "name": "遠處的女士", "make": "human", "path": "走遠的", "start": 4.5, "speed": 0.9, "motion": "stroll", "seed": 31, "height": 1.62, "hairStyle": "none", "wear": [ { "kind": "top", "color": "#4a4a50" }, { "kind": "skirt", "color": "#4a4a50", "length": "floor", "flare": 0.3 }, { "kind": "shoes", "color": "#1a1816" }, { "kind": "hat", "crown": 0.1, "brim": 0.04, "color": "#2a2a30" } ], "hands": { "right": { "at": [0.10, 1.22, 0.24], "grip": "fist" } } },
     { "id": "遠一的傘", "make": "prop", "model": "傘", "hold": { "of": "遠一.hand.R", "upright": 0.97 } },
-    { "id": "遠二", "name": "遠處的先生", "make": "human", "path": "走遠的", "start": 7.4, "side": 0.55, "speed": 0.9, "motion": "stroll", "seed": 33, "height": 1.70, "body": { "sex": "male" }, "hairStyle": "none", "wear": [ { "kind": "trousers", "color": "#3a3f48" }, { "kind": "coat", "color": "#3a3f48", "open": false }, { "kind": "hat", "crown": 0.12, "brim": 0.05, "color": "#1a1c20" } ] },
-    { "id": "很遠一", "name": "更遠的女士", "make": "human", "path": "很遠的", "start": 4, "speed": 0.9, "motion": "stroll", "seed": 35, "height": 1.62, "hairStyle": "none", "wear": [ { "kind": "top", "color": "#2f4152" }, { "kind": "skirt", "color": "#2f4152", "length": "floor", "flare": 0.3 }, { "kind": "hat", "crown": 0.1, "brim": 0.04, "color": "#2a2a30" } ], "hands": { "right": { "at": [0.10, 1.22, 0.24], "grip": "fist" } } },
+    { "id": "遠二", "name": "遠處的先生", "make": "human", "path": "走遠的", "start": 4.4, "side": 0.55, "speed": 0.9, "motion": "stroll", "seed": 33, "height": 1.70, "body": { "sex": "male" }, "hairStyle": "none", "wear": [ { "kind": "trousers", "color": "#3a3f48" }, { "kind": "coat", "color": "#3a3f48", "open": false }, { "kind": "shoes", "color": "#1a1816" }, { "kind": "hat", "crown": 0.12, "brim": 0.05, "color": "#1a1c20" } ] },
+    { "id": "很遠一", "name": "更遠的女士", "make": "human", "path": "很遠的", "start": 4, "speed": 0.9, "motion": "stroll", "seed": 35, "height": 1.62, "hairStyle": "none", "wear": [ { "kind": "top", "color": "#2f4152" }, { "kind": "skirt", "color": "#2f4152", "length": "floor", "flare": 0.3 }, { "kind": "shoes", "color": "#1a1816" }, { "kind": "hat", "crown": 0.1, "brim": 0.04, "color": "#2a2a30" } ], "hands": { "right": { "at": [0.10, 1.22, 0.24], "grip": "fist" } } },
     { "id": "很遠一的傘", "make": "prop", "model": "傘", "hold": { "of": "很遠一.hand.R", "upright": 0.97 } },
     { "id": "馬", "make": "horse", "path": "馬車路", "start": 12.6, "speed": 1.2, "color": "#4a3020", "bridle": true },
     { "id": "馬車", "make": "prop", "model": "車身", "path": "馬車路", "start": 9.4, "speed": 1.2, "parts": [ { "model": "車輪", "at": [0.78, 0.63, 0.45], "roll": 0.63 }, { "model": "車輪", "at": [-0.78, 0.63, 0.45], "roll": 0.63 } ] },
-    { "id": "車夫", "name": "車夫", "make": "human", "on": "馬車", "at": [0, 1.0, 0.9], "pose": "sit", "seat": 0.62, "seed": 41, "height": 1.72, "body": { "sex": "male" }, "hairStyle": "none", "wear": [ { "kind": "trousers", "color": "#2a2c30" }, { "kind": "coat", "color": "#24262c", "open": false }, { "kind": "hat", "crown": 0.16, "brim": 0.05, "color": "#16181c" } ] }
+    { "id": "車夫", "name": "車夫", "make": "human", "on": "馬車", "at": [0, 1.0, 0.9], "pose": "sit", "seat": 0.62, "seed": 41, "height": 1.72, "body": { "sex": "male" }, "hairStyle": "none", "wear": [ { "kind": "trousers", "color": "#2a2c30" }, { "kind": "coat", "color": "#24262c", "open": false }, { "kind": "shoes", "color": "#1a1816" }, { "kind": "hat", "crown": 0.16, "brim": 0.05, "color": "#16181c" } ] }
   ],
   "shots": [
     { "name": "路口", "from": 0, "to": 2.5, "keys": [ { "t": 0, "at": [-3.2, 1.5, -2.2], "look": [-6.2, 3.4, -30], "fov": 44 }, { "t": 2.5, "at": [-3.3, 1.5, -3.1], "look": [-6.2, 3.4, -30], "fov": 44 } ] },

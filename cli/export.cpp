@@ -33,7 +33,7 @@ std::string sizeText(f64 n) { return n < 1e6 ? strf("%.0f KB", n / 1e3) : strf("
 // 影片旁邊的 walk/（pack 的結果）→ 一個 .i2m
 bool makeScene(const std::string& film, const Args& a, const std::string& out, Parcel& p, std::string* err) {
     const std::string dir = a.str("dir", joinPath(dirOf(film), "walk")), at = joinPath(dir, "data/scene.json"); if (!fileExists(film)) { *err = "找不到影片：" + film; return false; } if (!readFile(at, p.list)) { *err = "還沒打包過。先執行：img2movie pack " + film; return false; }
-    if (changedAt(film) > changedAt(at) + 1) LOG("提醒：%s 在打包之後又改過。要用新的內容，先重新執行 img2movie pack", film.c_str());
+    if (changedAt(film) > changedAt(at) + 1) LOG("提醒：%s 的檔案時間比打包的結果新。內容有改過的話，先重新執行 img2movie pack", film.c_str());
     std::string e; const Json L = Json::parse(p.list, &e); if (!e.empty()) { *err = "目錄壞了：" + e; return false; } while (!p.list.empty() && strchr(" \n\r\t", p.list.back())) p.list.pop_back();
     p.id = a.str("id", makeId(folderName(film))); if (!goodId(p.id)) { *err = "--id 只能用小寫英文、數字和減號，最多 40 個字"; return false; } p.title = a.str("title", L.str("title", "")); if (p.title.empty()) p.title = p.id; p.about = a.str("about"); std::map<std::string, u32> have; for (auto& q : L["pieces"].a) if (have.emplace(q[3].str(), (u32)q[4].num()).second) p.pieces.push_back({q[3].str(), (u32)q[4].num()});
     std::string cover; if (!a.has("no-cover")) {

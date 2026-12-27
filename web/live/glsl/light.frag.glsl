@@ -37,7 +37,7 @@ vec3 fogAt(ivec2 px, float L) {
     return s.rgb / s.a;
 }
 void main() {
-    ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tDepth, px, 0).r; vec2 uv = gl_FragCoord.xy * uRes.zw; vec3 P = worldAt(uv, z), o = uCam.xyz, V = normalize(o - P); float dist = distance(P, o); vec3 c;
+    ivec2 px = ivec2(gl_FragCoord.xy); float z = texelFetch(tDepth, px, 0).r; vec2 uv = gl_FragCoord.xy * uRes.zw; vec3 P = worldAt(uv, z), o = uCam.xyz, V = normalize(o - P); float dist = distance(P, o), noisy = 0.0; vec3 c;
     if (z >= 1.0) { c = skyL(-V); float open = uSkyX.x + uSkyX.y > 0.0 ? textureLod(tSkyA, skyUV(-V), 0.0).r : 0.0; if (open > 0.0) { if (uSkyX.x > 0.0) c += starL(-V, uMisc.x) * uSkyX.x * open; if (uSkyX.y > 0.0 && dot(V, uSun.xyz) < 0.0) c += uSunE.rgb * open / (PI * uSun.w * uSun.w) * (1.0 - smoothstep(uSun.w - uMisc.x * 0.5, uSun.w + uMisc.x * 0.5, length(cross(V, uSun.xyz)))); } float m = max(c.r, max(c.g, c.b)), k = 8.0 / uMisc.z; if (m > k) c *= k / m; dist = uFogB.w; }
     else {
         vec4 a = texelFetch(tA, px, 0), n = texelFetch(tNr, px, 0); vec3 diff = a.rgb * a.rgb, N = octDec(n.xy * 2.0 - 1.0), L = uSun.xyz; int cls = int(n.w * 3.0 + 0.5); if (cls == 3) c = texelFetch(tE, px, 0).rgb; else { float rough = n.z, nl = dot(N, L), nv = max(1e-3, dot(N, V)), rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); vec3 Ng = cls == 1 ? N : flatN(px, z, P, N); vec3 F0 = vec3(cls == 1 ? 0.035 : a.a / 8.0); bool mine = false;      // mine：人物身上的亮面（鞋子、珠子、牙齒），周圍擋多少已經算在光裡
@@ -50,7 +50,7 @@ void main() {
 #ifdef GLOSS
         if (gloss && nl > 0.0) vis = sunFlat(P, Ng, rnd, 8, 14);      // 金屬沒有漫射光，反光也要看影子
 #endif
-        if (vis > 0.0) vis *= castVis(P, nl > 0.0 ? N : -N, rnd, 5, 7, 0.0); float ao = cls == 1 || mine ? 1.0 : min(texture(tAO, uv).r, under(P, N, vis)); /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * (DBG == 5 && cls == 2 ? 0.0 : ao);
+        if (vis > 0.0) vis *= castVis(P, nl > 0.0 ? N : -N, rnd, 5, 7, false); float ao = cls == 1 || mine ? 1.0 : min(texture(tAO, uv).r, under(P, N, vis)); /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * (DBG == 5 && mine ? 0.0 : ao);
 #ifdef LAMPS
         for (int k = 0; k < int(uLampN.x); k++) {
             vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; float n2 = dot(N, L2); vec3 D2 = n2 > 0.0 ? diff * (n2 / PI) : tr * (-n2 / PI), S2 = n2 > 0.0 ? shine(F0, sqrt(al * al + sq(uLamp[k].at.w * 0.5 / dl)), N, V, L2, n2, nv) : vec3(0.0); vec3 e = E * (DBG == 4 ? D2 : DBG == 5 ? S2 : D2 + S2);      // 燈是一顆球，不是一個點：反光照它看起來多大散開
@@ -58,7 +58,9 @@ void main() {
         }
 #endif
 #ifdef GLOSS
-        if (gloss && DBG != 4) c += mirror(P, N, N, V, rough, open, vec2(rnd, ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0)))) * envSpec(F0, rough, nv);
+        if (gloss && DBG != 4) {                                              // 畫面上找到的那幾成，要把先加進去的烘好的光拿掉：金屬整格都是它；別的照「漫射和反光收到的光一樣亮」拆
+            float near = mine ? 1.0 : envNear(P); vec3 sp = envSpec(F0, rough, nv); vec4 m = mirror(P, N, N, V, rough, open * near, vec2(rnd, ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0))), mine ? RAYS : 1); c += m.rgb * sp; if (mine) noisy = 0.25 + 0.75 * sat(mirrorErr * luma(sp) * 60.0 / max(1e-4, luma(c)) - 0.2); sp *= 1.0 - near; c -= texelFetch(tE, px, 0).rgb * ao * sp / max(diff + sp, vec3(1e-4)) * m.a;
+        }
 #endif
 #if DBG == 7
         c = vec3(vis);                                                        // 只看照不照得到太陽
@@ -73,5 +75,5 @@ void main() {
     { vec4 a = texelFetch(tA, px, 0); vec3 A = a.rgb * a.rgb; if (int(texelFetch(tNr, px, 0).w * 3.0 + 0.5) == 2 && a.a > 0.97) A = vec3(1.0); if (int(texelFetch(tNr, px, 0).w * 3.0 + 0.5) == 1) { vec3 col = A / max(0.05, 1.0 - a.a * 0.45); A += pow(col, vec3(0.82)) * vec3(1.10, 1.08, 0.45) * a.a; } A = max(A, vec3(0.012)); oC = vec4(DBG == 1 ? A : DBG == 4 ? c / A * 0.18 : DBG == 2 ? octDec(texelFetch(tNr, px, 0).xy * 2.0 - 1.0) * 0.5 + 0.5 : c, 1.0); return; }
 #endif
     { float L = max(1e-3, min(dist, uFogB.w)), a = fogA(fogOD(o, -V, L)); c = c * (1.0 - a) + fogAt(px, L) * a; }
-    oC = vec4(max(c, vec3(0.0)), 1.0);
+    oC = vec4(max(c, vec3(0.0)), 1.0 + noisy);                                // a：1；會動的亮面是 1.25 到 2，越大表示倒影的那幾條差越多（taa.frag 看）
 }

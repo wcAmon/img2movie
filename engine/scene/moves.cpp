@@ -16,6 +16,39 @@ std::string cm(f32 m) { return strf("%.0f 公分", m * 100); }
 std::string sec(int i) { return strf("第 %.1f 秒", i / FPS); }
 bool isPerson(const Actor& a) { Xf q, h; return a.where("LeftToeBase", 0, &q) && a.where("head", 0, &h) && dist(q.p, h.p) > 0.1f; }      // 沒有腳的角色，問哪一點都回同一個地方
 int facing(const Xf& x) { const Vec3 f = x.dir(Vec3(0, 0, -1)); return (int)lroundf(atan2f(-f.x, -f.z) / DEG); }      // 和檔案裡的 turn 一樣算
+// 身體當成幾節兩頭圓的橢圓柱：p 到 q 是中軸，a、b、c 是往右、往前、沿著軸各圓出去多少。手和小腿不算：牽手、搭肩、擁抱、扶著本來就會碰到
+struct Limb { Vec3 p, q, a, b, c; };
+struct Body { const Actor* who = nullptr; bool person = false; std::vector<Limb> x; const Limb* limb(int i) const { return &x[(size_t)i * 2]; } };      // 每一格兩節：人是軀幹、大腿；馬是身體、脖子
+f32 overlap(const Limb& A, const Limb& B) {      // 最少要推開多遠才分得開；負的是還隔著。兩節在每一個方向上都疊到，才是真的疊到
+    static const std::vector<Vec3> dirs = [] { std::vector<Vec3> d; for (int i = 0; i < 240; i++) { const f32 y = 1 - (i + 0.5f) / 120, r = sqrtf(1 - y * y), a = (f32)i * 2.39996f; d.push_back(Vec3(r * cosf(a), y, r * sinf(a))); } return d; }();
+    auto far = [](const Limb& l, Vec3 n) { return mmax(dot(l.p, n), dot(l.q, n)) + sqrtf(sq(dot(l.a, n)) + sq(dot(l.b, n)) + sq(dot(l.c, n))); };
+    f32 d = 1e9f; for (Vec3 n : dirs) if ((d = mmin(d, far(A, n) + far(B, n * -1.0f))) < 0) break; return d;
+}
+f32 overlap(const Limb* A, const Limb* B) { return len2(A[0].p - B[0].p) > 9 ? -1 : mmax(overlap(A[0], B[0]), mmax(overlap(A[0], B[1]), overlap(A[1], B[0]))); }
+f32 apart(const Limb* A, const Limb* B) {      // 兩條中軸最近的地方離多遠
+    f32 d = 1e9f; for (int k = 0; k < 3; k++) { const Limb &l = A[k == 2], &m = B[k == 1]; const Vec3 e = m.q - m.p; for (int i = 0; i <= 16; i++) { const Vec3 x = lerp(l.p, l.q, (f32)i / 16); d = mmin(d, dist(x, m.p + e * msat(dot(x - m.p, e) / mmax(1e-6f, len2(e))))); } } return d;
+}
+Body personBody(const Track& t) {
+    Body b; b.who = t.a; b.person = true; b.x.resize((size_t)t.n * 2); const f32 s = dist(t.p(0, HIPS), t.p(0, HEAD)) / 0.62f; const Vec3 X(1, 0, 0), Z(0, 0, -1);
+    for (int i = 0; i < t.n; i++) {
+        const Xf &H = t.at(i, HIPS), &C = t.at(i, CHEST); const Vec3 r = norm(H.dir(X) + C.dir(X)), f = norm(H.dir(Z) + C.dir(Z)), knee = (t.p(i, KNEEL) + t.p(i, KNEER)) * 0.5f, w = H.dir(X);
+        b.x[(size_t)i * 2] = {H.p, lerp(C.p, t.p(i, HEAD), 0.35f), r * (0.15f * s), f * (0.14f * s), norm(C.p - H.p) * (0.08f * s)};
+        b.x[(size_t)i * 2 + 1] = {H.p, knee, w * (0.13f * s), norm(cross(w, norm(knee - H.p))) * (0.08f * s), Vec3()};
+    }
+    return b;
+}
+// 面對面貼著：擁抱的時候胸口會擠扁、上身會往前靠，多讓 5 公分才不會亂報
+bool facingEach(const Body& a, const Body& b, int i) { const Limb &x = *a.limb(i), &y = *b.limb(i); return a.person && b.person && dot(norm(x.b), norm(y.b)) < -0.5f && dot(norm(xz(y.p - x.p)), norm(x.b)) > 0.5f; }
+bool isHorse(const Actor& a) { Xf q, h; return a.where("withers", 0, &q) && a.where("hoof.FR", 0, &h) && dist(q.p, h.p) > 0.5f; }
+Body horseBody(const Actor& a, int n) {
+    Body b; b.who = &a; b.x.resize((size_t)n * 2);
+    parallelFor((size_t)n, [&](size_t i) {
+        Xf r, k, h; const f32 t = (f32)i / FPS; a.where("root", t, &r); a.where("neck1", t, &k); a.where("poll", t, &h); const Vec3 R = r.dir(Vec3(1, 0, 0)), U = r.dir(Vec3(0, 1, 0)), ax = norm(k.p - r.p), nk = norm(h.p - k.p);
+        b.x[i * 2] = {r.p - U * 0.17f, lerp(r.p, k.p, 0.7f) - U * 0.17f, R * 0.27f, U * 0.30f, ax * 0.33f}; b.x[i * 2 + 1] = {k.p, h.p, R * 0.09f, norm(cross(R, nk)) * 0.13f, Vec3()};
+    }, 8);
+    return b;
+}
+bool leansOn(const Actor* a, const Actor* b) { std::vector<const Actor*> go{a}; for (size_t i = 0; i < go.size() && i < 32; i++) go[i]->leans(go); return std::find(go.begin() + 1, go.end(), b) != go.end(); }      // 隔著一層也算（坐在騎馬的人身上）
 }  // namespace
 
 std::vector<std::string> walksOf(const Film& F) {
@@ -53,7 +86,7 @@ std::vector<std::string> checkMoves(const Film& F, int* people) {
             for (int k = 0; k < NPT; k++) { const f32 v = step(i, k); if (v < 0.04f) continue; const f32 s = v - 3 * mmax(mmax(step(i - 2, k), step(i - 3, k)), mmax(step(i + 2, k), step(i + 3, k))); if (s > b) b = s, bk = k; }
             if (b > 0.04f) { out.push_back(who + sec(i) + PT[bk][1] + "突然跳了 " + cm(step(i, bk)) + "。兩段動作差太多、混合太短：blend 寫 0.35 以上，或中間夾一段 idle"); last = i; }
         }
-        for (int i = 1, on = 0; i < N; i++) { const bool fast = !t.rides && len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS > 4.5f && !cut[(size_t)i]; if (fast && !on) out.push_back(who + sec(i) + strf("整個人用每秒 %.0f 公尺移動", len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS) + "。要瞬間換地方，就在換鏡頭的同一秒換，那一段寫 \"blend\": 0"); on = fast; }
+        for (int i = 1, on = 0; i < N; i++) { const bool fast = !t.rides && len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS > 4.5f && !cut[(size_t)i]; if (fast && !on) out.push_back(who + sec(i) + strf("整個人用每秒 %.0f 公尺移動", len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS) + "。那一段的 at 是相對於角色的 [右, 前]，要接著上一段的地方就不要寫 at；真的要瞬間換地方，在換鏡頭的同一秒換，寫 \"blend\": 0"); on = fast; }
         // 腳：貼著地卻一直在平移＝打滑；陷進地裡；兩隻腳都懸空
         if (!t.rides) {
             auto high = [&](int i, int k) { const Vec3 q = t.p(i, k); return q.y - F.world.floor(q.x, q.z, q.y); };
@@ -96,8 +129,16 @@ std::vector<std::string> checkMoves(const Film& F, int* people) {
             }
         }
     }
-    for (size_t a = 0; a < T.size(); a++) for (size_t b = a + 1; b < T.size(); b++) for (int i = 0, c = 0; i < N; i++) {
-        const Vec3 d = T[a].p(i, HIPS) - T[b].p(i, HIPS); c = len(xz(d)) < 0.22f && fabsf(d.y) < 0.5f ? c + 1 : 0; if (c == 4) { out.push_back(T[a].a->id + "、" + T[b].a->id + "：" + sec(i - 3) + "兩個人疊在一起"); break; }
+    // 兩個身體疊在一起：每一對、每一格都量，從疊到最深的那一段說起
+    std::vector<Body> B; for (auto& t : T) B.push_back(personBody(t)); for (auto& a : F.actors) if (isHorse(*a)) B.push_back(horseBody(*a, N));
+    for (size_t a = 0; a < B.size(); a++) for (size_t b = a + 1; b < B.size(); b++) {
+        if (leansOn(B[a].who, B[b].who) || leansOn(B[b].who, B[a].who)) continue;      // 騎著、抱在身上的本來就貼著
+        struct Run { int from, to, at; f32 deep; }; Run r{}, best{}; int runs = 0;
+        for (int i = 0, c = 0; i <= N; i++) {
+            const f32 d = i < N ? overlap(B[a].limb(i), B[b].limb(i)) : 0;
+            if (d > (i < N && facingEach(B[a], B[b], i) ? 0.08f : 0.03f)) { if (!c++) r = {i, i, i, d}; r.to = i; if (d > r.deep) r.deep = d, r.at = i; } else { if (c >= 4) { runs++; if (r.deep > best.deep) best = r; } c = 0; }
+        }
+        if (runs) out.push_back(B[a].who->id + "、" + B[b].who->id + "：" + strf("第 %.1f–%.1f 秒身體疊在一起，最多 ", best.from / FPS, best.to / FPS) + cm(best.deep) + strf("（第 %.1f 秒，中心只離 ", best.at / FPS) + cm(apart(B[a].limb(best.at), B[b].limb(best.at))) + "）" + (runs > 1 ? strf("，另外還有 %d 次", runs - 1) : "") + "。把其中一個的 at 或路線移開；要坐在、抱在對方身上就寫 on");
     }
     return out;
 }

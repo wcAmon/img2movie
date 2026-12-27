@@ -16,9 +16,10 @@ const ROWS = /^\s*(select|with|values|explain)\b|\breturning\b/i;
 
 export function openD1(file, { wal = true, over = () => false } = {}) {      // over：這個 callback 的時間用完了沒有。用完了，平台連查詢都不讓做
   const raw = new DatabaseSync(file);
+  raw.exec(`PRAGMA max_page_count = ${DB_LIMITS.size / 4096}`);      // 平台就是這樣擋 50 MB 的：滿了，寫進去的那一句會出錯
   raw.exec("PRAGMA busy_timeout = 3000"); if (wal) raw.exec("PRAGMA journal_mode = WAL");      // 同一個檔會有兩個行程開著：server.js 那邊和測試這邊
-  // 這個 callback 用掉多少：roomhost 在每個 callback 開始前歸零
-  const use = { queries: 0, ms: 0, slow: 0, enabled: true };
+  // 這個 callback 用掉多少：engine.mjs 在每個 callback 開始前歸零。rows、chars：拿回來幾列、進出幾個字（engine.mjs 的時鐘用）
+  const use = { queries: 0, rows: 0, chars: 0, ms: 0, slow: 0, enabled: true };
   const err = (m) => new Error("db: " + m);
 
   function check(sql, args) {
@@ -45,6 +46,7 @@ export function openD1(file, { wal = true, over = () => false } = {}) {      // 
       if (ROWS.test(sql)) results = st.all(...a).map(sorted);
       else { const r = st.run(...a); changes = Number(r.changes); last = Number(r.lastInsertRowid); }
     } catch (e) { throw err(String(e && e.message ? e.message : e)); }
+    const letters = (v) => { if (typeof v === "string") use.chars += v.length; }; use.rows += results.length; args.forEach(letters); for (const r of results) for (const k in r) letters(r[k]);
     const ms = cpuNow() - t0;
     use.ms += ms;
     if (ms > DB_LIMITS.queryMs) use.slow++;
@@ -92,7 +94,7 @@ export function openD1(file, { wal = true, over = () => false } = {}) {      // 
   };
   return {
     db, use,
-    reset() { use.queries = 0; use.ms = 0; use.slow = 0; },
+    reset() { use.queries = use.rows = use.chars = use.ms = use.slow = 0; },
     // 測試和檢查用：不算進限制
     query(sql, ...args) { const st = raw.prepare(sql); return ROWS.test(sql) ? st.all(...args) : st.run(...args); },
     size() { const r = raw.prepare("SELECT page_count * page_size AS n FROM pragma_page_count(), pragma_page_size()").get(); return Number(r.n); },

@@ -29,7 +29,7 @@ std::string fillPage(const std::string& t, const std::map<std::string, std::stri
     std::string o; size_t i = 0; for (;;) { const size_t a = t.find("{{", i); if (a == std::string::npos) return o + t.substr(i); const bool raw = t.compare(a, 3, "{{{") == 0; const char* end = raw ? "}}}" : "}}"; const size_t n = raw ? 3 : 2, b = t.find(end, a); if (b == std::string::npos) return o + t.substr(i); o += t.substr(i, a - i); const auto it = v.find(t.substr(a + n, b - a - n)); if (it != v.end()) o += raw ? it->second : esc(it->second); i = b + n; }
 }
 std::string lengthText(f64 s) { const int n = s > 0 && s < 1e6 ? (int)(s + 0.5) : 0; return strf("%d:%02d", n / 60, n % 60); }
-std::string sizeText(u64 b) { return b < 1000000 ? strf("%.0f KB", (f64)b / 1e3) : b < 1000000000 ? strf("%.1f MB", (f64)b / 1e6) : strf("%.2f GB", (f64)b / 1e9); }
+std::string sizeText(u64 b) { return b < 999500 ? strf("%.0f KB", (f64)b / 1e3) : b < 1000000000 ? strf("%.1f MB", (f64)b / 1e6) : strf("%.2f GB", (f64)b / 1e9); }
 
 Site::~Site() { { std::lock_guard<std::mutex> l(mu); stop = true; } cv.notify_all(); if (worker.joinable()) worker.join(); }
 bool Site::open(const SiteOpt& o, std::string* err) {
