@@ -13,9 +13,9 @@ void castPut(vec3 D, vec3 S, vec3 diff, vec3 N, float rough, float rnd, vec4 pre
 }
 // n：沒有細部凹凸的法線；e0：空間光點說這個方向有多亮；E1、E2：看著的這一面、另一面實際照到的天空光和反彈光
 void litOut(Surf s, vec3 V, vec3 n, Lv l, vec3 e0, vec3 E1, vec3 E2, float rnd, vec4 prev) {
-    vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; vec3 off = dot(s.Ng, L) > 0.0 ? s.Ng : -s.Ng;
+    vec3 L = uSun.xyz, D, S; directEval(s, V, L, D, S); float vis = 0.0; bool skin = s.kind == K_SKIN; vec3 off = skin ? n : s.Ng; if (dot(off, L) < 0.0) off = -off;
     if (max(max(D.r, D.g), D.b) + max(max(S.r, S.g), S.b) > 1e-5) {
-        vis = castVis(s.P, off, rnd, 5, 8, 0.0);
+        vis = castVis(s.P, skin ? n : off, rnd, 5, 8, skin);
 #ifdef VEIL
         vis *= veil(s.P);
 #endif
