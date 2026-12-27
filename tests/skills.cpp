@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <set>
 
+#include "../engine/anim/take.h"
+#include "../engine/gen/body.h"
 #include "../engine/gen/model.h"
 #include "../engine/gfx/render.h"
 #include "../engine/live/gather.h"
 #include "../engine/scene/film.h"
+#include "../engine/scene/measure.h"
 #include "../engine/scene/moves.h"
 #include "test.h"
 
@@ -117,6 +120,30 @@ TEST(manual_heads, "手冊 每份 skill 開頭都有名字和什麼時候用") {
         CHECK(t.rfind("---\n", 0) == 0 && z != std::string::npos, "%s 開頭沒有 --- 區塊", nm.c_str()); CHECK(h.find("\nname: " + nm + "\n") != std::string::npos, "%s 的 name 要和資料夾一樣", nm.c_str()); const size_t d = h.find("\ndescription: "); CHECK(d != std::string::npos && h.size() - d > 80, "%s 的 description 太短", nm.c_str()); CHECK(t.size() < 24000, "%s 太長了（%zu 位元組）：細節放到另一個檔案", nm.c_str(), t.size());
     }
     CHECK(n >= 1);
+}
+
+TEST(camera_solve, "對鏡頭 圖上量幾樣東西就算得出鏡頭；量到的決定不了視角時會說") {
+    struct T { f32 h, p, f; }; for (auto t : {T{1.62f, 2, 38}, T{2.6f, 16, 33}, T{1.2f, -4, 55}, T{9, 35, 45}}) for (int mode = 0; mode < 4; mode++) {
+        MeasuredCam c, o; c.high = t.h; c.pitch = t.p; c.fov = t.f; Measure q; q.w = 1280; q.h = 970; const f32 z0 = t.h / tanf((t.p + t.f * 0.42f) * DEG); auto px = [&](Vec3 v, f32* x, f32* y) { CHECK(project(c, q.w, q.h, v, x, y)); };
+        for (auto v : {Vec3(-0.3f, 1.2f, 1.7f), Vec3(0.4f, t.p > 20 ? 1.6f : 3, 1.7f), Vec3(0.9f, 2, 2.05f)}) { Measure::Thing a; a.tall = v.z; f32 d; px(Vec3(v.x * t.h, 0, -v.y * z0), &a.x, &a.foot); px(Vec3(v.x * t.h, v.z, -v.y * z0), &d, &a.top); q.things.push_back(a); }
+        if (mode == 1 || mode == 2) { Measure::Quad s; s.square = mode == 1; const f32 a = 0.5f * t.h; const Vec3 u(1.6f * a, 0, -0.4f * a), n = Vec3(u.z, 0, -u.x) * (mode == 1 ? 1 : 1.5f), v0(-a, 0, -z0 * 1.3f); int i = 0; for (auto v : {v0, v0 + u, v0 + u + n, v0 + n}) px(v, &s.x[i], &s.y[i]), i++; q.quads.push_back(s); }
+        if (mode == 3) { Measure::Gap g; g.len = z0; px(Vec3(0, 0, -z0 * 1.2f), &g.x0, &g.y0); px(Vec3(0, 0, -z0 * 2.2f), &g.x1, &g.y1); q.gaps.push_back(g); }
+        std::string e; CHECK(solveCamera(q, &o, &e), "%s", e.c_str()); const std::string at = strf("高 %.1f 低頭 %.0f fov %.0f、第 %d 種量法", t.h, t.p, t.f, mode);
+        if (mode == 0) { CHECK(o.dFov > 5, "%s：只有站直的東西，應該要說視角不準（說 ±%.1f）", at.c_str(), o.dFov); continue; }      // 站直的東西：多高只跟鏡頭高度和地平線有關，視角怎麼寫都對得上
+        CHECK(fabsf(o.high / t.h - 1) < 0.03f && fabsf(o.pitch - t.p) < 0.4f && fabsf(o.fov - t.f) < 1.2f, "%s：算成 高 %.2f 低頭 %.1f fov %.1f", at.c_str(), o.high, o.pitch, o.fov); Vec3 g; CHECK(groundAt(o, q.w, q.h, q.things[0].x, q.things[0].foot, &g) && len(g - Vec3(-0.3f * t.h, 0, -1.2f * z0)) < 0.04f * z0 && fabsf(tallAt(o, q.w, q.h, q.things[2]) - 2.05f) < 0.05f, "%s：東西的位置或高度不對", at.c_str());
+    }
+}
+
+// 內建片段兩兩接起來：腳站的地方不一樣時，要抬起來跨過去，不是貼著地滑過去
+TEST(take_steps, "動作 兩段接起來，腳是跨過去的；走路的片段停在正前方") {
+    GenCtx c; BodyShape b; b.build(c, J(R"({"height":1.72,"seed":5,"body":{"sex":"male"}})"), "p"); Skeleton sk; b.skeleton(sk); World w; const f32 TOE = sk.b[HB_TOEL].at.y; int far_ = 0, n = 0; f32 worst = 0;
+    auto toes = [&](const Take& T, f32 t, Vec3* o) { Take::Frame s; T.at(t, s); Xf x[30]; for (int j = 0; j < 30; j++) { const int p = sk.b[(size_t)j].parent; x[j] = p < 0 ? Xf(s.hip, s.q[0]) : Xf(x[p].pt(sk.b[(size_t)j].at - sk.b[(size_t)p].at), norm(x[p].q * s.q[j])); } o[0] = x[HB_TOEL].p + s.fix[0]; o[1] = x[HB_TOER].p + s.fix[1]; };
+    struct C { const char* n; f32 L; }; for (auto p : {C{"idle", 8}, C{"talk", 8}, C{"wave", 5}, C{"clap", 5}, C{"dance", 8}, C{"pickup", 6}, C{"stroll", 8}, C{"walk", 8}}) for (auto q : {"idle", "talk", "wave", "bow", "pickup", "stroll", "walk"}) {
+        w.duration = p.L + 2; const f32 t0 = p.L - 0.4f; Take T; CHECK(T.load(c, J(strf("{\"motion\":[{\"t\":0,\"clip\":\"%s\"},{\"t\":%g,\"clip\":\"%s\"}]}", p.n, t0, q).c_str()), w, sk, "x")); f32 run[2] = {}, best = 0; Vec3 a[2]; toes(T, t0 - 0.2f, a);
+        for (int i = 1; i <= 34; i++) { Vec3 e[2]; toes(T, t0 - 0.2f + (f32)i / 24, e); for (int m = 0; m < 2; m++) { const f32 v = len(xz(e[m] - a[m])); run[m] = e[m].y < TOE + 0.03f && v * 24 > 0.12f && v * 24 < 1.5f ? run[m] + v : 0; best = mmax(best, run[m]); a[m] = e[m]; } } n++; far_ += best > 0.09f; worst = mmax(worst, best); CHECK(best < 0.14f, "%s → %s：腳貼著地滑了 %.0f 公分", p.n, q, best * 100);
+    }
+    CHECK(far_ <= 2, "%d 對裡有 %d 對滑超過 9 公分（最多 %.0f 公分）", n, far_, worst * 100);
+    for (auto p : {C{"stroll", 8}, C{"walk", 8}, C{"run", 5}}) { w.duration = p.L; Take T; CHECK(T.load(c, J(strf("{\"motion\":\"%s\"}", p.n).c_str()), w, sk, "x")); Take::Frame a, e; T.at(0, a); T.at(p.L, e); CHECK(fabsf(e.mid.x - a.mid.x) < 0.1f && a.mid.z - e.mid.z > 5, "%s 停在 右 %.2f、前 %.2f", p.n, e.mid.x - a.mid.x, a.mid.z - e.mid.z); }
 }
 
 // ── check --motion：該抓的抓得到，好的動作不亂報
