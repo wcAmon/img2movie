@@ -61,6 +61,15 @@ TEST(f_moves2, "臉 表情 成年男 1–4：眼皮閉合、眼球不穿出來�
 TEST(f_moves3, "臉 表情 男童、女童：眼皮閉合、眼球不穿出來、大笑看得到牙齒、68 個表情的幅度") { moves({"boy-1", "boy-2", "girl-1", "girl-2"}); }
 TEST(f_moves4, "臉 表情 老男、老女：眼皮閉合、眼球不穿出來、大笑看得到牙齒、68 個表情的幅度") { moves({"oldman-1", "oldman-2", "oldwoman-1", "oldwoman-2"}); }
 
+TEST(f_lids, "臉 眼睛改寬、睜大、臉改窄以後，原本貼在眼球外面的眼皮還在外面") {
+    if (!lib()) return; const BodyBase& B = *BodyBase::get(); GenCtx c;
+    struct K { const char *from, *sizes; }; for (const K& k : {K{"", R"("eyeOpen":0.6,"eyeWidth":2.9)"}, K{"woman-2", R"("eyeWidth":3.3,"eyeOpen":1.15)"}, K{"man-1", R"("width":12.4,"eyeWidth":3.2)"}, K{"boy-2", R"("eyeOpen":1.15,"eyeWidth":3.0)"}}) {
+        const std::string f = *k.from ? strf("\"from\":\"%s\"", k.from) : std::string(); BodyShape a, b; if (!shape(a, "{\"face\":{" + f + "}}", c) || !shape(b, "{\"face\":{" + f + (f.empty() ? "" : ",") + k.sizes + "}}", c)) return;
+        auto room = [&](const BodyShape& s, bool right) { const Vec3 e = s.rawJ[right ? HB_EYER : HB_EYEL]; const auto ball = eyeProfile(B, s.raw, right, e); std::vector<f32> g(B.head.size(), 9.0f); for (size_t h = 0; h < g.size(); h++) { const u32 v = B.head[h]; if (B.mat[v] != BodyBase::SKIN || (B.mean[v].x > 0) != right) continue; const Vec3 q = s.raw[v] - e; const f32 l = len(q), an = acosf(mclamp(-q.z / l, -1.0f, 1.0f)); if (l < 1.5f * ball[30] && an < 70 * DEG) g[h] = l - eyeRadius(ball, an); } return g; };
+        int near = 0, in = 0; f32 most = 0; for (bool right : {true, false}) { const auto g0 = room(a, right), g1 = room(b, right); for (size_t h = 0; h < g0.size(); h++) if (g0[h] < 9 && g0[h] > 0.0002f && g1[h] < 9) { near++; in += g1[h] < -0.00005f; most = mmin(most, g1[h]); } }
+        CHECK(near > 200 && in == 0, "%s{%s}：%d 個點有 %d 個陷進眼球，最深 %.2f 公釐", k.from, k.sizes, near, in, -most * 1000); }
+}
+
 TEST(f_pick, "臉 沒寫 face.from：照性別、年紀從同一類挑兩張混合；同一個 seed 永遠一樣，不同的人不一樣") {
     if (!lib()) return; GenCtx c; const Json none = Json::obj(); auto key = [](const FaceMix& m) { std::string s; for (auto& x : m.of) s += strf("%s %.2f ", x.first->name.c_str(), x.second); return s; };
     struct K { f32 male, age; const char* pre; size_t n; }; for (const K& k : {K{0, 8, "girl-", 2}, K{1, 8, "boy-", 2}, K{0, 30, "woman-", 4}, K{1, 30, "man-", 4}, K{0, 72, "oldwoman-", 2}, K{1, 72, "oldman-", 2}}) {

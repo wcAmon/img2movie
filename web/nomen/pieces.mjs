@@ -1,6 +1,6 @@
 // 收場景的內容：一包切成好幾列，一次問很多列（伺服器一次最多回 64 KiB），到齊了核對雜湊才交出去。
-import { ROW, rowsOf, sizeOf, wideOf, toBytes, nameOf, crate } from "./code.mjs"; import { ask, source, poke, on } from "./net.mjs";
-const want = new Map();
+import { ROW, rowsOf, sizeOf, wideOf, toBytes, nameOf, crate, ALL } from "./code.mjs"; import { ask, source, poke, on } from "./net.mjs";
+const want = new Map(), LEAST = 13000;                                        // LEAST：至少要一則訊息裝得滿
 export const got = { bytes: 0, asked: 0 }, spare = new Map();                  // spare：還沒有人要、伺服器就先送來的（封面、第一眼的開頭）
 
 export function piece(h, bytes, rank = 1) {
@@ -12,16 +12,18 @@ const drop = (w, e) => { want.delete(w.h); w.no(e); };
 export const forget = (rank, but) => { for (const w of [...want.values()]) if (w.rank === rank && w.h !== but) drop(w, new Error("不要了")); };      // 改變主意（例如離開大廳，封面就不急了）
 
 // rank：1 第一眼、2 封面、3 其餘。照這個順序裝，前面的裝不滿就拿後面的補
+let load = ALL;                                                                // 一次要多少：等不到回答就少要一點，順了再加回來
 source(1, () => {
-  let n = 0, full = false; const r = [], mine = [], into = crate();
+  let n = 0, full = false; const r = [], mine = [], into = crate(load);
   for (const w of [...want.values()].sort((a, b) => a.rank - b.rank)) {
     while (w.at < w.rows && w.got[w.at]) w.at++;      // got：0 還沒問、1 問了、2 收到
     for (let s = w.at; s < w.rows && !full;) { if (w.got[s]) { s++; continue; } const a = s; while (s < w.rows && !w.got[s]) { if (n >= 40 || !into(wideOf(sizeOf(w.bytes, s)))) { full = true; break; } n++; w.got[s] = 1; mine.push([w, s]); s++; } if (s > a) r.push([w.h, a, s - a]); if (r.length >= 16) full = true; } if (full) break;
   }
   if (!r.length) return null; got.asked++; const undo = () => { for (const [w, s] of mine) if (w.got[s] === 1) { w.got[s] = 0; w.at = 0; } };
-  return { msg: { op: "get", r }, each: take, ok: () => { const lost = new Set(); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { undo(); poke(); } };
-}, 6);
+  return { msg: { op: "get", r }, each: take, ok: (a) => { const lost = new Set(); if (a.c) load = Math.max(LEAST, load * 0.75); else { load = Math.min(ALL, load * 1.5); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); } undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { load = Math.max(LEAST, load / 2); undo(); poke(); } };      // a.c：伺服器時間不夠，只送了前面的，後面的還有
+}, 8);
 
+on("late", (m) => take(m));                                                    // 等不到、已經再問一次的，後來還是到了：照樣收下
 function take(m) { if (m.t !== "d") return; let at = 0; for (const [h, s, n] of m.r) { const w = want.get(h); if (w) place(w, s, m.d.slice(at, at + n)); at += n; } }
 function place(w, s, d) {
   if (s >= w.rows || w.got[s] === 2 || d.length !== wideOf(sizeOf(w.bytes, s))) return; toBytes(d, w.buf, s * ROW); w.got[s] = 2; w.left--; w.none = 0; got.bytes += sizeOf(w.bytes, s); if (w.left) return;
@@ -30,8 +32,12 @@ function place(w, s, d) {
 
 // 打開一個場景：目錄和自己存的鏡頭。第一眼的前面幾包會跟著一起來
 export async function openScene(id) {
-  const parts = [], cams = []; let many = 0; for (let from = 0, of = 1; from < of;) { let bad = null; await ask({ op: "open", id, from }, (m) => { if (m.t === "no") bad = m; else if (m.t === "list") { parts[m.k] = m.d; of = m.of; from = m.k + 1; } else if (m.t === "cam") cams.push([m.k, m.d]); else if (m.t === "cams") many = m.n; else if (m.t === "d") early(m); }, true); if (bad) throw new Error(bad.why === "NONE" ? "這個場景已經不在了" : "房間的程式出了點問題，等一下再試"); }
-  if (many) await ask({ op: "cams", id }, (m) => { if (m.t === "cam") cams.push([m.k, m.d]); }, true); return { list: JSON.parse(parts.join("")), cams };
+  const parts = [], cams = [], cam = (m) => { if (m.t === "cam") cams.push([m.k, JSON.parse(m.j)]); }; let many = 0, bad = 0;
+  for (let from = 0, of = 1; from < of;) {
+    let no = ""; await ask({ op: "open", id, from }, (m) => { if (m.t === "no") no = m.why; else if (m.t === "list") { parts[m.k] = m.d; of = m.of; from = m.k + 1; } else if (m.t === "cams") many = m.n; else if (m.t === "d") early(m); else cam(m); }, true);
+    if (no === "NONE") throw new Error("這個場景已經不在了"); if (no) { if (++bad > 3) throw new Error("房間的程式出了點問題，等一下再試"); await new Promise((r) => setTimeout(r, 400 * bad)); }
+  }
+  for (let from = 0; many && from >= 0;) { const a = await ask({ op: "cams", id, from }, cam, true); from = a.t === "ok" && a.more > from ? a.more : -1; } return { list: JSON.parse(parts.join("")), cams };
 }
 export function fromRoom(list, ready = () => {}) {                             // ready：第一眼要的包都到了
   const kept = new Map(), times = new Map(); return {      // 先到的先留著等引擎來領；引擎會把內容整塊搬去背景執行緒，同一包用到兩次就要各給一份

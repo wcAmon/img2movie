@@ -34,6 +34,7 @@ bool writePage(const std::string& web, const std::string& out, const std::string
     int n[5] = {}; page = swap(page, "{{title}}", html(title), &n[0]); page = swap(page, "{{walk.html 的樣式}}", walk.substr(a + 7, b - a - 7), &n[1]); page = swap(page, "{{room.css}}", css, &n[2]); page = swap(page, "{{先拿}}", pre, &n[3]); page = swap(page, "{{walk.html 的內容}}", walk.substr(c + 19, e - c - 19), &n[4]); for (int i = 0; i < 5; i++) if (n[i] < 1) { *err = "web/nomen/index.html 少了要填的地方"; return false; }
     makeDirs(joinPath(out, "room")); for (const char* f : PAGE) { std::string s; if (!readFile(joinPath(web, std::string("nomen/") + f), s) || !writeFile(joinPath(out, std::string("room/") + f), s)) { *err = std::string("少了 web/nomen/") + f; return false; } }
     std::string code, server; if (!readFile(joinPath(web, "nomen/code.mjs"), code) || !readFile(joinPath(web, "nomen/server.js"), server)) { *err = "少了 web/nomen/server.js"; return false; } const size_t i = server.find("// @code"), j = i == std::string::npos ? i : server.find('\n', i); if (j == std::string::npos) { *err = "web/nomen/server.js 裡沒有放 code.mjs 的地方"; return false; }
+    const size_t half = code.find("// ── 以下只有頁面用"); if (half == std::string::npos) { *err = "web/nomen/code.mjs 裡沒有「以下只有頁面用」那一行"; return false; } code.resize(half);      // 雜湊那些不給伺服器
     server.replace(i, j - i, noModule("\n" + code)); return writeFile(joinPath(out, "index.html"), page) && writeFile(joinPath(out, "server.js"), server);
 }
 // 引擎：平台不收 .wasm 和 .bin，改寫成文字放在 app/engine.js（房間每一版的網址都不同，檔名不必帶雜湊）

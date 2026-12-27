@@ -34,13 +34,10 @@ description: 把做好的 film.json 變成瀏覽器裡可以走進去、隨時�
 
 ## 二、補背面和看不到的地方
 
-站到走得到的地方，用人的眼睛高度往四個方向各看一張。`--cam` 是「站在哪裡、看著哪裡、視角」：
+站到走得到的地方，用人的眼睛高度往四個方向各看一眼。`--cam` 是「站在哪裡、看著哪裡、視角」，寫幾次就看幾個地方，`--sheet` 拼成一張：
 
 ```sh
-./build/img2movie look 片 --t 4 --quick --cam 0,1.6,0,0,1.6,-10,60 --out out/前.png
-./build/img2movie look 片 --t 4 --quick --cam 0,1.6,0,10,1.6,0,60 --out out/右.png
-./build/img2movie look 片 --t 4 --quick --cam 0,1.6,0,0,1.6,10,60 --out out/後.png
-./build/img2movie look 片 --t 4 --quick --cam 0,1.6,0,-10,1.6,0,60 --out out/左.png
+./build/img2movie look 片 --t 4 --quick --sheet --size 640x400 --cam 0,1.6,0,0,1.6,-10,60 --cam 0,1.6,0,10,1.6,0,60 --cam 0,1.6,0,0,1.6,10,60 --cam 0,1.6,0,-10,1.6,0,60      # 前、右、後、左
 ```
 
 範圍大就在四個角和正中間各做一次。逐張看，照這個次序補：

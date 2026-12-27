@@ -35,6 +35,7 @@ struct FaceFitOpt {
     char up = 0; f32 turn = 0; int px = 900;                                  // 標特徵點那張圖的設定（faceView）
     struct Mark { std::string name; int view; std::vector<Vec2> at; }; std::vector<Mark> marks;      // 名字是底模的點（eye.in.R）或線（lidUp.R、lipOutUp…，給一串點）
     f32 hair = -1;                                                            // 頭髮或帽子有多厚（公尺）；負的＝不知道，頭頂的形狀照臉推算
+    Vec2 hue;                                                                 // 膚色的紅／綠、綠／藍（線性光的 ln）；0＝照臉模的貼圖估。照片量得到的時候用這個，比貼圖準
     f32 asym = 0.25f; bool shape = true, look = true, fresh = false; int steps = 36;      // asym：左右的差異留幾成；shape：要不要做非剛性貼合；look：要不要顏色和細紋；fresh：不拿預設臉當參考（做預設臉自己的時候）
 };
 struct FaceFitResult {

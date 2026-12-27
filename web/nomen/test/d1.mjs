@@ -14,9 +14,9 @@ export const DB_LIMITS = { queries: 50, value: 1048576, answer: 4 * 1048576, que
 const REFUSED = /^\s*(begin|commit|end|rollback|savepoint|release|attach|detach|vacuum|pragma)\b/i;
 const ROWS = /^\s*(select|with|values|explain)\b|\breturning\b/i;
 
-export function openD1(file) {
+export function openD1(file, { wal = true, over = () => false } = {}) {      // over：這個 callback 的時間用完了沒有。用完了，平台連查詢都不讓做
   const raw = new DatabaseSync(file);
-  raw.exec("PRAGMA journal_mode = WAL");
+  raw.exec("PRAGMA busy_timeout = 3000"); if (wal) raw.exec("PRAGMA journal_mode = WAL");      // 同一個檔會有兩個行程開著：server.js 那邊和測試這邊
   // 這個 callback 用掉多少：roomhost 在每個 callback 開始前歸零
   const use = { queries: 0, ms: 0, slow: 0, enabled: true };
   const err = (m) => new Error("db: " + m);
@@ -52,7 +52,7 @@ export function openD1(file) {
     return { results, success: true, meta: { changes, last_row_id: last, duration: ms, rows_read: results.length } };
   }
   function count(n) {
-    if (!use.enabled) throw err("not available here");
+    if (!use.enabled) throw err("not available here"); if (over()) throw err("the callback ran out of time");
     use.queries += n;
     if (use.queries > DB_LIMITS.queries) throw err("too many queries in one callback (" + use.queries + " > " + DB_LIMITS.queries + ")");
   }
