@@ -59,7 +59,7 @@ void main() {
 #endif
 #ifdef GLOSS
         if (gloss && DBG != 4) {                                              // 畫面上找到的那幾成，要把先加進去的烘好的光拿掉：金屬整格都是它；別的照「漫射和反光收到的光一樣亮」拆
-            float near = mine ? 1.0 : envNear(P); vec3 sp = envSpec(F0, rough, nv); vec4 m = mirror(P, N, N, V, rough, open * near, vec2(rnd, ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0))), mine ? RAYS : 1); c += m.rgb * sp; if (mine) noisy = 0.25 + 0.75 * sat(mirrorErr * luma(sp) * 60.0 / max(1e-4, luma(c)) - 0.2); sp *= 1.0 - near; c -= texelFetch(tE, px, 0).rgb * ao * sp / max(diff + sp, vec3(1e-4)) * m.a;
+            float near = mine ? 1.0 : envNear(P); vec3 sp = envSpec(F0, rough, nv); if (!mine && a.a <= 0.97) envDim = ao * texelFetch(tE, px, 0).rgb / max(diff + sp * (1.0 - near), vec3(1e-3)); vec4 m = mirror(P, N, N, V, rough, open * near, vec2(rnd, ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0))), mine ? RAYS : 1); c += m.rgb * sp; if (mine) noisy = 0.25 + 0.75 * sat(mirrorErr * luma(sp) * 60.0 / max(1e-4, luma(c)) - 0.2); sp *= 1.0 - near; c -= texelFetch(tE, px, 0).rgb * ao * sp / max(diff + sp, vec3(1e-4)) * m.a;
         }
 #endif
 #if DBG == 7
