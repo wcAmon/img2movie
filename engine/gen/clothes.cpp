@@ -30,11 +30,13 @@ Json expand(const Json& g) {
         {"jacket", R"({"kind":"top","open":true,"collar":true,"thick":0.008,"fit":0.011,"neck":"v","length":0.84})"}, {"coat", R"({"kind":"robe","open":true,"collar":true,"thick":0.009,"fit":0.014,"length":"knee","neck":"v","flare":0.12,"material":"knit"})"}, {"dress", R"({"kind":"robe","sleeve":"short","fit":"slim","length":"knee","flare":0.24,"neck":"round"})"}, {"shorts", R"({"kind":"pants","length":0.56,"leg":"wide"})"}, {"trousers", R"({"kind":"pants","material":"cotton"})"}, {"jeans", R"({"kind":"pants","material":"denim","color":"#2f4468"})"}, {"sneakers", R"({"kind":"shoes","material":"cotton","color":"#e8e6e0","sole":"#f4f4f0"})"}, {"cap", R"({"kind":"hat","brim":0.075,"frontOnly":1,"crown":0.092,"dome":2.8,"curl":0,"y":0.040,"material":"cotton"})"}, {"beanie", R"({"kind":"hat","brim":0,"crown":0.108,"dome":2.4,"roll":0.034,"y":0.030,"lift":0.012,"material":"knit"})"}};
     auto it = K.find(g.str("kind", "")); if (it == K.end()) return g; std::string err; Json o = Json::parse(it->second, &err); for (size_t i = 0; i < g.k.size(); i++) if (g.k[i] != "kind") o.set(g.k[i], g.a[i]); return o;
 }
-// 領口：高過這條線的布都剪掉。線的高度只看左右位置 x：前中 yF、脖子側邊 yS（這裡離中線 a）、後中 yB；胸口和後頸都接近垂直，用高度切才會乾淨
+// 領口長什麼樣：線的高度只看左右位置 x：前中 yF、脖子側邊 yS（這裡離中線 a）、後中 yB。前面的形狀由它決定；真正剪在哪裡，沒有領子的衣服用下面的 Seam
 struct Neckline {
-    f32 yF = 1.45f, yS = 1.52f, yB = 1.52f, a = 0.08f, z0 = 0.005f, w0 = 0; bool vee = false, high = false;                // high：高領，前低後高的一個斜面。w0：敞開的外套，V 字最下面已經有這麼寬（接著前襟，不會有台階）
+    f32 yF = 1.45f, yS = 1.52f, yB = 1.52f, a = 0.08f, z0 = 0.005f, w0 = 0; bool vee = false, high = false, round = false;                // round：圓領，前面是半個橢圓（底平、兩側直）。high：高領，前低後高的一個斜面。w0：敞開的外套，V 字最下面已經有這麼寬（接著前襟，不會有台階）
     f32 cut(f32 x, bool front, f32* slope = nullptr) const {
-        const f32 b = front ? w0 : 0; x = mmax(0.0f, fabsf(x) - b) / (a - b); f32 H = yS - (front ? yF : yB), k = front ? (vee ? 1.08f : 2.3f) : 2.0f, f = x < 1 ? powf(mmax(x, 1e-4f), k) : 1 + (x - 1) * k; if (slope) *slope = k * powf(mclamp(x, 1e-4f, 1.0f), k - 1) * H / (a - b); return (front ? yF : yB) + H * f + mmax(0.0f, x - 1) * 0.04f; }
+        const f32 b = front ? w0 : 0; x = mmax(0.0f, fabsf(x) - b) / (a - b); const f32 H = yS - (front ? yF : yB);
+        if (round && front && x < 0.995f) { const f32 q = sqrtf(1 - x * x); if (slope) *slope = H * x / (q * a); return yF + H * (1 - q); }
+        const f32 k = front ? (vee ? 1.08f : 2.3f) : 2.0f, f = x < 1 ? powf(mmax(x, 1e-4f), k) : 1 + (x - 1) * k; if (slope) *slope = k * powf(mclamp(x, 1e-4f, 1.0f), k - 1) * H / (a - b); return (front ? yF : yB) + H * f + mmax(0.0f, x - 1) * 0.04f; }
     f32 hole(Vec3 p) const { if (high) { const f32 k = (yB - yF) / 0.11f; return (p.y - yF - k * mclamp(p.z + 0.055f, -0.02f, 0.13f)) / sqrtf(1 + k * k); } f32 s, y = cut(p.x, p.z < z0, &s); return (p.y - y) / sqrtf(1 + s * s); }                // 正的＝在洞裡
 };
 f32 march(const SdfFn& f, Vec3 a, Vec3 b) { f32 lo = 0, hi = 1; for (int i = 0; i < 40; i++) { f32 t = i / 39.0f; if (f(lerp(a, b, t)) < 0) { hi = t; break; } lo = t; } for (int i = 0; i < 16; i++) { f32 m = (lo + hi) * 0.5f; (f(lerp(a, b, m)) < 0 ? hi : lo) = m; } return lo; }      // 從 a 往 b 走，碰到表面的比例
@@ -42,6 +44,38 @@ f32 march(const SdfFn& f, Vec3 a, Vec3 b) { f32 lo = 0, hi = 1; for (int i = 0; 
 std::vector<Vec3> neckCurve(const Neckline& nl, const SdfFn& cloth, int n, f32 skip) {
     std::vector<Vec3> r(241); parallelFor(r.size(), [&](size_t i) { f32 ph = (f32)i / 240 * TAU; Vec3 d(-sinf(ph), 0, -cosf(ph)); f32 lo = nl.yF - 0.004f, hi = 1.62f; Vec3 q; for (int k = 0; k < 22; k++) { f32 y = (lo + hi) * 0.5f; Vec3 o(0, y, nl.z0); f32 t = 0.17f * (1 - march(cloth, o + d * 0.17f, o)); q = o + d * t; (y < nl.cut(q.x, q.z < nl.z0) ? lo : hi) = y; } r[i] = q; }, 4);
     std::vector<f32> L(r.size(), 0); for (size_t i = 1; i < r.size(); i++) L[i] = L[i - 1] + dist(r[i], r[i - 1]); std::vector<Vec3> o; f32 T = L.back(); size_t k = 1; for (int i = 0; i < n; i++) { f32 w = skip + (T - 2 * skip) * i / (n - 1); while (k + 1 < r.size() && L[k] < w) k++; o.push_back(lerp(r[k - 1], r[k], msat((w - L[k - 1]) / mmax(1e-6f, L[k] - L[k - 1])))); } return o;
+}
+// 布面上一條封閉的剪裁線。剪口垂直於布面，量的是「沿著布面離這條線多遠」，所以在哪裡都切得乾淨。
+// 照高度切的話，肩膀上的布幾乎是平的，和切面差不多平行：前後兩段的高度差四公釐，剪口就跳出去一公分多，變成一個鋸齒狀的缺口
+struct Seam {
+    std::vector<Vec3> p, out, up; std::vector<f32> wide; Box3 box;            // 線上的點；在布面裡離開洞的方向；布面朝外的方向。wide：尖角上放寬幾倍，兩邊包的邊才一樣寬
+    bool near(Vec3 q) const { return q.x > box.lo.x && q.y > box.lo.y && q.z > box.lo.z && q.x < box.hi.x && q.y < box.hi.y && q.z < box.hi.z; }
+    f32 hole(Vec3 q) const {                                                  // 正的＝在洞裡
+        f32 best = 1e9f, bt = 0; size_t bi = 0; const size_t n = p.size(); for (size_t i = 0; i < n; i++) { const Vec3 e = p[i + 1 < n ? i + 1 : 0] - p[i], o = q - p[i]; const f32 t = msat(dot(o, e) / len2(e)), d = len2(o - e * t); if (d < best) { best = d; bt = t; bi = i; } }
+        const size_t k = bi + 1 < n ? bi + 1 : 0; return -dot(q - lerp(p[bi], p[k], bt), norm(lerp(out[bi], out[k], bt)));
+    }
+};
+// 封閉的一圈點，從第 0 點開始照等距重新取 n 點
+std::vector<Vec3> evenly(const std::vector<Vec3>& r, size_t n) {
+    const size_t m = r.size(); std::vector<f32> L(m + 1, 0); for (size_t i = 0; i < m; i++) L[i + 1] = L[i] + dist(r[i], r[(i + 1) % m]); std::vector<Vec3> o(n); size_t k = 0; for (size_t i = 0; i < n; i++) { const f32 w = L[m] * (f32)i / (f32)n; while (k + 1 < m && L[k + 1] < w) k++; o[i] = lerp(r[k], r[(k + 1) % m], msat((w - L[k]) / mmax(1e-6f, L[k + 1] - L[k]))); } return o;
+}
+std::shared_ptr<const Seam> neckSeam(const Neckline& nl, const SdfFn& cloth) {
+    // 前半圈照領口的形狀；後半圈從兩邊肩膀繞過後頸，先放在橢圓上再貼到布面。接起來以後沿著布面抹平，V 領的尖端不動
+    const f32 zb = 0.30f * (1 - march(cloth, Vec3(0, nl.yB, 0.30f), Vec3(0, nl.yB, 0))); std::vector<Vec3> r(240);
+    parallelFor(r.size(), [&](size_t i) {
+        const f32 ph = (f32)i / 240 * TAU, c = cosf(ph), s = sinf(ph); if (c < 0) { r[i] = toSurface(cloth, Vec3(-nl.a * s, mlerp(nl.yS, nl.yB, -c), nl.z0 - (zb - nl.z0) * c), 0, 12); return; }
+        const Vec3 d(-s, 0, -c); f32 lo = nl.yF - 0.004f, hi = 1.62f; Vec3 q; for (int k = 0; k < 22; k++) { const f32 y = (lo + hi) * 0.5f; const Vec3 o(0, y, nl.z0); q = o + d * (0.17f * (1 - march(cloth, o + d * 0.17f, o))); (y < nl.cut(q.x, true) ? lo : hi) = y; } r[i] = q; }, 4);
+    r = evenly(r, 240); const size_t n = 192; std::vector<Vec3> q; for (int it = 0; it < 90; it++) { q = r; for (size_t i = nl.vee ? 1 : 0; i < r.size(); i++) r[i] = q[i] * 0.5f + (q[i ? i - 1 : r.size() - 1] + q[i + 1 < r.size() ? i + 1 : 0]) * 0.25f; if (it % 15 == 14) parallelFor(r.size(), [&](size_t i) { r[i] = toSurface(cloth, r[i]); }, 8); }
+    auto sm = std::make_shared<Seam>(); Seam& S = *sm; S.p = evenly(r, n); parallelFor(n, [&](size_t i) { S.p[i] = toSurface(cloth, S.p[i]); }, 8); S.out.resize(n); S.up.resize(n); S.wide.resize(n);
+    std::vector<Vec3> g(n); parallelFor(n, [&](size_t i) { g[i] = norm(sdfGrad(cloth, S.p[i], 0.008f)); }, 8); f32 turn = 0;
+    for (size_t i = 0; i < n; i++) { Vec3 u; for (size_t e = 0; e < 7; e++) u += g[(i + n + e - 3) % n]; S.up[i] = u = norm(u); auto dir = [&](size_t a) { return norm(cross(u, S.p[(a + 1) % n] - S.p[a])); }; const Vec3 a = dir((i + n - 1) % n), b = dir(i); S.out[i] = norm(a + b); S.wide[i] = mmin(2.2f, 1 / sqrtf(mmax(0.05f, (1 + dot(a, b)) * 0.5f))); turn += dot(S.out[i], Vec3(S.p[i].x, 0, S.p[i].z - nl.z0)); }
+    if (turn < 0) for (auto& v : S.out) v = -v;
+    for (auto& v : S.p) S.box.add(v); S.box.lo -= Vec3(0.03f); S.box.hi += Vec3(0.03f); return sm;
+}
+// 沿著剪裁線包一圈邊：截面是圓角的扁條（w 寬、h 厚），壓在布邊上，比布面高一公釐
+Mesh binding(const Seam& S, f32 w, f32 h) {
+    Mesh m; const u32 n = (u32)S.p.size(), K = 10; f32 L = 0; for (u32 i = 0; i < n; i++) { if (i) L += dist(S.p[i], S.p[i - 1]); for (u32 k = 0; k < K; k++) { const f32 t = TAU * (f32)k / K, c = cosf(t), s = sinf(t), x = msign(c) * powf(fabsf(c), 0.75f), y = msign(s) * powf(fabsf(s), 0.75f); m.vert(S.p[i] + S.out[i] * ((0.21f * w + x * w * 0.5f) * S.wide[i]) + S.up[i] * (y * h * 0.5f - 0.13f * h), norm(S.out[i] * (c / w) + S.up[i] * (s / h)), Vec2(L, 0)); } }
+    const bool flip = dot(cross(S.p[1] - S.p[0], S.out[0]), S.up[0]) < 0; for (u32 i = 0; i < n; i++) for (u32 k = 0; k < K; k++) { const u32 a = i * K + k, b = i * K + (k + 1) % K, c = ((i + 1) % n) * K + k, d = ((i + 1) % n) * K + (k + 1) % K; if (flip) { m.tri(a, c, b); m.tri(b, c, d); } else { m.tri(a, b, c); m.tri(b, d, c); } } return m;
 }
 // 一條有厚度的布帶：nu×nv 個點（u 方向的兩端也封起來）
 Mesh ribbon(const std::vector<Vec3>& P, int nu, int nv, f32 th) {
@@ -88,9 +122,10 @@ void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where)
                 if (roll > 0 && a < 0.12f) r += roll * msmooth(-0.038f, -0.033f, tn.hole(p));
                 return in > 0 ? mlerp(mmin(base + r, 0.004f), base + r, msmooth(in - 0.005f, in + 0.055f, p.y)) : base + r;      // 紮進去的：到腰帶那裡收緊，上面自然鼓起來
             };
-            Neckline nl; { SdfFn sf = [&](Vec3 p) { return S->trunk(p) - w.off(p); }; nl.vee = vee; nl.yF = yF; nl.w0 = open ? mmin(gap, 0.06f) : 0; nl.a = g.f("neckWidth", nk == "boat" ? 0.116f : nk == "high" ? 0.066f : nk == "round" ? 0.096f : col ? (open ? 0.080f : 0.067f) : vee ? 0.086f : 0.081f) * (1 + 0.10f * S->male); if (nk != "high") nl.a = mmax(nl.a, 0.2f * (1 - march(sf, Vec3(0.2f, 1.566f, -0.018f), Vec3(0, 1.566f, -0.018f))) + 0.004f); nl.yS = 1.64f - 0.24f * march(sf, Vec3(nl.a, 1.64f, nl.z0), Vec3(nl.a, 1.40f, nl.z0)); nl.yB = nl.yS + 0.004f; if (nk == "high") { nl.high = true; nl.yS = nl.yB = tn.yB; } }
+            Neckline nl; { SdfFn sf = [&](Vec3 p) { return S->trunk(p) - w.off(p); }; nl.vee = vee; nl.yF = yF; nl.w0 = open ? mmin(gap, 0.06f) : 0; nl.a = g.f("neckWidth", nk == "boat" ? 0.116f : nk == "high" ? 0.066f : nk == "round" ? 0.096f : col ? (open ? 0.080f : 0.067f) : vee ? 0.086f : 0.081f) * (1 + 0.10f * S->male); if (nk != "high") nl.a = mmax(nl.a, 0.2f * (1 - march(sf, Vec3(0.2f, 1.566f, -0.018f), Vec3(0, 1.566f, -0.018f))) + 0.004f); nl.yS = 1.64f - 0.24f * march(sf, Vec3(nl.a, 1.64f, nl.z0), Vec3(nl.a, 1.40f, nl.z0)); nl.yB = nl.yS + 0.004f; nl.round = !vee && !col; if (nk == "high") { nl.high = true; nl.yS = nl.yB = tn.yB; } }
+            std::shared_ptr<const Seam> neck; if (nk != "high" && !col) neck = neckSeam(nl, [&](Vec3 p) { return S->trunk(p) - w.off(p); });
             w.region = [=](Vec3 p) {
-                const f32 a = fabsf(p.x), y = p.y, side = (sl <= 0.01f ? 0.12f * msmooth(1.33f + G, 1.25f + G, y) : 0) + 2 * msmooth(1.20f + G, 1.08f + G, y); f32 r = mmax(a - sx - side, hem - y); if (y > 1.05f + G && a < 0.14f) r = mmax(r, nl.hole(p));
+                const f32 a = fabsf(p.x), y = p.y, side = (sl <= 0.01f ? 0.12f * msmooth(1.33f + G, 1.25f + G, y) : 0) + 2 * msmooth(1.20f + G, 1.08f + G, y); f32 r = mmax(a - sx - side, hem - y); if (y > 1.05f + G && a < 0.14f) r = mmax(r, neck && neck->near(p) ? neck->hole(p) : nl.hole(p));
                 if (sl <= 0.01f) r = mmax(r, a - mlerp(0.150f, 0.186f, msmooth(1.47f + G, 1.36f + G, y)) - side);      /* 無袖：只剪袖襱。腋下以下兩邊都不剪（side），裙襬多寬都行 */ if (open && p.z < 0.02f && y < nl.yF + 0.06f) r = mmax(r, (gap + 0.035f * msmooth(1.20f + G, 0.85f, y) - a) * 0.9f); return r;
             };
             // 臀部以下是一個往下張開的筒子。寬度照這件自己在臀部的外表面；裡面的裙子、褲子比較寬的時候，讓下襬多張開一點，臀部不加寬（不然會鼓出一圈）
@@ -105,6 +140,7 @@ void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where)
                 f32 d = S->trunk(p), o = d < 0.12f ? off(p) : fit + 0.004f, b = d > 0.12f ? d - 0.05f : d - o; if (!tube || p.y > yb + 0.17f) return b; f32 dy = yb - p.y, dn = mmax(0.0f, dy), up = dn - dy, fl = flare * dy - (1.3f - flare) * up * up / (up + 0.05f), wx = mmax(0.02f, WX + fl), wz = mmax(0.02f, WZ + fl * 0.9f), z = p.z - zc, rr = powf(powf(fabsf(p.x) / wx, 2.5f) + powf(fabsf(z) / wz, 2.5f), 0.4f), an = atan2f(p.x, -z), e = (rr - 1) * mmin(wx, wz);
                 if (dn > 0) e -= (0.004f * mmin(1.0f, dn * 12) + 0.030f * mmin(1.0f, dn * 1.6f) * mmin(1.0f, flare * 5)) * 0.5f * (sinf(an * 7 + 2 * gnoise(Vec3(sinf(an) * 3, p.y * 2, cosf(an) * 3), sd)) + 0.6f * gnoise(Vec3(sinf(an) * 6, p.y * 3, cosf(an) * 6), sd + 2)); return sd::smin(b, e, 0.035f); };
             w.box.add(Vec3(-sx - 0.02f, hem - 0.01f, -0.24f - flare * mmax(0.0f, yb - hem))); const f32 yT = mmax(1.545f, nl.yB + 0.02f); w.box.add(Vec3(sx + 0.02f, yT, 0.24f + flare * mmax(0.0f, yb - hem))); { f32 e = 0.26f + flare * mmax(0.0f, yb - hem); w.box.add(Vec3(-e, hem - 0.01f, -e)); w.box.add(Vec3(e, yT, e)); } w.skirt = hem < yb - 0.05f; w.h = 0.0040f; w.off = once(w.off); B.wear.push_back(w);
+            if (neck && !open) { Garment k; k.kind = "trim"; k.mat = w.mat; k.col = w.col; k.hem = 9; const f32 e = mclamp(th / 0.0055f, 1.0f, 1.35f); k.made = binding(*neck, 0.0042f * e, 0.0030f * e); k.off = [](Vec3) { return 0.0f; }; k.region = k.dist = [](Vec3) { return 1.0f; }; B.wear.push_back(k); }
             if (col) {                                                        // 翻領：沿著領口先立起來，再往外翻下來貼在衣服上；開襟的外套，前面那段就是大翻領
                 SdfFn cloth = w.dist; const f32 hs = g.f("stand", open ? 0.026f : 0.030f), lp = g.f("lapel", 0.072f), sk = open ? gap + 0.002f : 0.008f; const int nu = 160, ns = 5, nf = 5, no = 10, nv = ns + nf + no; std::vector<Vec3> P((size_t)((nu + 1) * (nv + 1))); SdfFn skin = [&](Vec3 p) { return S->trunk(p); }; const f32 o0 = th * 0.35f + 0.0016f;
                 std::vector<Vec3> N = neckCurve(nl, cloth, nu + 1, sk); f32 Lc = 0; for (int i = 1; i <= nu; i++) Lc += dist(N[(size_t)i], N[(size_t)i - 1]);

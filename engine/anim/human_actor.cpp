@@ -350,6 +350,7 @@ struct HumanActor : Actor {
         for (int s = 0; s < 2; s++) { fingers(s); const Hand& h = hand[s ? 0 : 1]; const f32 k = !h.use ? 1 : h.weight.empty() ? 0 : 1 - msat(lut(h.weight, t)); for (int it = 0; it < 3 && k > 0 && clearHand(P, s ? 0 : 1, k); it++) fingers(s); }      // 手臂伸直了會移不到位，再量一次
         me.twist(P);
     }
+    static constexpr f32 PRE = 4.2f;                                          // 影片開始前，布先跟著走幾秒（頭髮走得比較短）。快取認的動作和地面也從這裡算起
     // 布的開場：整個人從 T 字站好（k = 1）慢慢變成這一刻的動作（k = 0），一邊照樣往前走。布是照 T 字裁的，
     // 只把手臂放平的話，跨出去的腿、扭著的腰一開始就戳在裙子外面，之後再也回不來
     void standing(f32 t, Pose& P, f32 k) const {
@@ -376,11 +377,11 @@ struct HumanActor : Actor {
         for (int m = 0; m < 2; m++) reach(P, m, bs.pt(handTarget(m, t, d)), bs);
     }
     void prepare(World& w, const std::vector<std::unique_ptr<Actor>>&) override {
-        std::string dep = key + strf("|%g|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.speed, w.wind.dir.x, w.wind.dir.z) + motionKey(w, 3.6f, [&](f32 t, Pose& p) { pose(t, p); });
-        if (haveCloth) { std::vector<f32> h; for (f32 t = w.simT0() - 3.6f; t < w.simT0() + w.simSpan() + 0.1f; t += 0.1f) { const Vec3 p = baseT(t).p; for (int k = 0; k < 9; k++) h.push_back(roundf(flr(p.x + (k % 3 - 1) * 0.45f, p.z + (k / 3 - 1) * 0.45f, p.y + 0.3f) * 1e3f)); } dep += hashOf(h.data(), h.size() * 4); }      // 裙襬會碰到的地面
+        std::string dep = key + strf("|%g|%g|%g|%g|%g|%g|%g", w.duration, w.fps, w.wind.strength, w.wind.gust, w.wind.speed, w.wind.dir.x, w.wind.dir.z) + motionKey(w, PRE, [&](f32 t, Pose& p) { pose(t, p); });
+        if (haveCloth) { std::vector<f32> h; for (f32 t = w.simT0() - PRE; t < w.simT0() + w.simSpan() + 0.1f; t += 0.1f) { const Vec3 p = baseT(t).p; for (int k = 0; k < 9; k++) h.push_back(roundf(flr(p.x + (k % 3 - 1) * 0.45f, p.z + (k / 3 - 1) * 0.45f, p.y + 0.3f) * 1e3f)); } dep += hashOf(h.data(), h.size() * 4); }      // 裙襬會碰到的地面
         farHands(w);
         f64 t0 = nowSec();
-        if (haveCloth) { std::string f = cacheKey(w, id + "-cloth", dep); if (!(w.useCache && cl.load(f, w))) { const f32 pre = roundf(4.2f * w.fps) / w.fps, T0 = w.simT0();       /* 對齊整格：差半格，人已經走出去兩公分，布會被猛扯一下 */
+        if (haveCloth) { std::string f = cacheKey(w, id + "-cloth", dep); if (!(w.useCache && cl.load(f, w))) { const f32 pre = roundf(PRE * w.fps) / w.fps, T0 = w.simT0();       /* 對齊整格：差半格，人已經走出去兩公分，布會被猛扯一下 */
             auto pf = [&](f32 t, Pose& p) { standing(t, p, 1 - ease((t - T0 + pre - 0.6f) / 1.4f)); }; Pose p0; pf(T0 - pre, p0); placeCloth(p0); cl.simulate(B.m.skel, w, pf, pre, [&](f32 t) { return baseT(t).p + Vec3(0, 0.8f, 0); }); if (w.useCache) cl.save(f); VLOG("  衣服：%zu 個質點、%zu 條約束，%.1f 秒", cl.x.size(), cl.dist.size(), nowSec() - t0); } }
         t0 = nowSec(); std::string h = cacheKey(w, id + "-hair", dep); size_t n = B.hair.guides.size() * (size_t)B.hair.pts;
         if (!(w.useCache && hc.load(h, n, w))) { f32 pad = 0.031f; if (!B.wear.empty()) { pad = 0.010f; for (auto& g : B.wear) if (!g.head && !g.foot && g.made.idx.empty()) for (Vec3 p : {Vec3(0, 1.32f, 0.10f), Vec3(0.09f, 1.36f, 0.09f)}) if (g.region(p) < 0) pad = mmax(pad, g.off(p) + 0.009f); }      // 頭髮離身體多遠：外套越厚越遠
