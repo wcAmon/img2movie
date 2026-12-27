@@ -161,9 +161,9 @@ void liveWind(Vec3 D, f32 strength, f32 gust, f32 speed, Vec2 lo, f32 step, f32 
 }
 void LiveCull::depth(const u8* p, u32 w, u32 h) {
     static f32 T[256]; if (T[255] == 0) { for (int i = 0; i < 255; i++) T[i] = exp2f((f32)i / 34); T[255] = 1e9f; }
-    size_t l = 0; for (int W = (int)w, H = (int)h;; W = (W + 1) >> 1, H = (H + 1) >> 1, l++) { if (lev_.size() <= l) lev_.push_back({}); Lev& q = lev_[l]; q.w = W; q.h = H; q.z.resize((size_t)W * H); if (W == 1 && H == 1) break; } lev_.resize(l + 1);
-    far_.resize((size_t)w * h); for (size_t i = 0; i < (size_t)w * h; i++) { const u8* q = p + i * 4; far_[i].v = F4{T[q[0]], T[q[1]], T[q[2]], T[q[3]]}; lev_[0].z[i] = T[q[0]]; }
-    for (size_t k = 1; k <= l; k++) { const Lev& a = lev_[k - 1]; Lev& b = lev_[k]; for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) { const int X = x * 2, Y = y * 2, X1 = mmin(X + 1, a.w - 1), Y1 = mmin(Y + 1, a.h - 1); auto g = [&](int i, int j) { return a.z[(size_t)j * a.w + i]; }; b.z[(size_t)y * b.w + x] = mmax(mmax(g(X, Y), g(X1, Y)), mmax(g(X, Y1), g(X1, Y1))); } }
+    size_t l = 0; for (int W = (int)w, H = (int)h;; W = (W + 1) >> 1, H = (H + 1) >> 1, l++) { if (lev_.size() <= l) lev_.push_back({}); Lev& q = lev_[l]; q.w = W; q.h = H; q.z.resize((size_t)W * H); q.o.resize((size_t)W * H); if (W == 1 && H == 1) break; } lev_.resize(l + 1);
+    far_.resize((size_t)w * h); for (size_t i = 0; i < (size_t)w * h; i++) { const u8* q = p + i * 4; far_[i].v = F4{T[q[0]], T[q[1]], T[q[2]], T[q[3]]}; lev_[0].z[i] = T[q[0]]; lev_[0].o[i] = T[q[3]]; }
+    for (size_t k = 1; k <= l; k++) { const Lev& a = lev_[k - 1]; Lev& b = lev_[k]; for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) { const size_t X = (size_t)x * 2, X1 = (size_t)mmin(x * 2 + 1, a.w - 1), Y = (size_t)y * 2 * a.w, Y1 = (size_t)mmin(y * 2 + 1, a.h - 1) * a.w, at = (size_t)y * b.w + x; b.z[at] = mmax(mmax(a.z[Y + X], a.z[Y + X1]), mmax(a.z[Y1 + X], a.z[Y1 + X1])); b.o[at] = mmax(mmax(a.o[Y + X], a.o[Y + X1]), mmax(a.o[Y1 + X], a.o[Y1 + X1])); } }
 }
 // 遮擋：外接球在那一格畫面上蓋到的範圍裡，大約幾成的像素比它遠（看得穿的洞）。0：完全被擋住
 LiveCull::Hole LiveCull::look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1, f32 zn, bool whole) const {      // 範圍（裁切空間）、最近的那一面多遠；whole：只問是不是完全擋住
@@ -173,13 +173,16 @@ LiveCull::Hole LiveCull::look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1,
         if (x1 <= x0 || y1 <= y0) return {1, true}; if (ex + ey > 0) all = (x1 - x0) * (y1 - y0) / ((x1 - x0 + ex) * (y1 - y0 + ey));
     }
     const Lev& L0 = lev_[0]; const f32 W = (f32)L0.w * 0.5f, H = (f32)L0.h * 0.5f; const int i0 = mmin((int)((x0 + 1) * W), L0.w - 1), i1 = mmin((int)((x1 + 1) * W), L0.w - 1), j0 = mmin((int)((y0 + 1) * H), L0.h - 1), j1 = mmin((int)((y1 + 1) * H), L0.h - 1);
-    const int nx = i1 - i0 + 1, ny = j1 - j0 + 1; const bool wide = nx > 4 || ny > 4; if (whole || wide) {      // 範圍大：先用縮小的那幾層問有沒有洞（那一層不超過四格乘四格）
-        const int m = mmax(i1 - i0, j1 - j0); size_t l = 0; while (m > 3 << l) l++; if (l >= lev_.size()) return {1, true}; const Lev& L = lev_[l]; f32 z = 0; for (int j = j0 >> l; j <= j1 >> l; j++) for (int i = i0 >> l; i <= i1 >> l; i++) z = mmax(z, L.z[(size_t)j * L.w + i]);
+    const int nx = i1 - i0 + 1, ny = j1 - j0 + 1; const bool wide = nx > 4 || ny > 4; size_t l = 0; if (whole || wide) {      // 範圍大：先用縮小的那幾層問有沒有洞（那一層不超過四格乘四格）
+        const int m = mmax(i1 - i0, j1 - j0); while (m > 3 << l) l++; if (l >= lev_.size()) return {1, true}; const Lev& L = lev_[l]; f32 z = 0; for (int j = j0 >> l; j <= j1 >> l; j++) for (int i = i0 >> l; i <= i1 >> l; i++) z = mmax(z, L.z[(size_t)j * L.w + i]);
         if (whole) return {z >= zn || all < 1 ? 1.0f : 0.0f, true}; if (z < zn) return {all < 1 ? mmax(0.004f, 1 - all) : 0, false};
     }
-    const F4 zz = {zn, zn, zn, zn}; I4 s = {0, 0, 0, 0}; int x[4], y[4]; for (int k = 0; k < 4; k++) { x[k] = i0 + (nx * (2 * k + 1) >> 3); y[k] = j0 + (ny * (2 * k + 1) >> 3); }      // 橫直各看四格：不到四格的重複看，每一格都看得到
-    for (int k = 0; k < 4; k++) { const Q4* q = &far_[(size_t)y[k] * L0.w]; s -= (I4)(q[x[0]].v >= zz) + (I4)(q[x[1]].v >= zz) + (I4)(q[x[2]].v >= zz) + (I4)(q[x[3]].v >= zz); }
-    if (s[0] == 0 && !wide && all >= 1) return {0, false}; const f32 h = ((f32)s[0] * HOLE[0] + (f32)s[1] * HOLE[1] + (f32)s[2] * HOLE[2] + (f32)s[3] * HOLE[3]) / 16; return {mmax(0.004f, 1 - (1 - h) * all), s[3] > 0};
+    const F4 zz = {zn, zn, zn, zn}; int x[4], y[4]; for (int k = 0; k < 4; k++) { x[k] = i0 + (nx * (2 * k + 1) >> 3); y[k] = j0 + (ny * (2 * k + 1) >> 3); }      // 橫直各看四格：不到四格的重複看，每一格都看得到
+    I4 s4 = {0, 0, 0, 0}; for (int k = 0; k < 4; k++) { const Q4* q = &far_[(size_t)y[k] * L0.w]; s4 -= (I4)(q[x[0]].v >= zz) + (I4)(q[x[1]].v >= zz) + (I4)(q[x[2]].v >= zz) + (I4)(q[x[3]].v >= zz); }
+    if (s4[0] == 0 && !wide && all >= 1) return {0, false}; const f32 h = ((f32)s4[0] * HOLE[0] + (f32)s4[1] * HOLE[1] + (f32)s4[2] * HOLE[2] + (f32)s4[3] * HOLE[3]) / 16, open = mmax(0.004f, 1 - (1 - h) * all); if (s4[3] || open > 0.09f) return {open, s4[3] > 0};
+    // 再下去葉子會放大到兩倍以上（LiveQuality::veil），先確定沒有東西會露出馬腳：從牆頭、牆角露出來的，外面一點就整片看得穿，沒有東西把放大的葉子裁掉，它會整片伸出去。看範圍外面四格（最粗的葉子大約伸這麼遠）那四條線
+    for (int k = 0; k < 4; k++) { const int d = k & 1 ? 4 : -4, a = k < 2 ? (k ? j1 : j0) + d : (k & 1 ? i1 : i0) + d; if (a < 0 || a >= (k < 2 ? L0.h : L0.w)) continue; int n = 0; for (int e = 0; e < 4; e++) n += (k < 2 ? far_[(size_t)a * L0.w + x[e]] : far_[(size_t)y[e] * L0.w + a]).v[3] >= zn; if (n > 2) return {open, true}; }
+    bool gap = false; if (wide) { const Lev& L = lev_[l]; for (int j = j0 >> l; j <= j1 >> l; j++) for (int i = i0 >> l; i <= i1 >> l; i++) gap |= L.o[(size_t)j * L.w + i] >= zn; } return {open, false, gap};      // 很大一叢，抽的十六格剛好都不在那個開口上
 }
 LiveCull::Hole LiveCull::holes(const LiveView& V, Vec3 c, f32 r, bool whole) const {
     if (!V.occ || lev_.empty() || lev_[0].w < 2) return {1, true}; const f32* m = V.ovp; r += V.move + V.slack; const f32 w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15], zn = w - r; if (zn < 0.3f) return {1, true}; const f32 X = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], Y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13], a = 1 / zn, b = 1 / (w + r), rx = r * V.px, ry = r * V.py;
@@ -204,7 +207,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
     // 一叢要畫哪一種形狀、畫幾筆。px：一公尺（模型的）是幾個像素；d：多遠
     auto emit = [&](const Layer& Y, u32 ii, u32 q, f32 px, f32 d, f32 high, Hole o) {
         const LiveCluster& C = S.cl[q]; const int k = Y.kind; if (k == LK_SOLID) { b_[LS_SOLID][0].push_back({ii, q, 0, 1, d}); return; }
-        f32 g = veil[(int)(o.open * 256 + 0.5f)]; if (o.win) g = mmin(g, Q.win); const f32 l = C.size * px;      // 只從幾個小洞露出來的：少畫幾片、放大補回來（蓋住的面積一樣，洞裡看到的還是綠的）
+        f32 g = veil[(int)(o.open * 256 + 0.5f)]; if (o.win || o.gap) g = mmin(g, o.win ? Q.win : Q.gap); const f32 l = C.size * px;      // 只從幾個小洞露出來的：少畫幾片、放大補回來（蓋住的面積一樣，洞裡看到的還是綠的）
         if (k == LK_STEM) { g = mmin(g, 1.5f); if (l < Q.stemPx * g) return; const int e = 0.025f * px < Q.stemTol * g ? 2 : 0.006f * px < Q.stemTol * g ? 1 : 0; const u32 n = C.n[e]; b_[LS_STEM][perOf((f32)n)].push_back({ii, q | (u32)e << 30, (f32)n, 1, d}); return; }
         f32 f, s; LiveShape sh;
         if (k == LK_BLADE) { f = mmin(1.0f, l / (Q.bladePx * g)); s = 1 / f; const f32 h = C.h * px; sh = h > Q.blade4 * g ? LS_BLADE4 : h > Q.blade2 * g ? LS_BLADE2 : LS_BLADE1; }

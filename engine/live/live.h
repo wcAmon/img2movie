@@ -59,7 +59,7 @@ struct LiveQuality {
     f32 bladePx = 1.3f, blade2 = 22, blade4 = 60;                             // 草葉至少幾個像素寬；多高才分兩節、四節
     f32 stemPx = 0.35f, stemTol = 0.6f, minPx = 3;                            // 莖的半徑小於這麼多像素就不畫；換粗的走線容許差幾個像素；整件小於幾個像素就不畫
     f32 soft = 0;                                                             // 影子圖用：離地每一公尺，影子邊緣糊掉多少公尺（那麼小的葉子不必一片片畫）
-    f32 open = 0.8f, veil = 5, win = 1.2f;                                    // 前面的東西擋住它，只剩幾成看得穿：這麼多以上照常畫，越少畫得越粗，最多粗幾倍；是一整個開口（窗、拱門）而不是零星的小洞時，最多粗幾倍
+    f32 open = 0.8f, veil = 5, win = 1.2f, gap = 2;                           // 前面的東西擋住它，只剩幾成看得穿：這麼多以上照常畫，越少畫得越粗，最多粗幾倍；是一整個開口（窗、拱門）而不是零星的小洞時，最多粗幾倍；很大一叢、只知道裡面某處有開口時，最多粗幾倍
 };
 struct LiveView {
     f32 pl[6][4]; Vec3 eye; f32 ppm = 1000;                                   // 六個面（朝內）；眼睛；一公尺外的一公尺是幾個像素（影子圖：一公尺幾格）
@@ -79,9 +79,9 @@ struct LiveCull {
     bool hidden(const LiveView& v, Vec3 c, f32 r) const { return holes(v, c, r, true).open <= 0; }      // 這顆球是不是整個躲在別的東西後面（只看 v 裡「遮擋」那幾項）
 private:
     typedef f32 F4 __attribute__((vector_size(16))); typedef i32 I4 __attribute__((vector_size(16))); struct Q4 { F4 v; }; struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][8]; std::vector<u32> ord_;
-    struct Lev { int w, h; std::vector<f32> z; }; std::vector<Lev> lev_; std::vector<Q4> far_;      // far_：每一小格四個距離，由遠到近；lev_：最遠的那個，一層一層縮小
+    struct Lev { int w, h; std::vector<f32> z, o; }; std::vector<Lev> lev_; std::vector<Q4> far_;      // far_：每一小格四個距離，由遠到近；lev_：最遠的那個（z）和第四個（o：一半以上看得穿），一層一層縮小
     struct Pack { F4 x, y, z, r, size; }; struct Layer { u32 at, a, e; u8 kind; f32 most, hi, lo; }; std::vector<Pack> pack_; std::vector<Layer> layer_; std::vector<u32> model_; const LiveScene* of_ = nullptr; size_t clusters_ = 0;      // 每個模型從第幾層開始；most：這一層最大的；hi、lo：要畫的比例降到多少，這一層開始變少、全部不見
-    struct Hole { f32 open; bool win; };                                      // 看得穿幾成；win：有哪一小格一半以上看得穿（一整個開口，不是零星的小洞）
+    struct Hole { f32 open; bool win, gap = false; };                         // 看得穿幾成；win：有哪一小格一半以上看得穿（一整個開口，不是零星的小洞）；gap：範圍很大，抽樣的那幾格沒有，但縮小的圖說裡面某處有
     void prep(const LiveScene& s); Hole look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1, f32 zn, bool whole) const; Hole holes(const LiveView& V, Vec3 c, f32 r, bool whole) const;
 };
 
