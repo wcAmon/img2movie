@@ -67,7 +67,7 @@ void Film::place(const Json& j, size_t idx) {
     if (j.has("scatter")) { scatter(j, where); return; }
     std::string name; const Model* m = model(j["model"], where, &name); if (!m) return;
     std::string kind = j["model"].isStr() ? doc["models"][j["model"].str()].str("make", "") : j["model"].str("make", ""); bool world_ = generators().count(kind) && generators()[kind].world;
-    Item it; it.model = m; it.id = j.str("id", name); it.seed = (u32)j.i("seed", (int)(idx * 37 + 1)); it.tint = j.color("tint", Vec3(1)); it.wind = j.f("wind", m->wind); it.mask = maskOf(j, m);
+    Item it; it.model = m; it.id = j.str("id", name); it.seed = (u32)j.i("seed", (int)(idx * 37 + 1)) & 0xffff; it.tint = j.color("tint", Vec3(1)); it.wind = j.f("wind", m->wind); it.mask = maskOf(j, m);
     if (!world_) {
         const Json& a = j["at"]; const bool flat = a.isArr() && a.size() == 2, follow = flat || j.boolean("ground", false); const Vec3 p0 = flat ? Vec3(a[0].f(), 0, a[1].f()) : a.vec3(Vec3()); const f32 sink = j.f("sink", 0), turn = j.f("turn", 0);
         Vec2 tl = j.vec2("tilt", Vec2()); Vec3 sc = j["scale"].isArr() ? j["scale"].vec3(Vec3(1)) : Vec3(j.f("scale", 1));
@@ -77,7 +77,7 @@ void Film::place(const Json& j, size_t idx) {
         for (int w = 0; w < rows; w++) for (int k = 0; k < n; k++) {
             const f32 more = ring ? 360.0f * (f32)k / (f32)n : dt * (f32)k; Vec3 p = p0 + (ring ? rot(qy(more * DEG), Vec3(0, 0, -R)) : st * (f32)k + rs * (f32)w); if (follow) p.y += ground.height(p.x, p.z);
             p.y -= sink; it.xf = mtrs(p, qy((turn + more) * DEG) * qx(tl.x * DEG) * qz(tl.y * DEG), sc);
-            if (k + 1 < n || w + 1 < rows) { items.push_back(it); if (!m->mesh.idx.empty()) ctx.placed.push_back({it.id, m, it.xf}); it.seed += 37; }
+            if (k + 1 < n || w + 1 < rows) { items.push_back(it); if (!m->mesh.idx.empty()) ctx.placed.push_back({it.id, m, it.xf}); it.seed = (it.seed + 37) & 0xffff; }      // 打包只留 16 位元：影片也只用這麼多，花紋才會一樣
         }
     }
     items.push_back(it);
