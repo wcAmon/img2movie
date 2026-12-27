@@ -19,15 +19,14 @@ std::string makeId(const std::string& name) {
     if (odd || o.empty()) o += (o.empty() ? "scene-" : "-") + strf("%06x", hashStr(name) & 0xffffff);      // 有寫不進網址的字：加一段雜湊，免得兩個不同的名字變成同一個代號
     return o;
 }
+// 從 i 開始的一個 UTF-8 字（i 往後移）；不是正確的 UTF-8 就回 -1
+static i64 letter(const std::string& s, size_t& i) {
+    const u8 c = (u8)s[i]; const int n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0; if (!n || i + (size_t)n > s.size()) return -1;
+    u32 u = n == 1 ? c : c & (0x7Fu >> n); for (int k = 1; k < n; k++) { const u8 d = (u8)s[i + (size_t)k]; if ((d & 0xC0) != 0x80) return -1; u = u << 6 | (d & 63); }
+    if ((n == 3 && (u < 0x800 || (u >= 0xD800 && u < 0xE000))) || (n == 4 && (u < 0x10000 || u > 0x10FFFF))) return -1; i += (size_t)n; return u;
+}
 bool goodText(const std::string& s, size_t most) {
-    if (s.size() > most) return false;
-    for (size_t i = 0; i < s.size();) {
-        const u8 c = (u8)s[i]; const int n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0; if (!n || i + (size_t)n > s.size() || (n == 1 && c < 0x20 && c != '\n') || c == 0x7f) return false;
-        u32 u = n == 1 ? c : c & (0x7F >> n); for (int k = 1; k < n; k++) { const u8 d = (u8)s[i + (size_t)k]; if ((d & 0xC0) != 0x80) return false; u = u << 6 | (d & 63); }
-        if ((n == 2 && u < 0xA0) || (n == 3 && (u < 0x800 || (u >= 0xD800 && u < 0xE000))) || (n == 4 && (u < 0x10000 || u > 0x10FFFF)) || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)) return false;      // 最後兩段是「倒著顯示」的控制字：可以把名字偽裝成別的樣子
-        i += (size_t)n;
-    }
-    return true;
+    if (s.size() > most) return false; for (size_t i = 0; i < s.size();) { const i64 u = letter(s, i); if (u < 0 || (u < 0x20 && u != '\n') || (u >= 0x7F && u < 0xA0) || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)) return false; } return true;      // 最後兩段是「倒著顯示」的控制字：可以把名字偽裝成別的樣子
 }
 std::string rawValue(const std::string& s, const char* key) {
     size_t i = 0; const size_t n = s.size(); auto ws = [&] { while (i < n && strchr(" \t\r\n", s[i])) i++; };
@@ -38,6 +37,7 @@ std::string rawValue(const std::string& s, const char* key) {
 }
 const char* pictureType(const std::string& d, int* w, int* h) {
     auto b = [&](size_t i) { return i < d.size() ? (u32)(u8)d[i] : 0u; }; int W = 0, H = 0; const char* t = nullptr;
+    if (d.size() < 16) return nullptr;
     if (d.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0 && d.compare(12, 4, "IHDR") == 0) { t = "image/png"; W = (int)(b(16) << 24 | b(17) << 16 | b(18) << 8 | b(19)); H = (int)(b(20) << 24 | b(21) << 16 | b(22) << 8 | b(23)); }
     else if (d.compare(0, 4, "RIFF") == 0 && d.compare(8, 4, "WEBP") == 0) {
         t = "image/webp"; const std::string k = d.substr(12, 4); if (k == "VP8X") { W = (int)(b(24) | b(25) << 8 | b(26) << 16) + 1; H = (int)(b(27) | b(28) << 8 | b(29) << 16) + 1; } else if (k == "VP8 ") { W = (int)((b(26) | b(27) << 8) & 0x3FFF); H = (int)((b(28) | b(29) << 8) & 0x3FFF); } else if (k == "VP8L") { const u32 v = b(21) | b(22) << 8 | b(23) << 16 | b(24) << 24; W = (int)(v & 0x3FFF) + 1; H = (int)(v >> 14 & 0x3FFF) + 1; }
@@ -48,7 +48,7 @@ const char* pictureType(const std::string& d, int* w, int* h) {
 }
 
 bool parseParcel(const std::string& dir, Parcel& p, std::string* err) {
-    auto fail = [&](const std::string& w) { if (err) *err = w; return false; }; p = Parcel(); if (dir.size() > PARCEL_HEAD) return fail("目錄太大"); std::string e; const Json j = Json::parse(dir, &e); if (!e.empty() || !j.isObj()) return fail("目錄看不懂：" + (e.empty() ? std::string("不是一個物件") : e));
+    auto fail = [&](const std::string& w) { if (err) *err = w; return false; }; p = Parcel(); if (dir.size() > PARCEL_HEAD) return fail("目錄太大"); for (size_t i = 0; i < dir.size();) if (letter(dir, i) < 0) return fail("目錄不是正確的 UTF-8"); std::string e; const Json j = Json::parse(dir, &e); if (!e.empty() || !j.isObj()) return fail("目錄看不懂：" + (e.empty() ? std::string("不是一個物件") : e));
     if (j.i("v", 0) != 1) return fail("這個檔是比較新的格式，請更新程式"); p.id = j.str("id", ""); p.title = j.str("title", ""); if (!goodId(p.id)) return fail("場景的代號只能用小寫英文、數字和減號，最多 40 個字"); if (p.title.empty() || !goodText(p.title, 240) || p.title.find('\n') != std::string::npos) return fail("場景的名稱是空的、太長，或有看不懂的字");
     p.about = j["meta"].str("about", ""); p.cover = j["meta"].str("cover", ""); if (!goodText(p.about, 2000)) return fail("說明太長（最多大約 600 個字），或有看不懂的字"); p.meta = rawValue(dir, "meta"); if (p.meta.empty() || p.meta[0] != '{') p.meta = "{}"; if (p.meta.size() > 16384) return fail("meta 太大");
     const Json &L = j["list"], &I = j["pieces"]; if (!L.isObj() || !L["pieces"].isArr() || !I.isArr()) return fail("目錄少了 list 或 pieces"); if (I.size() > PARCEL_COUNT || L["pieces"].size() > PARCEL_COUNT) return fail("包太多了"); p.list = rawValue(dir, "list"); if (p.list.empty() || p.list[0] != '{') return fail("目錄裡的 list 看不懂"); p.seconds = L["seconds"].num();

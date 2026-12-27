@@ -1,0 +1,42 @@
+// 收場景的內容：一包切成好幾列，一次問很多列（伺服器一次最多回 64 KiB），到齊了核對雜湊才交出去。
+import { ROW, rowsOf, sizeOf, wideOf, toBytes, nameOf, crate } from "./code.mjs"; import { ask, source, poke, on } from "./net.mjs";
+const want = new Map();
+export const got = { bytes: 0, asked: 0 }, spare = new Map();                  // spare：還沒有人要、伺服器就先送來的（封面、第一眼的開頭）
+
+export function piece(h, bytes, rank = 1) {
+  let w = want.get(h); if (w) { if (rank < w.rank) { w.rank = rank; poke(); } return w.p; } const rows = rowsOf(bytes); w = { h, bytes, rank, rows, at: 0, left: rows, buf: new Uint8Array(bytes + 4), got: new Uint8Array(rows), bad: 0, none: 0 };
+  w.p = new Promise((ok, no) => { w.ok = ok; w.no = no; }); w.p.catch(() => {}); want.set(h, w); const S = spare.get(h); if (S) { spare.delete(h); for (const [s, d] of S) place(w, s, d); } poke(); return w.p;
+}
+export const early = (m) => { let at = 0; for (const [h, s, n] of m.r) { if (want.has(h)) place(want.get(h), s, m.d.slice(at, at + n)); else if (spare.size < 60) { if (!spare.has(h)) spare.set(h, []); spare.get(h).push([s, m.d.slice(at, at + n)]); } at += n; } }; on("free", early);
+const drop = (w, e) => { want.delete(w.h); w.no(e); };
+export const forget = (rank, but) => { for (const w of [...want.values()]) if (w.rank === rank && w.h !== but) drop(w, new Error("不要了")); };      // 改變主意（例如離開大廳，封面就不急了）
+
+// rank：1 第一眼、2 封面、3 其餘。照這個順序裝，前面的裝不滿就拿後面的補
+source(1, () => {
+  let n = 0, full = false; const r = [], mine = [], into = crate();
+  for (const w of [...want.values()].sort((a, b) => a.rank - b.rank)) {
+    while (w.at < w.rows && w.got[w.at]) w.at++;      // got：0 還沒問、1 問了、2 收到
+    for (let s = w.at; s < w.rows && !full;) { if (w.got[s]) { s++; continue; } const a = s; while (s < w.rows && !w.got[s]) { if (n >= 40 || !into(wideOf(sizeOf(w.bytes, s)))) { full = true; break; } n++; w.got[s] = 1; mine.push([w, s]); s++; } if (s > a) r.push([w.h, a, s - a]); if (r.length >= 16) full = true; } if (full) break;
+  }
+  if (!r.length) return null; got.asked++; const undo = () => { for (const [w, s] of mine) if (w.got[s] === 1) { w.got[s] = 0; w.at = 0; } };
+  return { msg: { op: "get", r }, each: take, ok: () => { const lost = new Set(); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { undo(); poke(); } };
+}, 6);
+
+function take(m) { if (m.t !== "d") return; let at = 0; for (const [h, s, n] of m.r) { const w = want.get(h); if (w) place(w, s, m.d.slice(at, at + n)); at += n; } }
+function place(w, s, d) {
+  if (s >= w.rows || w.got[s] === 2 || d.length !== wideOf(sizeOf(w.bytes, s))) return; toBytes(d, w.buf, s * ROW); w.got[s] = 2; w.left--; w.none = 0; got.bytes += sizeOf(w.bytes, s); if (w.left) return;
+  const b = w.buf.subarray(0, w.bytes); if (nameOf(b) === w.h) { want.delete(w.h); w.ok(b.slice().buffer); } else if (++w.bad > 2) drop(w, new Error("收到的內容不對")); else { w.got.fill(0); w.at = 0; w.left = w.rows; }      // 對不上：整包重收
+}
+
+// 打開一個場景：目錄和自己存的鏡頭。第一眼的前面幾包會跟著一起來
+export async function openScene(id) {
+  const parts = [], cams = []; let many = 0; for (let from = 0, of = 1; from < of;) { let bad = null; await ask({ op: "open", id, from }, (m) => { if (m.t === "no") bad = m; else if (m.t === "list") { parts[m.k] = m.d; of = m.of; from = m.k + 1; } else if (m.t === "cam") cams.push([m.k, m.d]); else if (m.t === "cams") many = m.n; else if (m.t === "d") early(m); }, true); if (bad) throw new Error(bad.why === "NONE" ? "這個場景已經不在了" : "房間的程式出了點問題，等一下再試"); }
+  if (many) await ask({ op: "cams", id }, (m) => { if (m.t === "cam") cams.push([m.k, m.d]); }, true); return { list: JSON.parse(parts.join("")), cams };
+}
+export function fromRoom(list, ready = () => {}) {                             // ready：第一眼要的包都到了
+  const kept = new Map(), times = new Map(); return {      // 先到的先留著等引擎來領；引擎會把內容整塊搬去背景執行緒，同一包用到兩次就要各給一份
+    list: async () => { const M = await list; M.pieces.forEach((p, i) => { times.set(p[3], (times.get(p[3]) || 0) + 1); kept.set(p[3], piece(p[3], p[4], i < M.first ? 1 : 3)); }); Promise.all(M.pieces.slice(0, M.first).map((p) => kept.get(p[3]))).then(ready, () => {}); return M; },
+    piece: async (p) => { const h = p[3], k = times.get(h) || 1, a = kept.get(h) || piece(h, p[4], 1); piece1(h); let b; try { b = await a; } catch (e) { kept.delete(h); throw e; } if (k > 1) { times.set(h, k - 1); return b.slice(0); } kept.delete(h); return b; },
+  };
+}
+const piece1 = (h) => { const w = want.get(h); if (w && w.rank > 1) { w.rank = 1; poke(); } };      // 引擎已經在等的：排到前面

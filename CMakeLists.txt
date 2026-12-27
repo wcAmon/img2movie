@@ -6,7 +6,7 @@
 #   執行時：Apple M3 以後的顯示卡有硬體光追；M1、M2 也能算，慢很多
 # 兩邊執行時都要 ffmpeg（讀圖、輸出影片）
 cmake_minimum_required(VERSION 3.20)
-project(img2movie LANGUAGES CXX)
+project(img2movie LANGUAGES C CXX)      # C 只有 SQLite 用到（site/：自己架的網站）
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 20)
@@ -103,8 +103,11 @@ target_compile_definitions(i2m PUBLIC I2M_ROOT="${CMAKE_SOURCE_DIR}")      # 找
 file(GLOB CLI CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/cli/*.cpp)
 add_executable(img2movie ${CLI})
 target_link_libraries(img2movie PRIVATE i2m)
+if(EXISTS ${CMAKE_SOURCE_DIR}/site/CMakeLists.txt)          # Nomen Land 房間裡附的原始碼沒有帶網站伺服器
+  add_subdirectory(site)                                    # 自己架的網站（img2movie-site）
+endif()
 file(GLOB TESTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.cpp)
-if(TESTS)
-  add_executable(img2movie-tests ${TESTS})
+if(TESTS AND TARGET sitelib)
+  add_executable(img2movie-tests ${TESTS} $<TARGET_OBJECTS:sitelib>)
   target_link_libraries(img2movie-tests PRIVATE i2m)
 endif()

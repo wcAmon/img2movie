@@ -26,7 +26,7 @@ std::string lower(std::string s) { for (char& c : s) if (c >= 'A' && c <= 'Z') c
 std::string trim(const std::string& s) { size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t\r"); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); }
 const char* statusText(int s) {
     switch (s) {
-    case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 206: return "Partial Content"; case 303: return "See Other"; case 304: return "Not Modified";
+    case 101: return "Switching Protocols"; case 200: return "OK"; case 204: return "No Content"; case 206: return "Partial Content"; case 303: return "See Other"; case 304: return "Not Modified"; case 308: return "Permanent Redirect";
     case 400: return "Bad Request"; case 401: return "Unauthorized"; case 403: return "Forbidden"; case 404: return "Not Found"; case 405: return "Method Not Allowed"; case 409: return "Conflict"; case 413: return "Payload Too Large";
     case 416: return "Range Not Satisfiable"; case 422: return "Unprocessable Content"; case 429: return "Too Many Requests"; case 431: return "Request Header Fields Too Large"; case 500: return "Internal Server Error";
     case 501: return "Not Implemented"; case 503: return "Service Unavailable"; case 505: return "HTTP Version Not Supported"; case 507: return "Insufficient Storage";

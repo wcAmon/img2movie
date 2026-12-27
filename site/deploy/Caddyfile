@@ -1,0 +1,5 @@
+# 最簡單的 https：Caddy 會自己申請和更新憑證。把網域換成你的，放到 /etc/caddy/Caddyfile，再執行 sudo systemctl reload caddy
+# 網域的 DNS 要先指到這台主機，80 和 443 埠要打得開。
+movie.example.com {
+	reverse_proxy 127.0.0.1:8097
+}

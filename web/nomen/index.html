@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>{{title}}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+{{walk.html 的樣式}}
+{{room.css}}
+</style>
+<script type="importmap">{ "imports": { "nomen/room": "/sdk/v1/nomen/room.js", "nomen/site": "/sdk/v1/nomen/site.js", "nomen/record": "/sdk/v1/nomen/record.js" } }</script>
+{{先拿}}
+</head><body class="busy">
+{{walk.html 的內容}}
+<button id="home" hidden><svg viewBox="0 0 20 20"><path d="M13 3l1.6 1.6L9.2 10l5.4 5.4L13 17l-7-7z"/></svg>大廳</button>
+<main id="lobby" class="wait">
+  <header><div><h1>{{title}}</h1><p>挑一個來看。隨時可以暫停、換鏡頭，或自己走進去。</p></div><button id="manage" hidden aria-expanded="false" aria-controls="admin">場景管理</button></header>
+  <section id="admin" class="box" hidden aria-label="場景管理">
+    <div class="put"><button id="pick" class="do">選場景檔（.i2m）</button><p>用 img2movie export scene 做出來的檔。也可以直接拖進來。同一個代號再傳一次就是更新，只會傳有改的部分。</p><input id="file" type="file" accept=".i2m" multiple hidden></div>
+    <ul id="sending"></ul><p id="stay" hidden>傳的時候這一頁要開著，可以先去看別的場景。關掉也沒關係：之後選同一個檔就接著傳。</p>
+    <ul id="half"></ul>
+    <h2>房間裡的場景</h2><ul id="have"></ul><p id="room"></p>
+  </section>
+  <p id="none-yet" role="status">正在進場</p>
+  <div id="cards"></div>
+</main>
+<div id="note" class="box" role="status" hidden><span></span><button hidden></button></div>
+<div id="line" class="box" role="alert" hidden><span></span><button>重新進來</button></div>
+<script type="module" src="./room/main.mjs"></script>
+</body></html>
