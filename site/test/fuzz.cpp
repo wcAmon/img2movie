@@ -2,6 +2,7 @@
 //   fuzz [幾秒，預設 20] [種子，預設用現在的時間]      怎麼編：site/test/README.md（要加 -fsanitize=address,undefined 才抓得到踩到別人記憶體的錯）
 // 出錯就印出種子並結束（回 1）；用同一個種子再跑一次，前半（.i2m 和資料庫）會照同樣的順序重來。
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>

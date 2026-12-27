@@ -3,6 +3,7 @@
 // 每個人照瀏覽器的做法把一個場景看完：網頁、程式、引擎、場景的每一包，一個接一個拿；看完就換下一個人連進來。
 // 收得很慢的人：一次要二十份最大的那包，每秒只收 10 KB。量的是有他們在的時候，別人會不會變慢。
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
