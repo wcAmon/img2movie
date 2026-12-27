@@ -18,6 +18,8 @@
 
 ## 指令
 
+程式是 `./build/img2movie`（下面省略路徑）；還沒有的話，照 [`README.md`](README.md) 的「開始」編譯。
+
 ```sh
 img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：建好資料夾和一份可以拍的 film.json
 img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
