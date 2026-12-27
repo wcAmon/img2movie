@@ -1,0 +1,31 @@
+// 材質很多的場景，真的瀏覽器打得開、每一種顏色都對。蘋果的顯示卡一塊 uniform 只放得下 170 種材質，超過要分成好幾塊（glsl/mats.glsl）：
+// 做一面牆，每一格一種顏色，打包，打開，一格一格比色相。
+//   node web/live/test/mats.mjs img2movie執行檔 [幾種 …] [chromium|webkit …]      沒寫就是 150、300 種，兩種瀏覽器都試
+// 需要 Playwright（npm i playwright && npx playwright install chromium webkit）；裝在別的資料夾就用環境變數 PLAYWRIGHT_DIR 指過去。截圖放 SHOTS 指的資料夾（沒設就不存）。
+import { execFileSync } from "node:child_process"; import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { pathToFileURL } from "node:url";
+const [exe, ...pick] = process.argv.slice(2); if (!exe) { console.log("用法：node web/live/test/mats.mjs img2movie執行檔 [幾種 …] [chromium|webkit …]"); process.exit(2); }
+const PW = createRequire(pathToFileURL(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), "x.js")))("playwright"), some = pick.filter((x) => /^\d+$/.test(x)).map(Number), counts = some.length ? some : [150, 300], named = pick.filter((x) => /^[a-z]/.test(x)), browsers = named.length ? named : ["chromium", "webkit"], SHOTS = process.env.SHOTS;
+const W = 1280, H = 720, FOV = 40, FAR = 6, dir = fs.mkdtempSync(path.join(os.tmpdir(), "i2m-mats-")), TYPE = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript", ".json": "application/json" }; let bad = 0, done = 0;
+const hue = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m || 1; return 60 * (M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4); }, rgb = (h, s, v) => [5, 3, 1].map((n) => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); });
+// 第 i 格的顏色：隔壁差 136 度；差 170、340…1530 的都至少差 36 度，拿錯一塊、差一格都看得出來。深淺也輪流換，不會有兩格一樣
+const color = (i) => rgb((i * 23148 / 170) % 360, 0.72, 0.55 + 0.35 * ((i * 7) % 11) / 10);
+
+const srv = http.createServer((q, r) => { const p = decodeURIComponent(new URL(q.url, "http://x").pathname), f = path.join(dir, p); if (p.includes("..") || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404).end(); r.writeHead(200, { "content-type": TYPE[path.extname(f)] || "application/octet-stream" }); fs.createReadStream(f).pipe(r); }); await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+for (const N of counts) {
+  const cols = Math.ceil(Math.sqrt(N * W / H)), rows = Math.ceil(N / cols), top = Math.tan(FOV * Math.PI / 360) * FAR * 0.94, dx = 2 * top * W / H / cols, dy = 2 * top / rows, at = (i) => [(i % cols + 0.5) * dx - top * W / H, top - (Math.floor(i / cols) + 0.5) * dy], materials = {}, models = {}, place = [];      // 十格一個模型：模型的起點和模型裡的第幾種都測得到
+  for (let i = 0; i < N; i += 10) { const parts = []; for (let k = i; k < Math.min(N, i + 10); k++) { materials["色" + k] = { from: "paint", color: "#" + color(k).map((x) => x.toString(16).padStart(2, "0")).join("") }; parts.push({ box: [dx * 0.9, dy * 0.9, 0.04], at: [...at(k), 0], material: "色" + k, round: 0 }); } models["牆" + i] = { make: "shape", parts }; place.push({ model: "牆" + i, at: [0, 0, 0] }); }
+  const film = path.join(dir, `f${N}.json`), out = path.join(dir, `w${N}`); fs.writeFileSync(film, JSON.stringify({ title: `${N} 種材質`, size: [W, H], fps: 24, duration: 1, sky: { azimuth: 180, elevation: 50, sunPower: 0.4, sunTint: [1, 1, 1], zenith: [0.8, 0.8, 0.8], horizon: [0.8, 0.8, 0.8], ground: [0.8, 0.8, 0.8] }, explore: { area: [-4, 1, 4, 8] }, materials, models, place, shots: [{ name: "a", from: 0, to: 1, at: [0, 0, FAR], look: [0, 0, 0], fov: FOV }] }));
+  execFileSync(exe, ["pack", film, "--quick", "--no-people", "--out", out], { stdio: ["ignore", "ignore", "pipe"] }); const used = JSON.parse(fs.readFileSync(path.join(out, "data/scene.json"))).uses.mats; if (used !== N) { bad++; console.log(`✗ 應該有 ${N} 種材質，打包出來 ${used} 種`); }
+  for (const kind of browsers) {
+    done++; const b = await PW[kind].launch(kind === "chromium" ? { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] } : {}), p = await b.newPage({ viewport: { width: W, height: H } }), noise = []; p.on("pageerror", (e) => noise.push(String(e.message).slice(0, 300))); p.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) noise.push(m.text().slice(0, 300)); });
+    try {
+      await p.goto(`http://127.0.0.1:${srv.address().port}/w${N}/index.html?q=high`); await p.waitForFunction("window.scene||!document.querySelector('#fail').hidden", null, { timeout: 60000 }); if (await p.evaluate("!window.scene")) throw new Error("打不開：" + (await p.textContent("#fail")).trim().slice(0, 200)); await p.evaluate("scene.E.done");
+      // 直接讀畫布：固定大小、影片的鏡頭，畫幾格讓抗鋸齒穩下來
+      const px = await p.evaluate(async ({ W, H, spots }) => { const { E } = scene, gl = E.gl, a = new Uint8Array(4); scene.S.play = false; scene.seek(0); await new Promise((r) => setTimeout(r, 900)); E.X.again(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, o = []; for (const [x, y] of spots) { const s = [0, 0, 0]; for (let k = 0; k < 9; k++) { gl.readPixels(Math.round((0.5 + x / 2) * w) + (k % 3) * 2 - 2, Math.round((0.5 + y / 2) * h) + (k / 3 | 0) * 2 - 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, a); for (let c = 0; c < 3; c++) s[c] += a[c] / 9; } o.push(s); } return { o, max: gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE), gpu: E.name }; }, { W, H, spots: Array.from({ length: N }, (_, i) => { const [x, y] = at(i), t = Math.tan(FOV * Math.PI / 360) * (FAR - 0.02); return [x / t * H / W, y / t]; }) });
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `mats-${N}-${kind}.png`) }); let worst = 0, off = 0, who = -1; px.o.forEach((c, i) => { let d = Math.abs(hue(c) - hue(color(i))); d = Math.min(d, 360 - d); if (d > worst) worst = d, who = i; off += d > 18; }); if (noise.length) throw new Error(noise.join("；"));
+      if (off) throw new Error(`${off} 格的顏色不對，差最多的是第 ${who} 種（差 ${worst.toFixed(0)} 度）`); console.log(`✓ ${N} 種 ${kind}：打得開、顏色都對（色相最多差 ${worst.toFixed(1)} 度；這張顯示卡一塊 ${px.max / 1024} KB）`);
+    } catch (e) { bad++; console.log(`✗ ${N} 種 ${kind}：${e.message}${noise.length ? "\n    " + noise.join("\n    ") : ""}`); }
+    await b.close();
+  }
+}
+srv.close(); fs.rmSync(dir, { recursive: true, force: true }); console.log(bad ? `${bad} 項失敗` : `✓ ${done} 項全部通過`); process.exit(bad ? 1 : 0);

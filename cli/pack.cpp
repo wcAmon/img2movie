@@ -46,7 +46,7 @@ int cmdPack(const Args& a) {
     PackOpt o; o.verbose = o.scene.verbose = o.cast.verbose = gVerbose; o.people = !a.has("no-people"); o.scene.rate /= mclamp((f32)a.num("detail", 1), 0.05f, 20.0f); if (a.has("quick")) { o.scene.rays = 128; o.cast.glowRays = 24; } const std::string out = a.str("out", joinPath(dirOf(a.pos[0]), "walk")); const f64 t0 = nowSec();
     LOG("打包中：減面、烘光、把人物的每一格變成資料。遺跡那樣的場景大約要幾分鐘（-v 看每一步）"); LivePack P; EngineFiles E; if (!readEngine(E)) return 1; std::string err; if (!packFilm(a.pos[0], o, P, &err)) { LOG("%s", err.c_str()); return 1; } size_t eng = 0; if (!writeEngine(E, out, &eng) || !writePack(out, P)) { LOG("寫不進 %s", out.c_str()); return 1; }
     f64 k[4] = {}; for (auto& q : P.pieces) k[q.kind == PK_SOLID ? 0 : q.kind == PK_PLANT || q.kind == PK_LEAFLIGHT ? 1 : q.kind >= PK_TIME && q.kind <= PK_HAIR ? 2 : 3] += (f64)q.data.size() / 1e3; const f64 all = (f64)P.bytes(0, (u32)P.pieces.size()) / 1e3, first = (f64)P.bytes(0, P.first) / 1e3;
-    LOG("好了（%.0f 秒）：%s", nowSec() - t0, out.c_str()); LOG("  內容 %.0f KB：石頭和地面 %.0f、植物 %.0f、人物 %.0f、其他 %.0f（光點、擺放、材質、哪裡走得到）", all, k[0], k[1], k[2], k[3]); LOG("  第一眼的畫面要 %.0f KB（另外引擎 %.0f KB，每個場景共用）；一共 %zu 塊", first, (f64)eng / 1e3, P.pieces.size());
+    LOG("好了（%.0f 秒）：%s", nowSec() - t0, out.c_str()); LOG("  內容 %.0f KB：石頭和地面 %.0f、植物 %.0f、人物 %.0f、其他 %.0f（光點、擺放、材質、哪裡走得到）", all, k[0], k[1], k[2], k[3]); LOG("  第一眼的畫面要 %.0f KB（另外引擎 %.0f KB，每個場景共用）；一共 %zu 塊", first, (f64)eng / 1e3, P.pieces.size()); LOG("  材質 %u 種（最多 %u 種）", P.mats, MATS_MOST);
     if (all > 4000) LOG("  比 4 MB 大：網路慢的人要等比較久。石頭多的話把看不到的拿掉，或把 explore.area（走得到的範圍）縮小"); if (!P.notes.empty()) { LOG("  和影片不一樣的地方："); for (auto& s : P.notes) LOG("  ・%s", s.c_str()); } LOG("看看：img2movie walk %s", a.pos[0].c_str()); return 0;
 }
 
