@@ -41,7 +41,7 @@
 751354155 6510 engine/web/people.h
 1271140138 26598 engine/web/player.cpp
 2638857026 7874 engine/web/player.h
-4050276613 39151 engine/web/render.cpp
+1070290941 39223 engine/web/render.cpp
 1519897258 6801 engine/web/render.h
 1391456581 10693 engine/web/stage.cpp
 1900403444 3149 engine/web/stage.h
@@ -98,7 +98,7 @@
 366830907 2649 web/live/glsl/taa.frag.glsl
 4092427530 1568 web/live/glsl/under.frag.glsl
 2692590270 318 web/live/glsl/up.frag.glsl
-2884222321 571 web/live/glsl/veil.frag.glsl
+2729234173 606 web/live/glsl/veil.frag.glsl
 3974419055 1882 web/live/glsl/volume.glsl
 2511919248 233 web/live/glsl/who.frag.glsl
 1018259554 146 web/live/glsl/world.glsl

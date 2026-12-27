@@ -79,17 +79,17 @@ bool Renderer::comb(People& H) {
 // ── 會動的東西自己的影子圖：框子跟著他們走，大小固定、位置對齊格子（影子邊緣才不會抖）──
 void Renderer::cast(People* p) {
     K = p; if (!K) return; if (!castD_.id) { castD_ = tex(Q.cast, Q.cast, F_D24); castF_ = fbo({}, &castD_); slab_ = tex(Q.under * 2, Q.under * 2, F_RGBA16F); slabF_ = fbo({&slab_}); body_ = tex(Q.under, Q.under, F_RGBA16F); bodyF_ = fbo({&body_}); under_ = tex(Q.under, Q.under, F_RG16F, {.linear = true}); underF_ = fbo({&under_}); }
-    if (!K->hairs.empty() && !castH_.id) { castH_ = tex(Q.cast, Q.cast, F_D24); castHF_ = fbo({}, &castH_); veil_ = tex(Q.cast, Q.cast, F_R16F, {.linear = true}); veilF_ = fbo({&veil_}); }
+    if (!K->hairs.empty() && !castH_.id) { castH_ = tex(Q.cast, Q.cast, F_D24); castHF_ = fbo({}, &castH_); veil_ = tex(Q.cast / 2, Q.cast / 2, F_R16F, {.linear = true}); veilF_ = fbo({&veil_}); }
     half_ = zr_ = wide_ = 0; const D3 ax[3] = {sx_, sy_, sun_}; for (int i = 0; i < 24; i++) { K->pose(K->seconds() * (i + 0.5) / 24, true); f64 b[6]; K->box(ax, b); half_ = fmax(half_, fmax((b[1] - b[0]) / 2, (b[3] - b[2]) / 2)); zr_ = fmax(zr_, b[5] - b[4]); K->box(TOP, b); wide_ = fmax(wide_, fmax((b[1] - b[0]) / 2, (b[3] - b[2]) / 2)); } wide_ = wide_ * 1.04 + 3; half_ = half_ * 1.04 + 0.05; zr_ += 9; k.age = 0;
 }
 void Renderer::castShadow() {
     f64 b[6]; const D3 ax[3] = {sx_, sy_, sun_}; K->box(ax, b); const f64 px = 2 * half_ / Q.cast, u = round0((b[0] + b[1]) / 2 / px) * px, v = round0((b[2] + b[3]) / 2 / px) * px, z1 = b[5] + 0.3;
     put(D_.castVP, slide(sx_, sy_, sun_, 2 * half_, 2 * half_, u, v, z1, zr_)); put(D_.cast, px, Q.cast, zr_, 0);
 }
-// 頭髮畫兩次：一次和身體疊在同一張深度裡（地上的影子、頭髮自己擋自己），一次疊成「擋掉多少」（臉和衣服）
+// 頭髮畫兩次：一次和身體疊在同一張深度裡（地上的影子、頭髮自己擋自己），一次疊成「擋掉多少」（臉和衣服；本來就是柔的，一半大小、一半的根數就夠）
 void Renderer::castMap() {
     to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (K->hairs.empty()) return; const f64 px = 2 * half_ / Q.cast;
-    copy(castF_, castHF_, true); to(castHF_); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS, 0, 3 * px); state(ST_COLOR);
+    copy(castF_, castHF_, true); to(castHF_); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS / 2, 0, 5 * px); state(ST_COLOR);
 }
 // 會動的東西擋住腳下多少天空光：從正上方畫一張小圖，記最低和最高到哪裡，再從每一格的地面往上看
 void Renderer::groundMap() {
