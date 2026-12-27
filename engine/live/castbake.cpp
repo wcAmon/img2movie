@@ -2,6 +2,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <unordered_map>
 #include "../gfx/render.h"
 #include "dark.h"
 #include "reduce.h"
@@ -82,7 +83,7 @@ std::vector<f32> dear(const std::vector<Vec3>& P, const std::vector<u32>& idx, b
     std::vector<f32> k(n); for (u32 v = 0; v < n; v++) { const Lump& l = B[top(v)]; const f32 thick = hard && l.area > 0 ? (f32)(6 * fabs(l.vol) / l.area) : 1; k[v] = mclamp(sq(0.15f / mmax(len(l.b.hi - l.b.lo), 1e-3f)), 1.0f, 40.0f) * mclamp(0.03f / mmax(thick, 1e-3f), 1.0f, 8.0f); } return k;
 }
 
-// 兩層布靠得很近（領子的裡外兩片、袖口、貼著皮膚的領口）：減面以後一層差一公釐，就會從另一層戳出來。每個點往正前方、正後方看 ROOM 之內有沒有另一層，
+// 只用在衣服：掛在身上的東西（眼鏡框、鈕扣）細得兩側不到五公釐，會被撐胖。兩層布靠得很近（領子的裡外兩片、袖口、貼著皮膚的領口）：減面以後一層差一公釐，就會從另一層戳出來。每個點往正前方、正後方看 ROOM 之內有沒有另一層，
 // 有的話兩層各讓開一半，讓中間至少有 ROOM。皮膚和皮膚（嘴唇、眼皮）不動。回傳每個點要挪多少（公尺，靜止的樣子）；tight：隔壁那層有多近（0 沒有、1 貼著）
 std::vector<Vec3> apart(const std::vector<Vec3>& P, const std::vector<Vec3>& N, const std::vector<u32>& idx, const std::vector<u8>& body, std::vector<f32>& tight) {
     const f32 ROOM = 0.0045f, MOST = 0.0018f; const size_t n = P.size(); std::vector<f32> d(n, 0); std::vector<Vec3> out(n); tight.assign(n, 0); if (idx.empty()) return out; Bvh B; B.build(P, idx);
@@ -92,6 +93,38 @@ std::vector<Vec3> apart(const std::vector<Vec3>& P, const std::vector<Vec3>& N, 
     for (int it = 0; it < 2; it++) { const std::vector<f32> was = tight; for (size_t i = 0; i < idx.size(); i++) { const u32 a = idx[i], b = idx[i % 3 == 2 ? i - 2 : i + 1]; tight[a] = mmax(tight[a], was[b] * 0.9f); tight[b] = mmax(tight[b], was[a] * 0.9f); } }
     for (int it = 0; it < 2; it++) { std::vector<f32> s(n, 0), w(n, 0); for (size_t i = 0; i < idx.size(); i += 3) for (int e = 0; e < 3; e++) for (int f = 1; f < 3; f++) { const u32 a = idx[i + (size_t)e], b = idx[i + (size_t)((e + f) % 3)]; s[a] += d[b]; w[a] += 1; } for (size_t v = 0; v < n; v++) if (w[v] > 0) d[v] = d[v] * 0.5f + s[v] / w[v] * 0.5f; }
     for (size_t v = 0; v < n; v++) out[v] = N[v] * d[v]; return out;
+}
+
+// 布上有針孔大的小洞（肩線、腋下：裡外兩層黏在一起的地方）。減面收到剩三條邊就不能再收，那三個點卻可以在平面上各自跑遠，兩公釐的針孔變成一公分的黑三角形。
+// 找「三條邊圍一圈、中間沒有面，外面那圈是平的、裡面往下凹」的，補一個三角形蓋住。只看封閉的殼。回傳補了幾個
+size_t cover(const std::vector<Vec3>& p, std::vector<u32>& idx, const std::vector<u32>& tag, const std::vector<u8>& shell) {
+    const u32 n = (u32)p.size(); std::vector<u32> rep(n); { std::map<std::array<i32, 3>, u32> at; for (u32 v = 0; v < n; v++) { const Vec3 q = p[v] * 1e5f; rep[v] = at.insert({{(i32)lrintf(q.x), (i32)lrintf(q.y), (i32)lrintf(q.z)}, v}).first->second; } }
+    std::unordered_map<u64, u32> edge; edge.reserve(idx.size()); std::vector<std::vector<u32>> to(n); auto key = [](u32 a, u32 b) { return (u64)a << 32 | b; };      // 有方向的邊 → 三角形的哪個角
+    for (u32 i = 0; i < (u32)idx.size(); i++) { if (tag[idx[i]] >= shell.size() || shell[tag[idx[i]]] != 1) continue; const u32 a = rep[idx[i]], b = rep[idx[i % 3 == 2 ? i - 2 : i + 1]]; if (edge.insert({key(a, b), i}).second) to[a].push_back(b); }
+    auto face = [&](u32 c) { const u32 t = c / 3 * 3; return norm(cross(p[idx[t + 1]] - p[idx[t]], p[idx[t + 2]] - p[idx[t]])); }; std::vector<u32> add;
+    for (u32 a = 0; a < n; a++) for (u32 b : to[a]) { if (b < a) continue; for (u32 c : to[b]) { if (c < a || c == a) continue; const auto e2 = edge.find(key(c, a)); if (e2 == edge.end()) continue; const u32 in[3] = {edge[key(a, b)], edge[key(b, c)], e2->second}; if (in[0] / 3 == in[1] / 3 || in[1] / 3 == in[2] / 3 || in[2] / 3 == in[0] / 3) continue;
+        const u32 r[3] = {a, b, c}; const Vec3 x = cross(p[b] - p[a], p[c] - p[a]), g = norm(x); if (len(x) < 1e-7f || mmax(dist(p[a], p[b]), mmax(dist(p[b], p[c]), dist(p[c], p[a]))) > 0.05f) continue;
+        u32 w[3] = {0, 0, 0}; bool ok = true; for (int k = 0; k < 3 && ok; k++) { const auto o = edge.find(key(r[(k + 1) % 3], r[k])); if (o == edge.end()) { ok = false; break; } const u32 t = o->second / 3 * 3, far = idx[t + (o->second - t + 2) % 3]; w[(k + 1) % 3] = idx[o->second];
+            const Vec3 side = cross(g, p[r[(k + 1) % 3]] - p[r[k]]); ok = dot(face(o->second), g) > 0.6f && dot(p[far] - p[r[k]], side) < 0 && dot(face(in[k]), g) < 0.6f; }      // 外面那片接著平平地過去、裡面那片往下折
+        if (ok && tag[w[0]] == tag[w[1]] && tag[w[1]] == tag[w[2]]) add.insert(add.end(), {w[0], w[1], w[2]}); } }
+    idx.insert(idx.end(), add.begin(), add.end()); return add.size() / 3;
+}
+
+// 布的邊（下襬、袖口、領子）是裡外兩層對折相接的地方，減面後兩層常常共用一個頂點，法線卻只有一條：其中一層的三角形整片變暗，看起來像布裂了一道。
+// 這種頂點拆開，一層一個，法線照自己那一層的面（位置一樣，不會有縫；三角形不會變多）。只看封閉的殼
+void unfold(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& a, int K, std::vector<u32>& tag, f32 wn, const std::vector<u8>& shell) {
+    const u32 n = (u32)p.size(); const size_t W = (size_t)K; std::vector<u32> up(n); for (u32 v = 0; v < n; v++) up[v] = v; auto top = [&](u32 v) { while (up[v] != v) v = up[v] = up[up[v]]; return v; }; for (size_t i = 0; i < idx.size(); i += 3) for (size_t e = 1; e < 3; e++) up[top(idx[i])] = top(idx[i + e]);
+    auto N = [&](u32 v) { return Vec3(a[v * W], a[v * W + 1], a[v * W + 2]); }; auto set = [&](u32 v, Vec3 g) { g = norm(g) * wn; for (int e = 0; e < 3; e++) a[v * W + (size_t)e] = g[e]; }; auto face = [&](size_t t) { return cross(p[idx[t + 1]] - p[idx[t]], p[idx[t + 2]] - p[idx[t]]); };
+    std::vector<f64> same(n, 0); std::vector<std::vector<u32>> own(n); for (size_t i = 0; i < idx.size(); i += 3) { same[top(idx[i])] += dot(face(i), N(idx[i]) + N(idx[i + 1]) + N(idx[i + 2])); for (size_t e = 0; e < 3; e++) own[idx[i + e]].push_back((u32)(i + e)); }      // 三角形繞的方向和存的法線不一定同邊
+    for (u32 v = 0; v < n; v++) {
+        if (tag[v] >= shell.size() || shell[tag[v]] != 1) continue; const f32 way = same[top(v)] < 0 ? -1.0f : 1.0f; std::vector<std::pair<u32, Vec3>> left; Vec3 dir = N(v); bool off = false;
+        for (u32 c : own[v]) { const size_t t = c / 3 * 3; const Vec3 g = face(t) * way; f32 l = 0; for (size_t e = 0; e < 3; e++) l = mmax(l, dist(p[idx[t + e]], p[idx[t + (e + 1) % 3]])); if (len(g) < l * 0.0005f) continue; left.push_back({c, g}); off |= dot(g, dir) < 0.1f * len(g) * len(dir); }      // 不到半公釐寬的，朝哪邊不準
+        for (int it = 0; off && it < 3 && !left.empty(); it++) {
+            std::vector<std::pair<u32, Vec3>> mine, rest; for (auto& f : left) (dot(f.second, dir) >= 0.1f * len(f.second) * len(dir) ? mine : rest).push_back(f); Vec3 sum; for (auto& f : mine) sum += f.second;
+            if (!mine.empty() && len2(sum) > 0) { if (!it) { if (dot(norm(sum), norm(dir)) < 0.5f) set(v, sum); } else if (mine.size() + rest.size() == own[v].size()) set(v, sum); else { const u32 w = (u32)p.size(); p.push_back(Vec3(p[v])); tag.push_back(u32(tag[v])); const std::vector<f32> z(a.begin() + (std::ptrdiff_t)(v * W), a.begin() + (std::ptrdiff_t)((v + 1) * W)); a.insert(a.end(), z.begin(), z.end()); set(w, sum); for (auto& f : mine) idx[f.first] = w; } }
+            f32 big = 0; for (auto& f : rest) if (len(f.second) > big) big = len(f.second), dir = f.second; left.swap(rest);
+        }
+    }
 }
 
 const int JIT = 8;                                                            // 量光的時候，每個頂點在它負責的範圍裡輪流取幾個地方
@@ -358,10 +391,10 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
           std::vector<u32> solid; for (size_t i = 0; i < idx.size(); i += 3) { const int kd = s.kind(M.aux[back[idx[i]]] & 255); if ((kd == K_COAT || kd == K_SKIN) && !rim[idx[i]] && !rim[idx[i + 1]] && !rim[idx[i + 2]]) for (int e = 0; e < 3; e++) solid.push_back(back[idx[i + (size_t)e]]); }
           if (!solid.empty()) { Bvh C; C.build(P0, solid); for (u32 k = 0; k < (u32)back.size(); k++) { const u32 v = back[k]; const int kd = s.kind(M.aux[v] & 255); if (!rim[k] || (kd != K_COAT && kd != K_SKIN)) continue; Vec3 on, gn; u32 tri = 0; if (C.closest(P0[v], 0.008f, &on, &gn, &tri) >= 0.008f) continue; const u32* t = &solid[C.order[tri] * 3]; if ((M.aux[t[0]] & 255) != (M.aux[v] & 255)) continue; const Vec3 m = norm(M.n[t[0]] + M.n[t[1]] + M.n[t[2]]); if (dot(m, nn[v]) > -0.85f) nn[v] = m; } } }
         std::vector<f32> fuss = dear(P0, M.idx, s.rigid >= 0);
-        std::vector<Vec3> room; if (s.skinned) { std::vector<u8> body(n, 0); for (size_t v = 0; v < n; v++) { const u32 kd = s.kind(M.aux[v] & 255); body[v] = kd == K_SKIN || kd == K_COAT || kd == K_EYE || kd == K_HAIR; } std::vector<u32> all; for (size_t i = 0; i < M.idx.size(); i += 3) if (s.kind(M.aux[M.idx[i]] & 255) != K_HAIR) all.insert(all.end(), {M.idx[i], M.idx[i + 1], M.idx[i + 2]}); std::vector<f32> tight; room = apart(P0, M.n, all, body, tight); for (size_t v = 0; v < n; v++) if (!body[v]) fuss[v] *= 1 + 5 * tight[v]; }      // 薄薄的領子、袖口：面多留一點，邊才是圓的
+        std::vector<Vec3> room; if (s.skinned && s.rigid < 0) { std::vector<u8> body(n, 0); for (size_t v = 0; v < n; v++) { const u32 kd = s.kind(M.aux[v] & 255); body[v] = kd == K_SKIN || kd == K_COAT || kd == K_EYE || kd == K_HAIR; } std::vector<u32> all; for (size_t i = 0; i < M.idx.size(); i += 3) if (s.kind(M.aux[M.idx[i]] & 255) != K_HAIR) all.insert(all.end(), {M.idx[i], M.idx[i + 1], M.idx[i + 2]}); std::vector<f32> tight; room = apart(P0, M.n, all, body, tight); for (size_t v = 0; v < n; v++) if (!body[v]) fuss[v] *= 1 + 5 * tight[v]; }      // 薄薄的領子、袖口：面多留一點，邊才是圓的
         std::vector<Vec3> p; std::vector<f32> a, imp; auto U = [](u32 v, int b) { return ((v >> b) & 255) / 255.0f; };
         for (u32 v : back) { p.push_back(room.empty() ? P0[v] : P0[v] + room[v]); const u32 c = M.c[v], x = M.aux[v]; const f32 look = s.lit.empty() ? 0 : sqrtf(luma(Vec3(srgbToLin(U(c, 0)), srgbToLin(U(c, 8)), srgbToLin(U(c, 16)))) * 1.6f) * s.lit[v] * o.light, z[10] = {nn[v].x * wn, nn[v].y * wn, nn[v].z * wn, U(c, 0) * wc * 0.5f, U(c, 8) * wc, U(c, 16) * wc * 0.4f, U(c, 24) * wa, U(x, 8) * wm, U(x, 16) * wm, look}; a.insert(a.end(), z, z + 10); if (KP) for (int k : OP) { const Vec3 w = s.at[(size_t)k][v]; a.push_back(w.x * q.wPos); a.push_back(w.y * q.wPos); a.push_back(w.z * q.wPos); } if (woven) { const f32 k = weave(x & 255); a.push_back(M.uv[v].x * k); a.push_back(M.uv[v].y * k); } tag.push_back(x & 255); const u32 kd = s.kind(x & 255); imp.push_back(s.imp[v] * stiff[imp.size()] * (kd == K_EYE ? o.skin * 200 : kd == K_SKIN ? o.skin * mmax(mlerp(o.eyes, 1.0f, msmooth(0.005f, 0.028f, eyeD[v])), mlerp(o.face, 1.0f, msmooth(0.10f, 0.14f, eyeD[v]))) : kd == K_COAT ? 1.0f : fuss[v])); }      // 眼睛和眼皮最多人看
-        if (!idx.empty()) reduceMesh(p, idx, a, K, tag, imp, q); Finder B; std::vector<u32> vis; for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (map[t[0]] != ~0u && map[t[1]] != ~0u && map[t[2]] != ~0u) vis.insert(vis.end(), t, t + 3); } B.build(P0, vis); B.aux = &M.aux; if (KP) for (int k : OP) B.P.push_back(s.at[(size_t)k].data());
+        if (!idx.empty()) reduceMesh(p, idx, a, K, tag, imp, q); if (s.skinned && s.rigid < 0 && !idx.empty()) { const size_t k = cover(p, idx, tag, s.shell); if (k && o.verbose) printf("  角色 %d 第 %d 塊：布上蓋住 %zu 個針孔\n", s.actor, s.part, k); unfold(p, idx, a, K, tag, wn, s.shell); } Finder B; std::vector<u32> vis; for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (map[t[0]] != ~0u && map[t[1]] != ~0u && map[t[2]] != ~0u) vis.insert(vis.end(), t, t + 3); } B.build(P0, vis); B.aux = &M.aux; if (KP) for (int k : OP) B.P.push_back(s.at[(size_t)k].data());
         const size_t NQ = B.P.size(); std::vector<Vec3> qs(p.size() * NQ); for (size_t v = 0; v < p.size(); v++) { qs[v * NQ] = p[v]; const f32* z = &a[v * (size_t)K + 10]; for (size_t k = 1; k < NQ; k++, z += 3) qs[v * NQ + k] = Vec3(z[0], z[1], z[2]) / q.wPos; }      // 減完面的每一點在各個姿勢的位置
         Mesh& R = s.m; R.idx = idx; R.p = p; for (size_t v = 0; v < p.size(); v++) {
             const Src r = B.find(&qs[v * NQ], 0.2f, nullptr, tag[v]); const u32* t = r.v; s.src.push_back(r);
