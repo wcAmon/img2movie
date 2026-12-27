@@ -5,7 +5,7 @@ namespace i2m {
 
 // ── 共用的 ──
 void World::take(const Crate& c) {
-    if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
+    land.fence(c); if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
     auto d3 = [](Vec3 v) { return D3(six(v.x), six(v.y), six(v.z)); }; auto a3 = [](const f32* v) { return D3(six(v[0]), six(v[1]), six(v[2])); };
     land.take(c); const Land::Grid* grid = land.grid;
     sunDir = a3(c.sunDir); sunE = a3(c.sunE); skyAvg = a3(c.skyAvg); sunSize = six(h.sky.sunSize); for (int i = 0; i < 11; i++) fog[i] = six(h.fog[i]); for (int i = 0; i < 8; i++) grade[i] = six(h.grade[i]); for (int i = 0; i < 6; i++) wind[i] = six(h.wind[i]); for (int i = 0; i < 3; i++) sunBox[i] = six(h.sun[i]);
