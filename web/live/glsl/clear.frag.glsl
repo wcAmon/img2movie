@@ -57,7 +57,7 @@ void main() {
 #else
     vec3 T1 = refract(-V, N, eta), seen, med = -log(clamp(tint, vec3(0.004), vec3(0.996))) / (m.b.w > 0.0 ? m.b.w : 1.0); if (dot(T1, T1) < 0.5) T1 = -V; float len;
     if (water) {                                                             // 折射的線碰到什麼。先把直直看過去的那一面（池底、池壁）當成平面，算碰到它的地方；還沒碰到，就換成在那裡看到的那一面再算一次
-        vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(T1, 0.0), h; vec2 at = uv, e = uv; ivec2 c = px; float z = zb, dz = -1.0, down = max(0.15, -dot(T1, n)); len = 8.0;
+        vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(T1, 0.0), h; vec2 at = uv, e = uv; ivec2 c = px; float keep = 1.0, z = zb, dz = -1.0, down = max(0.15, -dot(T1, n)); len = 8.0;
         for (int i = 0; i < 2 && z < 1.0 && dz < -0.02; i++) {
             vec3 S = worldAt(e, z), m1 = octDec(texelFetch(tNr, c, 0).xy * 2.0 - 1.0); float k = dot(T1, m1), lv = max(0.0, dot(P - S, n)) / down; len = k < -0.05 ? clamp(dot(S - P, m1) / k, 0.0, 6.0 * lv) : lv;
             h = a + b * len; e = clamp(h.xy / h.w * 0.5 + 0.5, uRes.zw, 1.0 - uRes.zw); c = ivec2(e * uRes.xy); z = texelFetch(tDepth, c, 0).r; dz = h.w - linZ(z);
@@ -67,11 +67,12 @@ void main() {
                 float u = (float(i) + rnd) / float(WET), t = len * u * sqrt(u); h = a + b * t; vec3 g = h.xyz / h.w * 0.5 + 0.5; z = texelFetch(tDepth, ivec2(g.xy * uRes.xy), 0).r;
                 if (g.z <= z) { t0 = t; if (!seenIt) at = g.xy; } else if (h.w - linZ(z) < 0.05 + (abs(b.w) + 0.1) * (t - t0)) {
                     for (int j = 0; j < 4; j++) { float m = 0.5 * (t0 + t), d; h = a + b * m; d = h.w - linZ(texelFetch(tDepth, ivec2((h.xy / h.w * 0.5 + 0.5) * uRes.xy), 0).r); if (d > 0.0) { t = m; g.xy = h.xy / h.w * 0.5 + 0.5; dz = d; } else t0 = m; }
-                    if (dz < 0.03) { at = g.xy; len = t; break; }           // 往回細找：一進到它的輪廓就已經在它後面了，那只是從後面經過
+                    if (dz < 0.03) { at = g.xy; len = t; seenIt = true; break; }           // 往回細找：一進到它的輪廓就已經在它後面了，那只是從後面經過
                 }
             }
+            if (!seenIt) keep = smoothstep(0.45, 0.9, t0 / max(len, 1e-4));
         }
-        seen = textureLod(tSeen, at, 0.0).rgb;
+        seen = textureLod(tSeen, at, 0.0).rgb; if (keep < 1.0) seen = mix(textureLod(tSeen, uv, 0.0).rgb, seen, keep);      // 被近的池邊擋住一大段的：畫面上沒有資料，用直直看過去的顏色，不然會糊成一條一條
     } else {                                                                 // 玻璃球、玻璃磚：從背面出去的時候再折一次
         vec4 b = texelFetch(tBack, px, 0); float w = linZ(gl_FragCoord.z); len = b.w > 0.0 ? max(0.0, b.z - w) : 0.02; for (int i = 0; i < 3; i++) { vec2 q = onScreen(P + T1 * len); vec4 h = texelFetch(tBack, ivec2(q * uRes.xy), 0); if (h.w <= 0.0) break; b = h; len = max(0.0, dot(behind(q, h.z) - P, T1)); }
         vec3 Nb = b.w > 0.0 ? octDec(b.xy) : n, X = P + T1 * len; if (dot(Nb, T1) < 0.0) Nb = -Nb; vec3 T2 = refract(T1, -Nb, ior); if (dot(T2, T2) < 0.5) T2 = reflect(T1, -Nb); if (rough > 0.02) T2 = normalize(T2 + (vec3(rnd, rn2, fract(rnd * 9.0 + rn2 * 5.0)) - 0.5) * rough * rough * 1.6); seen = look(X + T2 * 0.004, T2, T2, envLod(rough * rough * 0.5), 1.0, rnd).rgb;
