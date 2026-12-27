@@ -238,15 +238,16 @@ bool Vk::init(std::string* err) {
         auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
         NSArray<id<MTLDevice>>* all = MTLCopyAllDevices(); id<MTLDevice> d = nil; const char* w = getenv("I2M_GPU"); std::string seen; f64 best = -1;
         for (NSUInteger i = 0; i < all.count; i++) {
-            const bool rt = all[i].supportsRaytracing, hw = [all[i] supportsFamily:MTLGPUFamilyApple9]; seen += strf("\n  [%d] %s：%s，可以用 %.1f GB", (int)i, all[i].name.UTF8String, !rt ? "不能光追" : hw ? "硬體光追" : "能光追，但沒有專用的電路（會慢很多）", all[i].recommendedMaxWorkingSetSize / 1e9);
-            const f64 s = !rt ? -1 : w ? (atoi(w) == (int)i ? 1 : -1) : (hw ? 1000 : 0) + all[i].recommendedMaxWorkingSetSize / 1e9; if (s > best) { best = s; d = all[i]; }
+            const bool rt = all[i].supportsRaytracing, hw = [all[i] supportsFamily:MTLGPUFamilyApple9]; seen += strf("\n  [%d] %s：%s，可以用 %.1f GB", (int)i, all[i].name.UTF8String, !rt ? "沒有光追，可以自己走包圍盒樹（慢很多）" : hw ? "硬體光追" : "能光追，但沒有專用的電路（會慢很多）", all[i].recommendedMaxWorkingSetSize / 1e9);
+            const f64 s = w ? (atoi(w) == (int)i ? 1 : -1) : (hw ? 1000 : rt ? 500 : 0) + all[i].recommendedMaxWorkingSetSize / 1e9; if (s > best) { best = s; d = all[i]; }
         }
-        if (!d) return fail("沒有能做光線追蹤的顯示卡：" + seen);
+        if (!d) return fail("沒有可以用的顯示卡：" + seen);
         if (@available(macOS 15.0, *)) {} else return fail("要 macOS 15 以後的版本");
         VLOG("顯示卡：%s", seen.c_str());
         auto* D = new MDev; D->d = d; D->vk = this; D->q = [d newCommandQueue]; D->fence = [d newFence]; NSError* e = nil; D->res = [d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&e]; if (!D->res) { delete D; return fail("常駐清單建不起來"); }
         [D->q addResidencySet:D->res]; dev = (VkDevice)D; name = d.name.UTF8String; tsPeriod = 1; scratchAlign = 256; budgetCap = (VkDeviceSize)(freeOnDevice() * 0.85); if (const char* m = getenv("I2M_VRAM_MB")) budgetCap = (VkDeviceSize)atoll(m) << 20;
-        sliceMs = 25; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m);
+        soft = !d.supportsRaytracing || (getenv("I2M_SOFT") && atoi(getenv("I2M_SOFT"))); sliceMs = 25; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m);
+        if (!d.supportsRaytracing) LOG("這張顯示卡（%s）沒有光追電路：改用自己走包圍盒樹的方法，畫面一樣，會慢很多", name.c_str());
     }
     vkDeviceWaitIdle = mDeviceWaitIdle; vkCreateShaderModule = mCreateShaderModule; vkDestroyShaderModule = mDestroyShaderModule; vkCreateComputePipelines = mCreateComputePipelines; vkDestroyPipeline = mDestroyPipeline;
     vkCreateDescriptorSetLayout = mCreateDescriptorSetLayout; vkDestroyDescriptorSetLayout = mDestroyDescriptorSetLayout; vkCreatePipelineLayout = mCreatePipelineLayout; vkDestroyPipelineLayout = mDestroyPipelineLayout;

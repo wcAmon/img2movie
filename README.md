@@ -24,7 +24,7 @@
 
 | | Linux | Mac |
 |---|---|---|
-| 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列） | Apple M3 以後有光追電路；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
+| 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列）最快；沒有光追電路的卡（Vulkan 1.2）自動改用引擎自己的包圍盒樹，畫面一樣，慢十幾倍 | Apple M3 以後有光追電路；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
 | 系統 | | macOS 15 以後 |
 | 編譯 | g++ 或 clang（C++20）、cmake、ninja、`glslc`（或 `glslang`）、Vulkan 標頭 | Xcode 的命令列工具，再 `brew install cmake ninja glslang spirv-cross vulkan-headers` |
 | 執行 | `ffmpeg` | `ffmpeg` |
@@ -82,7 +82,8 @@ cmake -S . -B build -G Ninja && cmake --build build
 |---|---|
 | `I2M_GPU` | 用哪張顯示卡（預設挑剩餘顯存最多、有光追的） |
 | `I2M_VRAM_MB` | 顯存上限 |
-| `I2M_SLICE_MS` | Mac：一次最多佔用顯示卡幾毫秒（預設 25）。畫面切成小段算，桌面不會卡住；`0` 是一次算完 |
+| `I2M_SLICE_MS` | Mac、和沒有光追電路的卡：一次最多佔用顯示卡幾毫秒（預設 Mac 25、其他 50）。畫面切成小段算，桌面不會卡住；`0` 是一次算完 |
+| `I2M_SOFT` | `1`：有光追電路也不用，改走引擎自己的包圍盒樹（檢查畫面用） |
 | `I2M_THREADS` | CPU 執行緒數 |
 | `I2M_CACHE_GB`、`I2M_FRAMES_GB` | 模型與模擬快取（預設 2）、影格快取（預設 12）的上限 |
 | `I2M_KIMODO` | kimodo.cpp 的資料夾（預設 `../kimodo/kimodo.cpp`） |
