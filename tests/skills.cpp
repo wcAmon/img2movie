@@ -173,6 +173,17 @@ TEST(take_steps, "動作 兩段接起來，腳是跨過去的；走路的片段�
     for (auto p : {C{"stroll", 8}, C{"walk", 8}, C{"run", 5}}) { w.duration = p.L; Take T; CHECK(T.load(c, J(strf("{\"motion\":\"%s\"}", p.n).c_str()), w, sk, "x")); Take::Frame a, e; T.at(0, a); T.at(p.L, e); CHECK(fabsf(e.mid.x - a.mid.x) < 0.1f && a.mid.z - e.mid.z > 5, "%s 停在 右 %.2f、前 %.2f", p.n, e.mid.x - a.mid.x, a.mid.z - e.mid.z); }
 }
 
+// 從走到一半開始、走到某個地方停、停下來轉個方向
+TEST(take_place, "動作 往 turn 的方向走；arrive 停在 at；只寫 turn 就在原地轉過去") {
+    GenCtx c; BodyShape b; b.build(c, J(R"({"height":1.5,"seed":5})"), "p"); Skeleton sk; b.skeleton(sk); World w; w.duration = 12; auto yaw = [](const Take::Frame& s) { return s.yaw / DEG; };
+    for (const char* n : {"walk", "stroll"}) for (f32 from : {0.f, 2.f, 3.f, 4.f, 5.f, 6.f, 6.5f}) {
+        Take T; CHECK(T.load(c, J(strf("{\"motion\":[{\"clip\":\"%s\",\"from\":%g}]}", n, from).c_str()), w, sk, "x")); Take::Frame a, e; T.at(0, a); T.at(8 - from, e); const f32 side = e.mid.x - a.mid.x, go = a.mid.z - e.mid.z; CHECK(go > 0.35f && fabsf(side) < go * 0.12f + 0.05f, "%s 從第 %g 秒：往前 %.2f、歪了 %.2f 公尺", n, from, go, side);
+        Take A; CHECK(A.load(c, J(strf("{\"motion\":[{\"clip\":\"%s\",\"from\":%g,\"at\":[2,1],\"turn\":90,\"arrive\":true},{\"t\":%g,\"clip\":\"idle\",\"loop\":true}]}", n, from, 8 - from).c_str()), w, sk, "x")); A.at(0, a); A.at(11, e); CHECK(len(xz(e.mid) - Vec3(2, 0, -1)) < 0.18f, "%s 從第 %g 秒：應該停在 [2, 1]，停在 [%.2f, %.2f]", n, from, e.mid.x, -e.mid.z); CHECK(fabsf(len(xz(e.mid - a.mid)) - hypotf(side, go)) < 0.15f, "走的長度不變");
+    }
+    Take T; CHECK(T.load(c, J(R"({"motion":[{"clip":"walk","from":5},{"t":3.2,"clip":"idle","turn":70,"loop":true}]})"), w, sk, "x")); Take::Frame a, e; T.at(3, a); T.at(8, e); const f32 d = yaw(e) - yaw(a); CHECK(len(xz(e.mid - a.mid)) < 0.2f, "轉身的時候整個人移動了 %.2f 公尺", len(xz(e.mid - a.mid))); CHECK(d > 50 && d < 85, "應該轉 70 度左右，轉了 %.0f 度", d);
+    const size_t bad = c.errors.size(); Take Q; Q.load(c, J(R"({"motion":[{"clip":"idle"},{"t":3,"clip":"walk","arrive":true}]})"), w, sk, "x"); CHECK(c.errors.size() == bad + 1 && c.errors.back().find("一起寫 at") != std::string::npos, "少寫 at 要說");
+}
+
 // ── check --motion：該抓的抓得到，好的動作不亂報
 static std::string moves(const char* s) { Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; CHECK(F.open(J(s), joinPath(tmpDir(), "moves.json")), "%s", F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); int n = 0; std::string a; for (auto& x : checkMoves(F, &n)) a += x + "\n"; CHECK(n >= 1, "沒有量到人"); return a; }
 #define HAS(txt, w) do { const std::string q = txt; CHECK(q.find(w) != std::string::npos, "應該要說「%s」，結果：%s", w, q.empty() ? "什麼都沒說" : q.c_str()); } while (0)
