@@ -83,3 +83,17 @@ TEST(hole_cover, "顯示卡 打包 葉子後面的東西不會變亮；貼在牆
         "牆":{"make":"shape","material":"灰","parts":[{"box":[4,3,0.3],"round":0},{"box":[0.9,1.1,0.01],"at":[0,0.1,0.155],"round":0,"material":"亮窗"},{"box":[0.07,1.24,0.09],"at":[0.485,0.1,0.17]},{"box":[0.07,1.24,0.09],"at":[-0.485,0.1,0.17]},{"box":[1.04,0.07,0.09],"at":[0,0.685,0.17]},{"box":[1.04,0.07,0.09],"at":[0,-0.485,0.17]}]}},
         "place":[{"model":"牆","at":[0,1.5,-0.15]}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,1.5,0],"fov":40}]})", "牆", at, 1000); CHECK(win > 0.7 && win < 1.4, "亮窗旁邊的牆是直接烘的 %.0f%%", 100 * win);
 }
+TEST(hole_probe, "顯示卡 打包 放很多次的樓由空間光點照：牆斜斜切過光點的格子，牆上不會有一塊一塊的暗") {
+    { Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } }
+    // 《雨後的巴黎街口》右邊的樓：同一個模型放十次，不在頂點上存光。牆和格子差七度，三十公尺裡一定有光點落在牆的裡面和正好在牆上。上下兩塊疊著、樓底沉進地面：從裡面往上往下看到的都是別的東西的正面，只看「打到幾成背面」會以為沒埋住
+    std::string place; for (int i = 0; i < 9; i++) place += ",{\"model\":\"樓\",\"at\":[" + std::to_string((i % 3 - 1) * 34) + ",0," + std::to_string(-26 - 9 * (i / 3)) + "]}"; std::string e;
+    const Json d = Json::parse(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":120,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"},"漆":{"from":"paint","color":"#a0a0a0"}},"explore":{"area":[-3,4,3,8]},"models":{
+        "樓":{"make":"shape","material":"漆","parts":[{"box":[30,3.2,6],"at":[0,1.3,0],"round":0},{"box":[30,5,6.1],"at":[0,5.3,0],"round":0}]}},"place":[{"model":"樓","at":[0,0,-8],"turn":7})" + place + R"(],"shots":[{"from":0,"to":1,"at":[0,1.6,7],"look":[0,2,-5],"fov":50}]})", &e);
+    CHECK(e.empty(), "%s", e.c_str()); Film F; F.world.useCache = false; F.world.simTo = 0.1f; if (!F.open(d, I2M_ROOT)) { CHECK(false, "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來"); return; }
+    LiveSrc S; LiveGather o; o.rays = 192; viewLive(F, S); gatherLive(F, S, o); focusLive(F, S, walkLive(F, S), o); CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
+    const LiveSrcItem* t = nullptr; for (auto& i : S.items) if (S.models[i.model].name == "樓" && len(i.xf.col(3) - Vec3(0, 0, -8)) < 0.5f) t = &i; if (!t) { CHECK(false, "找不到樓"); return; } CHECK(!S.models[t->model].lit, "樓應該由空間光點照");
+    std::vector<BakePoint> at; constexpr int N = 113, H = 4; for (int i = 0; i < N; i++) for (int j = 0; j < H; j++) { BakePoint b; b.p = t->xf.pt(Vec3(-14 + 0.25f * (f32)i, 0.9f + 0.6f * (f32)j, 3)); b.n = norm(t->xf.pt(Vec3(0, 0, 1)) - t->xf.pt(Vec3())); at.push_back(b); }
+    Renderer R; Stage St; if (!R.init(&e) || !St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> b; R.bake(at, 256, b, ro);
+    std::vector<f64> r; for (int i = 0; i < N; i++) { f64 film = 0, live = 0; for (int j = 0; j < H; j++) { const size_t q = (size_t)(i * H + j); Vec3 l[4]; S.grid[1].sample(at[q].p, l); film += luma(b[q].c[0]); live += luma(liveIrr(l, at[q].n)); } r.push_back(live * t->cal / mmax(1e-9, film)); }
+    std::vector<f64> s = r; std::sort(s.begin(), s.end()); const f64 mid = s[N / 2], lo = s.front() / mid, hi = s.back() / mid; LOG("    牆上的光是直接烘的 %.0f%%；最暗的地方是中間值的 %.0f%%，最亮 %.0f%%", 100 * mid, 100 * lo, 100 * hi); CHECK(lo > 0.88 && hi < 1.12, "牆上最暗 %.0f%%、最亮 %.0f%%", 100 * lo, 100 * hi);
+}
