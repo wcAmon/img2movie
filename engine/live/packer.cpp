@@ -2,15 +2,12 @@
 
 #include <atomic>
 
-#include "../net/http.h"
 #include "count.h"
 #include "pack.h"
 #include "plantcodec.h"
 #include "reduce.h"
 
 namespace i2m {
-
-std::string pieceName(const std::string& d) { const std::string h = sha1(d); std::string s; for (size_t i = 0; i < 12; i++) s += strf("%02x", (u8)h[i]); return s; }
 
 bool packFilm(const std::string& path, const PackOpt& o, LivePack& P, std::string* err) {
     P = LivePack(); const f64 t0 = nowSec(); auto fail = [&](const Film& F) { if (err) { err->clear(); for (auto& e : F.ctx.errors) *err += e + "\n"; } return false; }; auto say = [&](const std::string& s) { if (o.verbose) { printf("%s\n", s.c_str()); fflush(stdout); } };
