@@ -9,7 +9,7 @@
 | 要做什麼 | 讀 |
 |---|---|
 | 1. 從一張圖（或一段描述）做出場景和影片：**從這裡開始** | [`docs/skills/scene/SKILL.md`](docs/skills/scene/SKILL.md)；形狀、材質、擺放的寫法在 [`pieces.md`](docs/skills/scene/pieces.md) |
-| 2. 做一個人：體型、臉、頭髮、衣服、表情 | [`docs/skills/person/SKILL.md`](docs/skills/person/SKILL.md)；衣服的全部欄位在 [`clothes.md`](docs/skills/person/clothes.md) |
+| 2. 做一個人：體型、臉、頭髮、衣服、表情 | [`docs/skills/person/SKILL.md`](docs/skills/person/SKILL.md)；全部的欄位：衣服 [`clothes.md`](docs/skills/person/clothes.md)、臉 [`faces.md`](docs/skills/person/faces.md)、換零件 [`parts.md`](docs/skills/person/parts.md) |
 | 3. 讓人和東西動起來：走路、坐、拿東西、車子、門、做新動作 | [`docs/skills/motion/SKILL.md`](docs/skills/motion/SKILL.md) |
 | 4. 變成瀏覽器裡可以走進去的場景 | [`docs/skills/walkin/SKILL.md`](docs/skills/walkin/SKILL.md) |
 | 5. 送出去：一個檔、自己架的網站、Nomen Land | [`docs/skills/publish/SKILL.md`](docs/skills/publish/SKILL.md) |
@@ -23,7 +23,7 @@
 ```sh
 img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：建好資料夾和一份可以拍的 film.json
 img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
-img2movie palette 圖.jpg --at "0.2,0.6 0.7,0.3"          # 讀圖上的顏色
+img2movie palette 圖.jpg --at "0.2,0.6 0.7,0.3"          # 讀圖上的顏色；去背的圖，透明的地方印「（透明）」
 img2movie check film.json                                # 哪裡寫錯；「沒有用到的欄位」多半是拼錯
 img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西；列出從哪裡走到哪裡
 img2movie check film.json --at "2 4.5"                   # 第幾秒每個角色在哪裡、面向哪裡、頭手腳在哪裡（不算圖，很快）
@@ -44,13 +44,20 @@ img2movie pack film.json                                 # 做成可以走進去
 img2movie export scene film.json                         # 裝成一個檔；export site 是網站、export nomen 是房間
 ```
 
-每個指令加 `--help` 看全部的選項；打錯的選項會被擋下來。
+每個指令加 `--help` 看全部的選項；打錯的選項會被擋下來。`list`、`check`、`camera`、`palette` 的結果可以接 `| grep`。
 
 ## 座標
 
 公尺，Y 向上。角色和鏡頭的**前方是 −Z**，右邊是 +X。
-「相對於角色」的位置（`offset`、`hands.at`、`hold.at`、`parts.at`、`gaze`、`move`）一律是 **[右, 高, 前]**，往前是正的；模型裡面的座標照上面那一行，前面是 −Z。
-`turn` 是度：一個數字是繞 Y 軸，`[x, y, z]` 是三軸。角色 `turn: 180` 會面向 +Z。
+`turn` 是度：一個數字是繞 Y 軸（正的是往左轉，`180` 會面向 +Z），`[x, y, z]` 是三軸。
+
+| 寫在哪裡 | 怎麼算 |
+|---|---|
+| `place`、角色的 `at`、`paths`、鏡頭、燈、物件的 `keys` | 世界座標 `[x, y, z]`；站在地上的可以只寫 `[x, z]` |
+| 人的 `hands`、`gaze`、`parts`、`pose` 的 `move`，`hold` 和 `on` 的 `at`，鏡頭和燈的 `offset` | **[右, 高, 前]，往前是正的**。從他那一刻站的地方和面向算，走動、轉身都會跟著（`parts` 從那塊骨頭算，`hold` 從手心算） |
+| 動作某一段的 `at` | [右, 前]，從角色自己的 `at`、`turn` 算 |
+| 模型裡面、物件（`prop`）的 `parts` | 模型自己的 `[x, y, z]`，前面是 −Z |
+
 檔案是 JSON，可以寫 `//` 註解和結尾逗號。
 
 ## film.json
@@ -121,7 +128,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   "pose": "stand", "gaze": "小美.head", "hands": { "right": { "grip": "point" } } }
 ```
 
-- `face.from`：內建的 16 張臉（`list faces`；`person … --show faces` 看樣子）、混合 `{ "woman-1": 0.6, "woman-3": 0.4 }`，或照臉模貼出來的 `.face` 檔。沒寫就照性別、年紀、`seed` 挑兩張混合。
+- `face.from`：內建的 16 張臉（樣子看 [`faces.jpg`](docs/skills/person/faces.jpg)）、混合 `{ "woman-1": 0.6, "woman-3": 0.4 }`，或照臉模貼出來的 `.face` 檔。沒寫就照性別、年紀、`seed` 挑兩張混合。
 - 手上有一個臉的 3D 模型（`.glb`、`.obj`）：`face measure 臉模` 印出最接近的預設臉和公分數；`face fit 臉模 --out faces/阿明.face` 整張貼合。**只用生成的虛構人物或有授權的，不拿真人的照片、掃描做臉。**
 - `body`、`face`：公分。`edit`：整塊放大、移動，或在一點推拉（精靈耳、動畫大眼）。`hide`、`parts`：換掉頭、手，裝上角、尾巴。例子在 `examples/styles`、`examples/parts`、`examples/outfits`。
 - `wear` 的 `kind`：tshirt、shirt、sweater、vest、jacket、coat、dress、robe、trousers、jeans、shorts、skirt、shoes、sneakers、boots、hat、cap、beanie。常用欄位：`color`、`color2`、`stripe`／`check`（寬度，公尺）、`fit`（tight–baggy）、`length`、`sleeve`、`neck`；全部的欄位在 [`clothes.md`](docs/skills/person/clothes.md)。沒寫就穿素色衣褲。
@@ -130,7 +137,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 - `expression`：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss，加上 `talk`（自動說話）或 `mouth`（指定口型）。沒寫會帶一點點笑意，`{}` 是面無表情。眨眼和細微的眼動是自動的。
 - `gaze`：看著誰（`"小美.head"`、`"馬"`、`"杯子"`）、一個方向 `[右, 高, 前]`，或照時間換 `[{ "t": 0, "at": … }, { "t": 3, "at": …, "over": 0.6 }]`（t 是看到的時間，over 是花幾秒轉過去）。繞到背後的看不到。
 - `pose`：`stand`、`sit`（`seat` 是椅面高度），或關鍵格 `[{ "t": 0, "base": "stand", "RightArm": [0,20,40], "RightForeArm": [0,0,70] }, …]`（度；每一格會停一下，不要停的加 `"flow": true`）。關節：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head、Jaw，以及加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot、ToeBase。
-- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend" }]` 接起來。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。不能和 `pose` 一起寫；內建沒有的動作，做法在 `motion` 的〈自己寫一個片段〉。
+- `motion`：一個名稱，或 `[{ "clip", "t", "from", "to", "speed", "loop", "blend", "turn", "arrive" }]` 接起來（`arrive`：`at` 是走完停下來的地方）。先找影片資料夾，再找內建的（`list motion`）。走路線只能用走路的片段（stroll、walk）。不能和 `pose` 一起寫；內建沒有的動作，做法在 `motion` 的〈自己寫一個片段〉。
 - `on: "車"`：坐在、站在別的角色上，跟著走。
 
 **馬**（`make: horse`）走 `path`。**韁繩**（`make: reins`）連馬嘴和手。

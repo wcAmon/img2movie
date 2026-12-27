@@ -25,6 +25,7 @@ D3 Player::aimed(f64 yaw, f64 pitch) const { const f64 c = cos(pitch); return {-
 f64 Player::fit(f64 fov, f64 want) const { const f64 a = (f64)cw / ch; return a >= want ? fov : fmin(fmax(78, fov), 2 * atan(tan(fov * RAD / 2) * want / a) / RAD); }      // 螢幕比較窄：左右盡量留住，但上下最多張到 78 度
 Player::Target Player::where(int i, D3* head) const { Target o; const Xf& w = now->root[(size_t)i]; const CastActor& a = cast->actors[(size_t)i]; const f64 q[4] = {w.q.x, w.q.y, w.q.z, w.q.w}; const D3 f = qrot(q, D3(0, 0, -1)); o.foot = D3(w.p); o.yaw = atan2(-f.x, -f.z); o.on = true; *head = D3(now->bone[(size_t)a.bone].pt(a.at)); return o; }
 Player::Target Player::target() const { Target o; if (!cast || people.empty()) { o.at = first.pos + first.F * 4; return o; } D3 h; o = where(people[(size_t)who].i, &h); o.head = h; o.at = D3(o.foot.x, mix(o.foot.y, h.y, 0.62), o.foot.z); return o; }
+f64 Player::eyes(const Cam& c) const { return litOn_ ? clamp((me.lit - lit(c)) * 0.7, -0.7, 1.7) : 0; }      // 在這裡，眼睛要把曝光調亮多少（e 的幾次方）
 f64 Player::lit(const Cam& c) const { f64 s = 0; for (f64 d : {0.4, 1.5, 3.5, 7.0}) s += log(land->dim(c.pos + c.F * d)); return s / 4; }      // 這附近有多亮：走到暗處曝光慢慢跟上，像眼睛一樣
 // 繞著人看、跟著人走的鏡頭不進牆：站的地方要放得下，而且看得到他的頭。正中間被擋住、左右各讓三十五公分都通的也算看得到：細柱子、欄杆從前面掠過是自然的；牆角只通一邊，不算
 D3 Player::spot(const Target& g, f64 turn, f64 x) const { const f64 a = turn + (mode == GO_FOLLOW ? me.head : 0), h = cos(me.tilt); D3 p = g.at + D3(sin(a) * h, sin(me.tilt), cos(a) * h) * x; p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25); return p; }
@@ -51,13 +52,15 @@ Cam Player::camera(f64 dt) {
             if (cast) for (size_t q = 0; q < people.size(); q++) if ((int)q != who) { D3 hd; const D3 at = where(people[q].i, &hd).foot; const f64 x = p.x - at.x, z = p.z - at.z, r = people[q].horse ? 1.15 : 0.6; f64 l = sqrt(x * x + z * z); if (l == 0) l = 1e-3; if (const D3 b(at.x + x * r / l, p.y, at.z + z * r / l); l < r && p.y < fmax(hd.y, at.y + 1) + 0.3 && sees(g, b)) p = b; }      // 不要鑽進旁邊的人或馬裡
             p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25); c = lookAt(p, g.at, 0, 0); c.focus = free.focus ? free.focus : len(g.at - p); c.room[0] = g.at.x; c.room[1] = g.at.y; c.room[2] = g.at.z; c.room[3] = 0.85;
         }
-        c.fov = fovOf(free.mm); c.lens = lensOf(free.mm, free.stop); const f64 e = litOn_ ? clamp((me.lit - lit(c)) * 0.7, -0.7, 1.7) : 0; me.eye = cut || fabs(e - me.eye) < 4e-3 ? e : me.eye + (e - me.eye) * soft(dt, 1.3); c.exposure = me.ex * exp(me.eye) * pow(2, free.ev); c.shot = -1;
+        c.fov = fovOf(free.mm); c.lens = lensOf(free.mm, free.stop); const f64 e = eyes(c); me.eye = (cut && !stay_) || fabs(e - me.eye) < 4e-3 ? e : me.eye + (e - me.eye) * soft(dt, 1.3); if (cut) stay_ = false; c.exposure = me.ex * exp(me.eye) * pow(2, free.ev); c.shot = -1;
     }
     c.fov0 = c.fov; c.fov = fit(c.fov, f ? asp : 1); return c;
 }
+// 眼睛適應的底：影片這一刻的曝光，和那裡有多亮。只有從影片換過來的時候定一次：走路、飛、繞著看、跟著走之間互換如果也重定，在暗處調亮的那一份就回不去，一次一次疊上去，最後整片發白
+void Player::adapt() { const Cam c = film ? filmCamera(*film, t) : first; me.ex = c.exposure * pow(2, own.ev); me.lit = lit(c); me.eye = 0; litOn_ = true; }
 void Player::go(int m, bool hint) {                                          // 換一種看法：從現在看到的地方接過去
     const Cam c = has ? seen : camera(0); touched = true; if (m == GO_FILM) track.clear(); else {
-        me.yaw = atan2(-c.F.x, -c.F.z); me.pitch = clamp(asin(clamp(c.F.y, -1, 1)), -1.35, 1.35); me.v = D3(); me.ex = c.exposure / (mode == GO_FILM ? 1 : pow(2, free.ev)); me.lit = lit(c); litOn_ = true; me.eye = 0; if (mode == GO_FILM) { free = loose(); if (m == GO_FLY) free.mm = clamp(mmOf(c.fov0), 14, 200); }
+        me.yaw = atan2(-c.F.x, -c.F.z); me.pitch = clamp(asin(clamp(c.F.y, -1, 1)), -1.35, 1.35); me.v = D3(); stay_ = (mode == GO_WALK || mode == GO_FLY) && (m == GO_WALK || m == GO_FLY); if (mode == GO_FILM) { adapt(); free = loose(); if (m == GO_FLY) free.mm = clamp(mmOf(c.fov0), 14, 200); }
         if (m == GO_WALK) { const D3 f = !map.empty() ? D3(map.near(Vec3((f32)c.pos.x, (f32)(c.pos.y - EYE), (f32)c.pos.z))) : D3(c.pos.x, land->ground(c.pos.x, c.pos.z), c.pos.z); me.foot = f; me.p = D3(f.x, fabs(c.pos.y - f.y - EYE) < 1.2 ? c.pos.y : f.y + EYE, f.z); }
         else if (m == GO_FLY) { me.p = c.pos; if (mode == GO_FILM) { free.stop = stopOf(c); free.focus = c.focus; } }
         else { const Target g = target(); const D3 d = c.pos - g.at; const f64 l = len(d); me.dist = clamp(l, 2.2, 5.5); me.tilt = clamp(asin(clamp(d.y / (l ? l : 1), -1, 1)), 0.05, 0.9); me.head = g.yaw; me.turn = atan2(d.x, d.z) - (m == GO_FOLLOW ? g.yaw : 0); if (m == GO_FOLLOW && mode != GO_FOLLOW) { const f64 r = turnTo(0, me.turn); me.turn = fabs(r) < 1 ? r : r < 0 ? -0.55 : 0.55; me.tilt = clamp(me.tilt, 0.12, 0.4); me.dist = clamp(me.dist, 3, 4.6); } }
@@ -120,7 +123,7 @@ void Player::dial(int k, f64 v) { Dials& o = dials(); if (k == 0) o.mm = MM.of(v
 void Player::reset() { if (mode == GO_FILM) own = Dials(); else free = loose(); }
 Key Player::here() const { Key k; k.t = t; k.at = seen.pos; k.focus = seen.lens ? seen.focus : 3; k.look = seen.pos + seen.F * k.focus; k.fov = seen.fov0; k.lens = seen.lens; k.exposure = seen.exposure; return k; }
 void Player::recall(const Key& c) {
-    const Cam d = lookAt(c.at, c.look, c.fov, c.exposure); mode = GO_FLY; track.clear(); touched = cut = true; play = false; t = c.t; me.p = c.at; me.v = D3(); me.yaw = atan2(-d.F.x, -d.F.z); me.pitch = asin(clamp(d.F.y, -1, 1)); Cam l; l.fov = c.fov; l.lens = c.lens; free.mm = mmOf(c.fov); free.stop = stopOf(l); free.focus = c.focus; free.ev = 0; me.ex = c.exposure; me.lit = lit(d); litOn_ = true; me.eye = 0;
+    const Cam d = lookAt(c.at, c.look, c.fov, c.exposure); if (!litOn_ || (mode == GO_FILM && track.empty())) adapt(); mode = GO_FLY; stay_ = false; track.clear(); touched = cut = true; play = false; t = c.t; me.p = c.at; me.v = D3(); me.yaw = atan2(-d.F.x, -d.F.z); me.pitch = asin(clamp(d.F.y, -1, 1)); Cam l; l.fov = c.fov; l.lens = c.lens; free.mm = mmOf(c.fov); free.stop = stopOf(l); free.focus = c.focus; free.ev = 0; const f64 e = log2(c.exposure / (me.ex * exp(eyes(d)))); if (fabs(e) > 0.02) free.ev = e;      // 看起來要和存的時候一模一樣；當時另外轉過的曝光，回到旋鈕上
 }
 void Player::run(std::vector<Key> k) { if (k.size() < 2) return; track = std::move(k); mode = GO_FILM; own = Dials(); touched = cut = play = true; back = false; t = track[0].t; if (sheet) open(0); tell(SAY_TRACK); }
 

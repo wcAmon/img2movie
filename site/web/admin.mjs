@@ -1,7 +1,7 @@
 // 管理頁：登入、上傳（只傳缺的、斷了接著傳）、改名稱和說明、排順序、換封面、下架、刪除
 import { openParcel, hashOf } from "./parcel.mjs";
 const $ = (s) => document.querySelector(s), rest = (ms) => new Promise((r) => setTimeout(r, ms)), el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k in e && k !== "list") e[k] = v; else e.setAttribute(k, v); e.append(...kids.filter((x) => x !== null)); return e; };
-const size = (n) => n < 1e6 ? `${Math.round(n / 1e3)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(1)} GB`, long = (s) => `${Math.floor((s + 0.5) / 60)}:${String(Math.floor(s + 0.5) % 60).padStart(2, "0")}`, day = (t) => new Date(t * 1000).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const size = (n) => n < 999500 ? `${Math.round(n / 1e3)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(1)} GB`, long = (s) => `${Math.floor((s + 0.5) / 60)}:${String(Math.floor(s + 0.5) % 60).padStart(2, "0")}`, day = (t) => new Date(t * 1000).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 class Refused extends Error { constructor(why, status, wait) { super(why); this.status = status; this.wait = wait; } }      // 伺服器說不行；網路斷掉是別種錯誤
 // 組網址一律用 at`edit/${代號}`：放進去的字不管是什麼，都只會是網址裡的一格，不會變成別的路徑
 const at = (parts, ...v) => parts.reduce((a, p, i) => a + encodeURIComponent(v[i - 1]) + p), call = async (path, body, type = "application/json") => {

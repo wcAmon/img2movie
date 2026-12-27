@@ -13,13 +13,13 @@ let hush = 0; const note = (text, ms = 4500, button = null) => { clearTimeout(hu
 // ── 到哪裡去：這次造訪裡自己記的（重新載入之後回到同一個地方），或分享連結帶來的 ──
 const readTo = (to) => { const m = /^([a-z0-9][a-z0-9-]{0,39})(?:~(\d{1,5}(?:\.\d{1,2})?))?$/.exec(to || ""); return m ? { id: m[1], at: m[2] ? +m[2] : null } : null; }, here = () => now ? now.id + (scene ? `~${scene.S.t.toFixed(1)}` : "") : "";
 const go = async (to) => { try { await site.context.set("go", { to }); } catch {} site.reload(); };
-const asked = (async () => { try { const g = await site.context.get("go"); if (g && typeof g.to === "string") return { ...readTo(g.to), link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();
+const asked = (async () => { try { const [g, h] = await Promise.all(["go", "here"].map((k) => site.context.get(k))); if (g && typeof g.to === "string") return { ...readTo(g.to), spot: h, link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();      // spot：重新載入之前停在哪裡（時間、看法、鏡頭）
 
-async function enter(s, at = null) {
+async function enter(s, at = null, spot = null) {
   if (now) return; now = s; mark("enter"); forget(2, s.cover); $("#big").textContent = $("#title").textContent = document.title = s.title; $("#lobby").hidden = true; $("#home").hidden = false; document.body.classList.add("showing"); note("");
   picture(s).then((u) => { if (u) { $("#load").style.setProperty("--pic", `url("${u}")`); $("#load").classList.add("pic"); } }, () => {}); site.context.set("go", { to: s.id }).catch(() => {}); let cams = null; const O = listOf(s.id).then((o) => { mark("list"); cams = keeper(s.id, o.cams, note); return { ...o.list, title: s.title }; });
   try {
-    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save }); mark("first");
+    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save, place: { get: () => spot && spot.id === s.id ? spot.v : null, put: (v) => { site.context.set("here", { id: s.id, v }).catch(() => {}); } } }); mark("first");
     $("#share").hidden = false; $("#cover").hidden = !N.up; $("canvas").focus({ preventScroll: true }); scene.E.done.then(() => mark("all"));
   } catch (e) { console.error(e); if ($("#fail").hidden) { $("#fail").hidden = false; $("#why").textContent = "打不開這個場景"; $("#more").textContent = String(e && e.message || e); $("#again").addEventListener("click", () => go(s.id)); } }
 }
@@ -43,6 +43,6 @@ on("state", (s) => { clearTimeout(lost); if (!s) { $("#line").hidden = true; ret
 $("#line button").addEventListener("click", () => go(here())); on("updated", () => note("房間更新了", 0, ["重新載入", () => go(here())]));
 
 connect().then(() => mark("room")); on("hi", () => mark("hi")); const ready = new Promise((r) => { const off = on("scenes", (S) => { off(); r(S); }); }), to = await asked; if (to.id) { warm(); $("#lobby").hidden = true; $("#big").textContent = "　"; } const S = await ready; mark("in"); const s = to.id && S.find((x) => x.id === to.id);      // 從連結來的：不排大廳的封面，名額全部留給場景
-if (s) enter(s, to.at); else {
+if (s) enter(s, to.at, to.spot); else {
   $("#lobby").hidden = false; $("#lobby").classList.remove("wait"); on("scenes", () => lists.clear()); lobby((x) => enter(x), (x) => { listOf(x.id).catch(() => {}); }); if (to.id) note(to.link ? "連結裡的場景已經不在這裡了，看看別的" : "那個場景已經不在了"); setTimeout(warm, 300);
 }

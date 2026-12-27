@@ -2,7 +2,7 @@
 import { open } from "./walk.mjs";
 const $ = (s) => document.querySelector(s), C = early, M = { ...JSON.parse($("#i2m-list").textContent), title: C.title };      // early：網頁開頭那一小段（scene.html）已經先去拿的引擎和第一眼要用的幾包
 const ok = (r, what) => { if (!r.ok) throw new Error(r.status === 404 ? `${what}換過了，請重新載入` : `下載失敗（${r.status}）`); return r; };
-const engine = () => early.wasm.then((r) => ok(r, "引擎"));                    // 拿引擎：資料庫直接送的一個 WASM 檔，瀏覽器邊收邊編
+const engine = async () => { const p = early.wasm; early.wasm = null; return ok(await (p || fetch(early.engine)), "引擎"); };      // 拿引擎：資料庫直接送的一個 WASM 檔，瀏覽器邊收邊編。斷網以後再叫一次就重新拿
 const from = { list: async () => M, piece: async ([, , , h]) => { const r = early.box.get(h); early.box.delete(h); return ok(await (r || fetch("/p/" + h)), "這個場景").arrayBuffer(); } };      // 失敗的話引擎會再叫一次，那時候就重新拿
 
 // 存好的鏡頭放在瀏覽器裡，用場景的代號分開；管理者另外可以存到網站

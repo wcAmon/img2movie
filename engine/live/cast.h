@@ -41,6 +41,7 @@ struct CastHair {
     f32 q[8][17] = {};                                                        // 分布（17 個分位數）：w1、w2/w1、off 的 x、y、z（以上只有 pull = 0 才用）、長、捲、毛躁
     std::vector<i16> glow;                                                    // 引導髮的每一點：四面八方來的光露出幾成
     u32 count = 0;                                                            // 原本有幾根
+    f32 shown() const { return width * 2 / PI; }                              // 一根看起來多寬：影片的髮絲是一路扭轉的扁帶子（hair.comp 的 tw），從哪個方向看平均都只露出寬度的 2/π；永遠正對著看的細帶子就要這麼窄
     void roll(u32 n, std::vector<CastStrand>& out) const;                     // 擲出 n 根，先後次序是亂的：只畫前面一部分也均勻
 };
 struct CastCam { Vec3 p; Quat q; f32 fov = 40, lens = 0, focus = 5, exposure = 1; };
