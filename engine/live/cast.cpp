@@ -293,4 +293,14 @@ bool LiveCast::linked(const std::vector<f32>& mats, u32 castMat) const {
 }
 bool LiveCast::takeTime(const void* d, size_t n) { LiveCast t; if (!unpackCastTime(d, n, t)) return false; t.parts.swap(parts); t.hairs.swap(hairs); *this = std::move(t); return true; }
 
+// 代表點通常就在兩眼中間往前四公分；有的人不是（打包時是從全場的骨頭裡挑一根最跟得住頭的來記，挑到的不一定是頭骨），那就從嘴唇往回推。頭怎麼動也看嘴唇的骨頭
+CastFace faceOf(const Mesh& M, const std::vector<u8>& skin, Vec3 at) {
+    CastFace f; if (M.skin.size() != M.p.size()) return f; Vec3 lo(9, 9, 9), hi(-9, -9, -9); std::map<u32, int> on; std::vector<u32> up, low;
+    for (u32 v = 0; v < (u32)M.p.size(); v++) if (skin[v] && (M.aux[v] >> 16 & 255) > 100) { lo = vmin(lo, M.p[v]); hi = vmax(hi, M.p[v]); on[M.skin[v].j[0]]++; if (fabsf(M.p[v].x) < 0.012f) { if (M.n[v].y < -0.2f) up.push_back(v); else if (M.n[v].y > 0.2f) low.push_back(v); } }
+    if (on.empty()) return f; int most = 0; for (auto& k : on) if (k.second > most) { most = k.second; f.bone = (i32)k.first; }
+    const Vec3 c = (lo + hi) * 0.5f, d = at - c; f.eye = fabsf(d.x) > 0.015f || d.y < 0.05f || d.y > 0.11f || d.z < 0.03f || d.z > 0.11f ? c + Vec3(0, 0.077f, 0.068f) : at;
+    f32 best = 0.02f; for (u32 a : up) for (u32 b : low) { const Vec3 e = M.p[a] - M.p[b]; const f32 s = len(e) + 0.3f * (fabsf(M.p[a].x) + fabsf(e.x)); if (e.y > -0.002f && s < best) { best = s; f.up = (i32)a; f.low = (i32)b; f.shut = len(e); } }
+    return f;
+}
+
 }  // namespace i2m
