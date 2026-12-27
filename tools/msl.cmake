@@ -1,5 +1,5 @@
 # 著色器給 Mac 用的版本：GLSL →（glslang）→ SPIR-V →（spirv-cross）→ Metal 的著色器原始碼（MSL），執行時由系統編成顯示卡的程式。
-#   cmake -DIN=x.comp -DOUT=x.msl -DGLSLANG=… -DCROSS=… -P tools/msl.cmake
+#   cmake -DIN=x.comp -DOUT=x.msl -DGLSLANG=…（或 -DGLSLC=…） -DCROSS=… -P tools/msl.cmake
 # 參數緩衝區的排法（一格 8 個位元組，engine/gfx/metal/vk.mm 的 vkUpdateDescriptorSets 照這個寫）：
 #   0 加速結構、1 FrameU、2–7 噪聲兩張和天空（影像、取樣器）、8–31 儲存影像、32–33 tHdr、34–45 tBloom（影像、取樣器）、46 輸出；推送常數在 buffer(1)
 set(R 0 0 0 0 0  0 1 1 0 0  0 2 0 2 3  0 3 0 4 5  0 4 0 6 7  0 6 0 32 33  0 8 46 0 0  4294967295 0 1 0 0)
@@ -20,9 +20,13 @@ while(R)
   list(REMOVE_AT R 0 1 2 3 4)
   list(APPEND B --msl-resource-binding ${r})
 endwhile()
-execute_process(COMMAND ${GLSLANG} --quiet -V --target-env vulkan1.2 -S comp -DMETAL=1 ${IN} -o ${OUT}.spv RESULT_VARIABLE e)
+if(GLSLANG)
+  execute_process(COMMAND ${GLSLANG} --quiet -V --target-env vulkan1.2 -S comp -DMETAL=1 ${IN} -o ${OUT}.spv RESULT_VARIABLE e)
+else()                                                       # 不要最佳化：函式和沒用到的宣告都要留著（參數緩衝區每個著色器才會排得一樣）
+  execute_process(COMMAND ${GLSLC} --target-env=vulkan1.2 -O0 -fshader-stage=compute -DMETAL=1 ${IN} -o ${OUT}.spv RESULT_VARIABLE e)
+endif()
 if(e)
-  message(FATAL_ERROR "glslang 編不過 ${IN}")
+  message(FATAL_ERROR "著色器編不過：${IN}")
 endif()
 execute_process(COMMAND ${CROSS} ${OUT}.spv --msl --msl-version 30100 --msl-argument-buffers --msl-argument-buffer-tier 1 --msl-force-active-argument-buffer-resources ${B} --output ${OUT}.tmp RESULT_VARIABLE e)
 if(e)

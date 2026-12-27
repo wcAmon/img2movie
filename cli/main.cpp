@@ -1,6 +1,7 @@
 // img2movie：命令列工具。不帶參數會印出說明。
 #include <unistd.h>
 
+#include "../engine/core/os.h"
 #include "../engine/scene/export.h"
 #include "cli.h"
 using namespace i2m;
@@ -12,7 +13,7 @@ int i2m::report(Film& f) {
     return f.ctx.errors.empty() ? 0 : 1;
 }
 bool i2m::save(const std::string& path, const Image& im) { if (writeImage(path, im)) return true; LOG("✗ 寫不了 %s", path.c_str()); return false; }
-std::string i2m::selfPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1); return n > 0 ? std::string(b, (size_t)n) : "img2movie"; }
+std::string i2m::selfPath() { std::string s = exePath(); return s.empty() ? "img2movie" : s; }
 bool i2m::useShots(Film& F, const std::string& file) {
     Json j; std::string err; if (!Json::load(file, j, &err)) { LOG("%s", err.c_str()); return false; }
     std::vector<Shot> s; const Json& list = j.isObj() ? j["shots"] : j; if (!F.parseShots(list, s, file) || s.empty()) { LOG("%s 裡沒有可以用的鏡頭", file.c_str()); report(F); return false; }
