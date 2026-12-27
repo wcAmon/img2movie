@@ -47,7 +47,7 @@ export function createRoomHost(opts = {}) {
     net: { drop: 0, dropIn: 0, rtt: 0, jitter: 0, rate: 0 }, serverState: "none",
     ahead: 0,   // 測試用：限速看的時鐘往前撥幾毫秒，不必真的等 5 秒
     real: false, // 每一則都等到平台做完的時間才回答（給瀏覽器看的房間要開，量到的等待時間才像真的）
-    lose: null, // 測試用：{ op, n }：接下來 n 則這種訊息，伺服器做完了但要送的全部不算（和平台中途停掉一樣，頁面什麼都收不到）
+    lose: null, // 測試用：{ op, n }：接下來 n 則這種訊息（或 onPlayerJoin），伺服器做完了但要送的全部不算（和平台中途停掉一樣，頁面什麼都收不到）；lost：不見的那一則
     stats: { callbacks: 0, maxMs: 0, maxWork: 0, maxQueries: 0, maxOutBytes: 0, maxOutCount: 0, maxMsgBytes: 0, maxInBytes: 0, maxInWindow: 0, maxQueue: 0, sent: 0, dropped: 0, droppedIn: 0, received: 0, starts: 0 },
     onHost: opts.onHost || (() => {}),   // 給主機頁的指示（換版本了、重新載入）
   };
@@ -79,7 +79,7 @@ export function createRoomHost(opts = {}) {
     if (process.env.CB_TOP && work > Number(process.env.CB_TOP)) console.error(`[callback] ${name} 工作 ${work.toFixed(0)}（這台 ${ms.toFixed(1)}，資料庫 ${dbMs.toFixed(1)}）${a.queries} 個查詢，送出 ${out.length} 則 ${bytes} 位元組　${tag || ""}`);      // 找哪個 callback 重：CB_TOP=50 node e2e.mjs …
     for (const l of a.logs || []) { H.logs.push(l); say("[server] " + l); } while (H.logs.length > L.logLines) H.logs.shift(); if (bytes > L.outBytes) violation("OUT_OVER", `${out.length} 則 ${bytes} 位元組（${name}）`); if ((a.queries || 0) > DB_LIMITS.queries) violation("QUERIES", `${name}：${a.queries} 個`);
     if (a.err) { fault(a.kind || "THROW", `${name}: ${a.err}（${tag || ""}）`); if (a.kind === "BUDGET") overruns++; else overruns = 0; if (a.fatal || a.kind === "HOST" || overruns >= L.overruns) { H.serverState = "down"; toAll({ t: "server", state: "down" }); fault("DOWN", overruns >= L.overruns ? "連續三次超過時間" : a.err); } now = ""; return; }      // 出錯或超時：這個 callback 送的訊息都不算
-    overruns = 0; now = ""; if (H.lose && H.lose.n > 0 && msg && msg.op === H.lose.op) { H.lose.n--; return; } const big = out.find((m) => m.bytes > L.outMsg); if (big) { violation("OUT_TOO_LARGE", `${big.bytes} > ${L.outMsg}（${name}）`); return; }
+    overruns = 0; now = ""; if (H.lose && H.lose.n > 0 && (msg ? msg.op : name) === H.lose.op) { H.lose.n--; H.lose.lost = msg || {}; return; } const big = out.find((m) => m.bytes > L.outMsg); if (big) { violation("OUT_TOO_LARGE", `${big.bytes} > ${L.outMsg}（${name}）`); return; }
     for (const m of out) { const data = JSON.parse(m.text); for (const p of H.players.values()) if (m.to === null || m.to === p.id) deliver(p, { t: "message", from: null, data }, true); }
   }
 

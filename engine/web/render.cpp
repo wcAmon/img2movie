@@ -23,6 +23,7 @@ const Quality& quality(bool low) {
 
 // ── 程式：先編著色器（不必等場景），場景和人物到了再放進來 ──
 Renderer::Renderer(bool low, int debug, const Uses& u) : Q(quality(low)), uses_(u) {
+    noiseCode();
     Defs& N = defs_; if (debug) N.add("DBG", debug); if (u.gloss) N.add("GLOSS", 1).add("STEPS", Q.march).add("ENVN", Q.march > 12 ? 12 : 7); if (u.lamps) N.add("LAMPS", 1); gMatBlocks = matBlocks((size_t)u.mats); if (u.mats > 160) N.add("MATS", (int)(gMatBlocks * MATS_BLOCK));
     solidS_ = program("solid.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); for (Prog*& p : shadowKit_.solid) p = solidS_; for (int x : u.solid) if (x < 18) gbuf_.solid[x] = program("solid.vert.glsl", "solid.frag.glsl", Defs().add("KIND", x).with(N).s);
     if (u.plant) { const struct { LiveShape a, b, c; const char* d; } P[] = {{LS_LEAF7, LS_LEAF7, LS_LEAF7, "LEAF7"}, {LS_LEAF13, LS_LEAF13, LS_LEAF13, "LEAF13"}, {LS_LEAF2, LS_LEAF2, LS_LEAF2, "LEAF2"}, {LS_LEAF1, LS_LEAF1, LS_LEAF1, "LEAF1"}, {LS_PINNA, LS_PINNA, LS_PINNA, "PINNA"}, {LS_STEM, LS_STEM, LS_STEM, "STEM"}, {LS_BLADE4, LS_BLADE2, LS_BLADE1, "BLADE"}, {LS_FUZZ, LS_FUZZ, LS_FUZZ, "FUZZ"}}; for (auto& p : P) { gbuf_.plant[p.a] = gbuf_.plant[p.b] = gbuf_.plant[p.c] = program("plant.vert.glsl", "plant.frag.glsl", Defs().add(p.d, 1).with(N).s); shadowKit_.plant[p.a] = shadowKit_.plant[p.b] = shadowKit_.plant[p.c] = program("plant.vert.glsl", "none.frag.glsl", Defs().add(p.d, 1).add("SHADOW", 1).s); } }
@@ -38,13 +39,15 @@ Renderer::Renderer(bool low, int debug, const Uses& u) : Q(quality(low)), uses_(
 // 玻璃和水。tint、add 是薄玻璃的兩道，solid 是會折射的，back 先量背面在哪
 Renderer::Glass Renderer::glass(const char* vs, const Defs& d, const std::vector<int>& g) const { Glass o; auto P = [&](const Defs& e) { return program(vs, "clear.frag.glsl", e.s); }; if (has(g, 18)) { o.tint = P(d.with(Defs().add("TINT", 1))); o.add = P(d); } if (has(g, 19)) { o.solid = P(d.with(Defs().add("SOLID", 1))); o.back = P(d.with(Defs().add("BACK", 1))); } return o; }
 void Renderer::people() {
-    if (castS_) return; const char* vs = "cast.vert.glsl"; const Defs& N = defs_; auto F = [](const char* n, const Defs& d = Defs()) { return program("full.vert.glsl", n, d.s); }; moving_ = glass(vs, Defs().add("MOVING", 1).with(N), uses_.cast); for (int x : uses_.cast) if (x < 18) castK_[x] = program(vs, "cast.frag.glsl", Defs().add("KIND", x).with(N).s); if (has(uses_.cast, 9)) lining_ = program(vs, "cast.frag.glsl", Defs().add("KIND", 9).add("LINING", 1).with(N).s);
+    if (castS_) return; const char* vs = "cast.vert.glsl"; const Defs& N = defs_; auto F = [](const char* n, const Defs& d = Defs()) { return program("full.vert.glsl", n, d.s); }; moving_ = glass(vs, Defs().add("MOVING", 1).with(N), uses_.cast); Prog* z = nullptr; for (int x : uses_.cast) if (x < 18) { castK_[x] = program(vs, "cast.frag.glsl", Defs().add("KIND", x).with(N).s); const bool own = x == 6 || x == 9; Prog*& q = own ? castZ_[x] : z; if (!q) q = program(vs, "castz.frag.glsl", Defs().add("KIND", own ? x : 0).with(N).s); castZ_[x] = q; } if (has(uses_.cast, 9)) lining_ = program(vs, "cast.frag.glsl", Defs().add("KIND", 9).add("LINING", 1).with(N).s);
     castS_ = program(vs, "none.frag.glsl", Defs().add("SHADOW", 1).s); slabP_ = program(vs, "slab.frag.glsl", Defs().add("SHADOW", 1).add("SLAB", 1).s); fillP_ = F("fill.frag.glsl"); const bool big = Q.under > 64; underP_ = F("under.frag.glsl", Defs().add("DIRS", big ? 32 : 20).add("STEPS", big ? 24 : 16)); glowP_ = F("glow.frag.glsl"); if (!uses_.hair) return;
-    hairPt_ = F("hairpt.frag.glsl"); hair_ = program("hair.vert.glsl", "hair.frag.glsl", N.s); hairS_ = program("hair.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); who_ = program("hair.vert.glsl", "who.frag.glsl", Defs().add("SHADOW", 1).add("WHO", 1).s);
+    hairPt_ = F("hairpt.frag.glsl"); hair_ = program("hair.vert.glsl", "hair.frag.glsl", N.s); hairS_ = program("hair.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); veilP_ = program("hair.vert.glsl", "veil.frag.glsl", Defs().add("SHADOW", 1).add("VEIL", 1).s); who_ = program("hair.vert.glsl", "who.frag.glsl", Defs().add("SHADOW", 1).add("WHO", 1).s);
 }
-std::vector<Prog*> Renderer::programs(bool castToo) const {
-    std::vector<Prog*> v; auto add = [&](Prog* p) { if (p && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p); }; if (castToo) { for (Prog* p : castK_) add(p); for (Prog* p : {lining_, moving_.tint, moving_.add, moving_.solid, moving_.back, castS_, slabP_, fillP_, underP_, glowP_, hairPt_, hair_, hairS_, who_}) add(p); return v; }
-    add(solidS_); for (Prog* p : gbuf_.solid) add(p); for (Prog* p : {still_.tint, still_.add, still_.solid, still_.back, env_}) add(p); for (Prog* p : gbuf_.plant) add(p); for (Prog* p : shadowKit_.plant) add(p); for (Prog* p : {far_, ao_, fog_, light_, taa_, acc_, dofa_, doft_, dofg_, dofu_, down_, up_, post_, probe_}) add(p); return v;
+std::vector<Prog*> Renderer::programs(Want w, const Stage* s) const {
+    std::vector<Prog*> v; auto add = [&](Prog* p) { if (p && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p); }; if (w == CAST) { for (Prog* p : castK_) add(p); for (Prog* p : castZ_) add(p); for (Prog* p : {lining_, moving_.tint, moving_.add, moving_.solid, moving_.back, castS_, slabP_, fillP_, underP_, glowP_, hairPt_, hair_, hairS_, veilP_, who_}) add(p); return v; }
+    u32 has = s ? 0 : ~0u; if (s) for (auto& m : s->S.models) { const u8* c = m.classes; auto on = [&](LiveKind k, std::initializer_list<LiveShape> l) { if (c[k]) for (LiveShape x : l) has |= 1u << x; }; on(LK_LEAF, {LS_LEAF7, LS_LEAF2, LS_LEAF1}); on(LK_IVY, {LS_LEAF13, LS_LEAF7, LS_LEAF2, LS_LEAF1}); on(LK_PINNA, {LS_PINNA, LS_LEAF2, LS_LEAF1}); on(LK_STEM, {LS_STEM}); on(LK_BLADE, {LS_BLADE4}); on(LK_FUZZ, {LS_FUZZ}); }
+    auto plants = [&](const Kit& k) { for (int i = 1; i < LS_COUNT; i++) if (has >> i & 1) add(k.plant[i]); }; if (w != FIRST) { add(solidS_); plants(shadowKit_); } if (w == DARK) return v;
+    plants(gbuf_); if (w == REST) { add(acc_); add(probe_); return v; } for (Prog* p : gbuf_.solid) add(p); for (Prog* p : {still_.tint, still_.add, still_.solid, still_.back, env_, far_, ao_, fog_, light_, taa_, dofa_, doft_, dofg_, dofu_, down_, up_, post_}) add(p); return v;
 }
 
 // ── 太陽的影子圖 ── 太陽不動，所以只畫一次；三角形很多，每一格畫一小份（一口氣送太多，手機會以為顯示卡當了）。框子蓋住走得到的範圍，再往外十六公尺
@@ -79,13 +82,18 @@ bool Renderer::comb(People& H) {
 // ── 會動的東西自己的影子圖：框子跟著他們走，大小固定、位置對齊格子（影子邊緣才不會抖）──
 void Renderer::cast(People* p) {
     K = p; if (!K) return; if (!castD_.id) { castD_ = tex(Q.cast, Q.cast, F_D24); castF_ = fbo({}, &castD_); slab_ = tex(Q.under * 2, Q.under * 2, F_RGBA16F); slabF_ = fbo({&slab_}); body_ = tex(Q.under, Q.under, F_RGBA16F); bodyF_ = fbo({&body_}); under_ = tex(Q.under, Q.under, F_RG16F, {.linear = true}); underF_ = fbo({&under_}); }
+    if (!K->hairs.empty() && !castH_.id) { castH_ = tex(Q.cast, Q.cast, F_D24); castHF_ = fbo({}, &castH_); veil_ = tex(Q.cast, Q.cast, F_R16F, {.linear = true}); veilF_ = fbo({&veil_}); }
     half_ = zr_ = wide_ = 0; const D3 ax[3] = {sx_, sy_, sun_}; for (int i = 0; i < 24; i++) { K->pose(K->seconds() * (i + 0.5) / 24, true); f64 b[6]; K->box(ax, b); half_ = fmax(half_, fmax((b[1] - b[0]) / 2, (b[3] - b[2]) / 2)); zr_ = fmax(zr_, b[5] - b[4]); K->box(TOP, b); wide_ = fmax(wide_, fmax((b[1] - b[0]) / 2, (b[3] - b[2]) / 2)); } wide_ = wide_ * 1.04 + 3; half_ = half_ * 1.04 + 0.05; zr_ += 9; k.age = 0;
 }
 void Renderer::castShadow() {
     f64 b[6]; const D3 ax[3] = {sx_, sy_, sun_}; K->box(ax, b); const f64 px = 2 * half_ / Q.cast, u = round0((b[0] + b[1]) / 2 / px) * px, v = round0((b[2] + b[3]) / 2 / px) * px, z1 = b[5] + 0.3;
     put(D_.castVP, slide(sx_, sy_, sun_, 2 * half_, 2 * half_, u, v, z1, zr_)); put(D_.cast, px, Q.cast, zr_, 0);
 }
-void Renderer::castMap() { to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (!K->hairs.empty()) K->shade(hairS_, Q.hairS, 3 * half_ / Q.cast); }
+// 頭髮畫兩次：一次和身體疊在同一張深度裡（地上的影子、頭髮自己擋自己），一次疊成「擋掉多少」（臉和衣服）
+void Renderer::castMap() {
+    to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (K->hairs.empty()) return; const f64 px = 2 * half_ / Q.cast;
+    copy(castF_, castHF_, true); to(castHF_); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS, 0, 3 * px); state(ST_COLOR);
+}
 // 會動的東西擋住腳下多少天空光：從正上方畫一張小圖，記最低和最高到哪裡，再從每一格的地面往上看
 void Renderer::groundMap() {
     f64 b[6]; K->box(TOP, b); const f64 px = 2 * wide_ / Q.under; low_[0] = round0((b[0] + b[1]) / 2 / px) * px; low_[1] = round0((b[2] + b[3]) / 2 / px) * px; low_[2] = 1 / wide_; low_[3] = wide_; const f64* l = low_;
@@ -132,7 +140,7 @@ void Renderer::envDraw(int e, int i) {
     Fbo L = layerOf(envX_, e, false); to(L); state(ST_COLOR); auto v = [&](Uni u, D3 a) { env_->set(u, a.x, a.y, a.z, 0); }; env_->use(); v(uR, c.R); v(uUp, c.U); v(uF, c.F); env_->set(uSize, N); bind(tHdr, T_.hdr); bind(tDepth, T_.Z); bind(tNr, T_.N); full(); drop(L);
     if (e == n - 1 && i == 5) { mips(envX_); envT_ = envX_; envN_ = n; for (int j = 0; j < n; j++) put(&D_.env[j * 4], W.env[(size_t)j], 0); hasPrev_ = false; if (envOld_[0]) resize(envOld_[0], envOld_[1]); }
 }
-f64 Renderer::prepStep() { all_ = mmax(all_, todo_.size()); if (todo_.empty()) { all_ = 0; return 1; } const Todo q = todo_.front(); todo_.erase(todo_.begin()); if (q.env) envDraw(q.a, q.b); else lampDraw(LP_[(size_t)q.a], q.b, q.v); return todo_.empty() ? 1 : 1 - (f64)todo_.size() / (f64)all_; }
+f64 Renderer::prepStep(bool env) { all_ = mmax(all_, todo_.size()); if (todo_.empty()) { all_ = 0; return 1; } if (todo_.front().env && !env) return 1; const Todo q = todo_.front(); todo_.erase(todo_.begin()); if (q.env) envDraw(q.a, q.b); else lampDraw(LP_[(size_t)q.a], q.b, q.v); return todo_.empty() ? 1 : 1 - (f64)todo_.size() / (f64)all_; }
 
 // ── 跟著解析度的畫布 ──
 void Renderer::resize(int w, int h) {
@@ -187,7 +195,7 @@ void Renderer::glassPass() {
 
 // 光照要的貼圖：每一種固定插在一格，所以整格畫面接一次就好
 void Renderer::lit() {
-    const Noise& Z = noise(); bind(tN, Z.n); bind(tW, Z.w); bind(tVR, W.vol[0]); bind(tVG, W.vol[1]); bind(tVB, W.vol[2]); bind(tVS, W.volS); bind(tFloor, W.floorT); bind(tShadow, shadow_); bind(tShadowD, shadow_); const Tex& c = castD_.id ? castD_ : blankD_; bind(tCastS, c); bind(tCastD, c); bind(tSky, W.sky); bind(tLampD, lampT_.id ? lampT_ : blankA_); bind(tEnv, envT_.id ? envT_ : blankA_);
+    const Noise& Z = noise(); bind(tN, Z.n); bind(tW, Z.w); bind(tVR, W.vol[0]); bind(tVG, W.vol[1]); bind(tVB, W.vol[2]); bind(tVS, W.volS); bind(tFloor, W.floorT); bind(tShadow, shadow_); bind(tShadowD, shadow_); const Tex& c = castH_.id ? castH_ : castD_.id ? castD_ : blankD_; bind(tCastS, c); bind(tCastD, c); bind(tSky, W.sky); bind(tLampD, lampT_.id ? lampT_ : blankA_); bind(tEnv, envT_.id ? envT_ : blankA_);
 }
 // 挑出看得到的東西要好幾毫秒：先把範圍放寬一點點，鏡頭只動了這麼一點點之前都不必重挑（站著看的時候只有風在動，一次也不必）
 // 第 i 束頭髮在那一格是不是整束躲在後面。用它那時候的位置去查那時候的深度；從那時到現在它自己走了多遠，也算進去
@@ -206,7 +214,7 @@ void Renderer::render(const Cam& cam0, f64 t, int outW, int outH, bool fine, boo
     const bool cut = cam.cut || fabs(t - prevT_) > 0.25; if (cut) k.age = 0; if (env) put(D_.skyX, 0, 0, 0, 0); else put(D_.skyX, W.stars, W.disc ? 1 : 0, envN_, k.age > 0 ? 1 : 0); lampsAt(t); bool moved = false, other = false, has = false; Occ past; if (!env) { if (cut) { occForget(); held_.on = false; } occPoll(); has = occNow(cam, Pm, past); } if (env) D_.cast[1] = 0; else if (K) { moved = K->pose(t, cut); Plane pl[6]; planes(VP0, pl); if (K->lod(cam.pos, ppm, Q.hairPx, Q.hairMin, [&](size_t i, D3 c, f64 r) { for (auto& p : pl) if (p.p[0] * c.x + p.p[1] * c.y + p.p[2] * c.z + p.p[3] < -r) return false; return !has || fine || !unseen(i, c, past); })) moved = true; other = K->turn(fine ? k.fine : 0); castShadow(); } send(); if (LU_.b) { if (!env && K) lampCast(); LU_.up(&L_, sizeof L_); }
     const f64 c0 = page_now(); W.blow(t); if (env) { Plane pl[6]; planes(VP0, pl); LiveQuality lq = Q.cull; lq.leafPx = (f32)(lq.leafPx * 1.5); view->cull(pl, 6, &cam.pos, ppm, lq, 1); held_.on = false; } else { cull(cam, V, Pm, ppm, fine, moved, has ? &past : nullptr); } k.cullMs = (f32)(page_now() - c0);
     auto mark = [&](int i) { if (k.probeAt) gl_mark(i); }; if (K && !env) K->light(glowP_); if (K && (moved || other)) { mark(0); if (!K->hairs.empty()) K->points(hairPt_, Q.hairS); castMap(); if (moved && k.under) { mark(1); groundMap(); } }
-    mark(2); to(T.gF); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); lit(); if (K && !k.nobody && !env) { K->mesh([&](const People::Run& r) { return castK_[r.kind]; }); if (lining_) K->mesh([&](const People::Run& r) { return r.kind == 9 && r.shut ? lining_ : nullptr; }); if (!K->hairs.empty()) K->strands(hair_); }
+    mark(2); to(T.gF); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); lit(); if (K && !k.nobody && !env) { bind(tCastD, castD_); bind(tVeil, veil_.id ? veil_ : blankR_); state(ST_DEPTH | ST_WRITE); K->mesh([&](const People::Run& r) { return castZ_[r.kind]; }); state(ST_DEPTH | ST_COLOR | ST_SAME); K->mesh([&](const People::Run& r) { return castK_[r.kind]; }); state(ST_DEPTH | ST_WRITE | ST_COLOR); if (lining_) K->mesh([&](const People::Run& r) { return r.kind == 9 && r.shut ? lining_ : nullptr; }); if (!K->hairs.empty()) { bind(tCastD, castH_); K->strands(hair_); } }
     mark(3); if (k.skip) { Kit some = gbuf_; if (k.skip & 1) for (Prog*& p : some.solid) p = nullptr; for (int i = 1; i < LS_COUNT; i++) if (k.skip >> i & 1) some.plant[i] = nullptr; view->draw(some); } else view->draw(gbuf_); if (k.occ && !env) occSend(VP, cam, Pm[0], Pm[5]);
     mark(4); to(T.aoF); state(ST_COLOR); bind(tDepth, T.Z); bind(tNr, T.N); ao_->use(); full(); mark(5); to(T.fogF); fog_->use(); full();
     const int o = k.frame & 1; mark(6); to(T.hdrF); bind(tA, T.A); bind(tE, T.E); bind(tAO, T.ao); bind(tFog, T.fog); bind(tSkyA, W.skyA); bind(tSeen, T.h[1 - o]); bind(tUnder, under_.id ? under_ : blankR_); light_->use(); if (K && !env && !k.nobody && k.under) light_->set(uUnder, low_[0], low_[1], low_[2], low_[3]); else light_->set(uUnder, 0); full(); if (env) return;

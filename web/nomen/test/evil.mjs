@@ -51,15 +51,21 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, tiny, temp, c
     const M = w.b.msgs().filter((m) => m.t === "cat"), last = M.slice(M.findLastIndex((m) => !m.k)); ok(last.length === last[0].of && last.flatMap((m) => JSON.parse(m.j)).length === 20, "在大廳的人沒有收到補齊的清單"); calm(H);
   }));
 
-  add("以前的版本放的大目錄，連開很多次也不會超時", () => inRoom(async (H) => {      // 以前的版本沒有先把中文寫成 \\u：每打開一次就要從頭看過十幾萬個字，平台上兩百毫秒，有人連點三下房間就停了
+  add("協定：以前的版本放的大目錄，連開很多次也不會超時", () => inRoom(async (H) => {      // 以前的版本沒有先把中文寫成 \\u：每打開一次就要從頭看過十幾萬個字，平台上兩百毫秒，有人連點三下房間就停了
     await sendScene(H, scene("blender"), { fast: true }); const L = JSON.parse(H.sql("SELECT list FROM scene")[0].list), big = JSON.stringify({ ...L, shots: Array.from({ length: 3600 }, (_, i) => ({ name: `鏡頭「${i}」\"😀`, from: i, to: i + 1 })) }); ok(big.length > 1e5 && Buffer.byteLength(big) > big.length + 1e4, "目錄不夠大"); H.sql("INSERT INTO scene(id, title, list, meta, bytes, ord, at) SELECT 'old', '以前放的', ?, meta, bytes, 9, at FROM scene WHERE id = 'blender'", big); H.sql("INSERT INTO uses(scene, hash) SELECT 'old', hash FROM uses WHERE scene = 'blender'"); await H.restart();
     const g = talker(H, "v", {}), n0 = H.calls.length; for (let r = 0; r < 4; r++) { const parts = []; for (let from = 0, of = 1; from < of;) { const M = await g.say({ op: "open", id: "old", from }), P = M.filter((m) => m.t === "list"); ok(P.length && P[0].k === from, "目錄接不下去"); for (const m of P) { parts[m.k] = m.d; of = m.of; from = m.k + 1; } } ok(JSON.stringify(JSON.parse(parts.join(""))) === big, "拿到的目錄不一樣"); } calm(H); const w = Math.max(...H.calls.slice(n0).map((c) => c.work)); ok(w < 70, `最慢的一則 ${w} 毫秒`);
   }));
-  add("資料庫快滿了：放不下的一開始就說，滿了也一樣進得來、刪得掉", () => inRoom(async (H) => {      // 以前只數場景的列，不算目錄和鏡頭：收到一半資料庫就滿了，之後每一則都出錯，頁面一直重試
+  add("協定：資料庫快滿了，放不下的一開始就說，滿了也一樣進得來、刪得掉", () => inRoom(async (H) => {      // 以前只數場景的列，不算目錄和鏡頭：收到一半資料庫就滿了，之後每一則都出錯，頁面一直重試
     await sendScene(H, scene("blender"), { fast: true }); const text = "0123456789".repeat(400), put = (n, sql, f) => { H.sql("BEGIN"); for (let i = 0; i < n; i++) H.sql(sql, ...f(i)); H.sql("COMMIT"); }, pages = () => H.sql("SELECT page_count - freelist_count AS n FROM pragma_page_count(), pragma_freelist_count()")[0].n;
     put(30, "INSERT INTO scene(id, title, list, meta, bytes, ord, at) VALUES(?, 'x', ?, '{}', 1, ?, ?)", (i) => ["s" + i, JSON.stringify({ x: text.repeat(29) }), i + 1, i]); put(1200, "INSERT INTO x_cam(who, scene, k, data, at) VALUES('u' || ?, 'blender', 'c', ?, ?)", (i) => [i, JSON.stringify({ x: text.slice(0, 3800) }), i]); const n = Math.max(0, 12640 - pages()); put(n, "INSERT INTO piece(hash, seq, data) VALUES('f00000000000000000000000', ?, ?)", (i) => [i, text]); H.sql("INSERT INTO uses(scene, hash) VALUES('s1', 'f00000000000000000000000')"); await H.restart(); ok(H.sql("SELECT COUNT(*) AS n FROM piece")[0].n < 10600, "這一項要列數還沒滿、資料庫先滿"); const F = temp("full.i2m", tiny("full", "放不下的", [960000]));
     let why = ""; await sendScene(H, F, { fast: true }).catch((e) => { why = e.message; }); ok(why === "FULL", "放不下的也開始收：" + why); clean(H);
     H.sql("DELETE FROM x_card"); try { for (let i = 0; ; i++) H.sql("INSERT INTO piece(hash, seq, data) VALUES('f00000000000000000000000', ?, ?)", 20000 + i, text.slice(0, i % 2 ? 4000 : 10)); } catch { /* 真的滿了 */ } await H.restart(); const g = talker(H, "v", {}), o = talker(H, "owner", { operator: true }); await H.idle(); ok(g.b.msgs()[0]?.t === "hi", "滿了就進不來"); ok((await g.say({ op: "open", id: "blender" })).some((m) => m.t === "d"), "滿了就打不開場景");
     H.logs.length = 0; ok((await o.say({ op: "del", id: "s1" })).at(-1).t === "ok", "滿了就刪不掉"); for (let i = 0; i < 400 && (await o.say({ op: "room" })).at(-1).tidy; i++); await sendScene(H, F, { fast: true }); clean(H);
   }));
+  add("惡意：進場的那一則掉了，再問一次就有", () => inRoom(async (H) => {
+    await sendScene(H, scene("blender"), { fast: true }); const { b } = talker(H, "v", {}); await H.idle(); b.clear(); b.send({ op: "hi" }); await H.idle(); const M = b.msgs(); ok(M[0]?.t === "hi" && M[0].sent.length === 1 && M.some((m) => m.t === "cat" && JSON.parse(m.j)[0].id === "blender"), "問了沒有回答：" + JSON.stringify(M).slice(0, 200)); ok(!M[0].jobs, "一般訪客看到了上傳的事"); calm(H);
+  }));
+  inBrowser("惡意：進場的那一則掉了，不會一直停在「正在進場」", ["blender"], async ({ H, visit }) => {      // 房間的程式剛好那一次被平台停掉：以前這一頁永遠進不了大廳，也不會說為什麼
+    H.lose = { op: "onPlayerJoin", n: 1 }; const p = await visit(), r = p.room(); await until(() => r.evaluate(() => document.querySelectorAll(".card").length === 1), "進了大廳", 40000); H.lose = null; await card(r, "Blender 來回"); await playing(r); calm(H);
+  });
 };

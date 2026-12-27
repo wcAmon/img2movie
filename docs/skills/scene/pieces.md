@@ -159,8 +159,16 @@
 ## 現成的
 
 - **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
-- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（小草花，`kind`：clover 三葉、nettle 直立、dock 大葉、buttercup 黃花、umbel 小白花；花的顏色用 `"petal": "自己的材質"`）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`，或用 `"leaf": "自己的材質"` 只改這一棵；`leafShape` 0 尖的、1 五裂、2 長的、3 圓的。
+- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`（往外散的枝條）、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（小草花，`kind`：clover 三葉、nettle 直立、dock 大葉、buttercup 黃花、umbel 小白花；花的顏色用 `"petal": "自己的材質"`）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`，或用 `"leaf": "自己的材質"` 只改這一棵；`leafShape` 0 尖的、1 五裂、2 長的、3 圓的。
 - **長在別的東西上**：`ivy`（藤蔓）、`moss`（青苔絨毛）用 `on` 寫長在哪些 `id` 上；`paving` 沿 `paths` 的一條路鋪石板（要有 `ground`）；`litter` 撒落葉和細枝。這四種在 `place` 裡只寫 `{ "model": 名稱 }`，不寫 `at`。完整的例子都在 `films/ruins`。
+- **修剪成圓球的盆栽**：一顆深綠的球，讓 `ivy` 爬滿它。`strands` 的 `at` 是球心，`box` 比球小一圈：
+
+```jsonc
+"models": { "球": { "make": "shape", "material": "felt", "color": "#1f3a1a", "parts": [ { "ball": 0.27 } ] } },
+"place": [ { "id": "盆栽一", "model": "球", "at": [1.7, 0.82, 0] },
+  { "model": { "make": "ivy", "on": ["盆栽一"], "leafSize": 0.05, "leafShape": 0, "hang": 0,
+      "strands": [ { "at": [1.7, 0.82, 0], "box": [0.34, 0.34, 0.34], "count": 200, "length": 0.45, "toward": [0, 0.2, 0], "wander": 1.2 } ] } } ]
+```
 
 ## 材質
 

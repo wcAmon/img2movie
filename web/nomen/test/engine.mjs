@@ -7,9 +7,13 @@
 //   平台的 JSON.stringify 每深一層，都要把上面每一層再看一遍（怕有繞回來的）：一千九百層的陣列在平台上要 70 毫秒，當成訊息送出去要 150。Node 沒有這一步，照層數的平方另外加（DEEP）。
 //   平台的機器再慢 SCALE 倍：同一則訊息在那台電腦的平台引擎上 32 毫秒，在平台上是 100 毫秒上下。
 //   每個 callback 之前先跑一小段固定的程式，看這台電腦現在多快（那時候是 REF 毫秒）：電腦忙、換到省電的核心、或換一台電腦，量到的都換算成同一把尺。
-// 回答的 us 已經換算成「平台的引擎在那台電腦上要多久」；程式看到的 Date.now 和 100 毫秒的上限，再乘上倍數。
+// 回答的 us 已經換算成「平台的引擎在那台電腦上要多久」；100 毫秒的上限再乘上倍數。
+// 程式看到的 Date.now 不是量的，是照它做了幾件事估的（clock）：電腦忙的時候量到的會多一兩倍，程式以為時間不夠就提早收工，同一項測試這次一則送九列、下次送三列。
+//   GUESS：查一次、拿回一列、進出資料庫一個字、送一則、送一個字，各要幾毫秒；2026-12-27 拿三十四種訊息量出來再配的，大多差不到一毫秒。資料庫自己的那一份很小，照量的。
+//   只跑迴圈、不查也不送的程式，這個時鐘看不到；但 100 毫秒的上限是用量的，一樣擋得下來。
 import vm from "node:vm"; import readline from "node:readline"; import { openD1, cpuNow } from "./d1.mjs";
 export const SCALE = 3.1; const LIKE = 13, COUNT = 0.45e-3, DEEP = 6e-6, REF = 0.085;
+const GUESS = { query: 0.117, row: 0.024, read: 7.7e-6, out: 0.256, sent: 2.4e-6 };
 const LIMIT = { work: 100, queries: 50, out: 288, bytes: 65536, log: 4096 }, NAMES = ["onStart", "onPlayerJoin", "onPlayerLeave", "onMessage", "onPlayerPage", "onPlayerAway", "onPlayerBack"];
 const KERNEL = `(() => {
   const { parse, stringify } = JSON, exec = RegExp.prototype.exec, S = { live: false, out: [], bytes: 2, chars: 0, deep: 0, bad: "", logs: [], size: 0 };
@@ -21,7 +25,8 @@ const KERNEL = `(() => {
   Date.now = () => S.now(); return { S, room, console, parse };
 })()`;
 const gc = globalThis.gc || (() => {}); let t0 = 0, wall = 0, scale = SCALE, pace = 1, cut = 0, stopped = null;      // cut：測試用，下一個 callback 做完第幾次 batch 就停在那裡（平台中途停掉就是這樣：資料庫已經寫了，程式沒有下文）
-const spent = () => { const ms = cpuNow() - t0, db = d1.use.ms; return ((Math.max(0, ms - db) * LIKE + db) * REF) / pace + (K ? K.S.chars * COUNT + K.S.deep * DEEP : 0); };      // 這個 callback 到現在，平台的引擎在這台電腦上要多久
+const spent = (ms = cpuNow() - t0) => { const db = d1.use.ms; return ((Math.max(0, ms - db) * LIKE + db) * REF) / pace + (K ? K.S.chars * COUNT + K.S.deep * DEEP : 0); };      // 這個 callback 到現在，平台的引擎在這台電腦上要多久
+const clock = () => { const u = d1.use, S = K.S; return u.queries * GUESS.query + u.rows * GUESS.row + u.chars * GUESS.read + S.out.length * GUESS.out + S.bytes * GUESS.sent + S.chars * COUNT + S.deep * DEEP + u.ms * REF / pace; };
 const words = Array.from({ length: 40 }, (_, i) => `word-${i}`), probe = () => { const t = cpuNow(); let n = 0; for (let k = 0; k < 12; k++) for (const w of words) { const o = { w, k, s: w + k }; n += o.s.charCodeAt(o.s.length - 1) + JSON.stringify(o).length; } return n > 0 ? cpuNow() - t : 0; };
 const begin = () => { pace = Math.max(0.02, Math.min(probe(), probe())); d1.reset(); K.S.chars = K.S.deep = 0; wall = Date.now(); t0 = cpuNow(); };
 let program = null, K = null, d1 = null;
@@ -29,12 +34,12 @@ function load(src) {
   program = K = null; if (/^\s*import[\s{*"']/m.test(src)) return { err: "server.js 不能 import", kind: "COMPILE" };
   const body = src.replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, ""), context = vm.createContext({}); vm.runInContext("delete globalThis.WebAssembly; delete globalThis.Intl; delete globalThis.SharedArrayBuffer; delete globalThis.Atomics;", context);
   const db = Object.freeze({ ...d1.db, batch: async (l) => { const r = await d1.db.batch(l); if (cut && !--cut) { stopped(); await new Promise(() => {}); } return r; } });
-  K = vm.runInContext(KERNEL, context); K.S.now = () => Math.floor(wall + spent() * scale); K.S.wide = (s) => Buffer.byteLength(s); Object.assign(context, { room: K.room, console: K.console, db }); d1.use.enabled = false;      // 模組本體不能用 room 和 db
+  K = vm.runInContext(KERNEL, context); K.S.now = () => Math.floor(wall + clock() * scale); K.S.wide = (s) => Buffer.byteLength(s); Object.assign(context, { room: K.room, console: K.console, db }); d1.use.enabled = false;      // 模組本體不能用 room 和 db
   begin(); try { program = new vm.Script(`(function () { "use strict";\n${body}\nreturn { ${NAMES.map((n) => `${n}: typeof ${n} === "function" ? ${n} : undefined`).join(", ")} };\n})()`, { filename: "server.js" }).runInContext(context, { timeout: 3000 }); } catch (e) { return { err: String((e && e.stack) || e).split("\n").slice(0, 3).join(" | "), kind: "COMPILE" }; } finally { d1.use.enabled = true; } return { us: spent() * 1000 };
 }
 async function call(name, player, msg) {
   if (!program) return { err: "no program", kind: "HOST" }; if (typeof program[name] !== "function") return { us: 0 }; const S = K.S; Object.assign(S, { live: true, out: [], bytes: 2, bad: "", logs: [], size: 0 });
-  begin(); const args = name === "onStart" ? [] : [K.parse(player)]; if (name === "onMessage") args.push(K.parse(msg)); let bad = null; const end = new Promise((ok) => { stopped = () => ok("cut"); }); try { if (await Promise.race([program[name](...args), end]) === "cut") return { us: LIMIT.work / scale * 1000, queries: d1.use.queries, kind: "BUDGET", err: `${name} 做到一半被停掉（測試）` }; } catch (e) { bad = e; } finally { S.live = false; } const ms = spent();
+  begin(); const args = name === "onStart" ? [] : [K.parse(player)]; if (name === "onMessage") args.push(K.parse(msg)); let bad = null; const end = new Promise((ok) => { stopped = () => ok("cut"); }); try { if (await Promise.race([program[name](...args), end]) === "cut") return { us: LIMIT.work / scale * 1000, queries: d1.use.queries, kind: "BUDGET", err: `${name} 做到一半被停掉（測試）` }; } catch (e) { bad = e; } finally { S.live = false; } const cpu = cpuNow() - t0; let ms = spent(cpu); if (ms * scale > LIMIT.work) { pace = Math.max(pace, Math.min(probe(), probe())); ms = spent(cpu); }      // 說它超時之前，再看一次這台電腦多忙：做到一半才忙起來的，開頭那一次看不出來
   const r = { us: ms * 1000, db: d1.use.ms * 1000, queries: d1.use.queries, logs: S.logs, commands: null }; if (ms * scale > LIMIT.work) return { ...r, kind: "BUDGET", err: `${name} ran ${(ms * scale).toFixed(1)}ms against its ${LIMIT.work}ms budget` };
   if (bad) return { ...r, kind: "EXCEPTION", err: String((bad && bad.message) || bad) }; if (S.bad) return { ...r, kind: "OUTPUT", err: S.bad }; return { ...r, commands: S.out.map(([h, m]) => JSON.parse(`{${h},"msg":${m}}`)) };
 }

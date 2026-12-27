@@ -115,12 +115,21 @@ TEST(l_plant, "走進去 植物 每一片葉子都認得，存成清單再長回
 }
 
 TEST(l_walk, "走進去 走路 會踩地、上台階、沿著牆滑、鑽過橋下") {
-    Mesh m = mkGrid(12, 12, 24, 24); auto box = [&](Vec3 size, Vec3 at) { Mat34 x; x.m[0][3] = at.x; x.m[1][3] = at.y; x.m[2][3] = at.z; m.append(mkBox(size), x); }; box(Vec3(0.3f, 2, 5), Vec3(2, 1, 0)); box(Vec3(1, 0.3f, 1), Vec3(-2, 0.15f, 0)); box(Vec3(1.2f, 0.8f, 1.2f), Vec3(0, 0.4f, -3)); box(Vec3(3, 0.2f, 2), Vec3(-3, 2.5f, 3.5f));
+    Mesh m = mkGrid(12, 12, 24, 24); auto box = [&](Vec3 size, Vec3 at) { Mat34 x; x.m[0][3] = at.x; x.m[1][3] = at.y; x.m[2][3] = at.z; m.append(mkBox(size), x); }; box(Vec3(0.3f, 2, 5), Vec3(2, 1, 0)); box(Vec3(1, 0.3f, 1), Vec3(-2, 0.15f, 0)); box(Vec3(1.2f, 0.8f, 1.2f), Vec3(0, 0.4f, -3)); box(Vec3(3, 0.2f, 2), Vec3(-3, 2.5f, 3.5f)); for (int i = 0; i < 40; i++) box(Vec3(1, 0.01f, 1), Vec3(3.6f, 2.3f + 0.04f * (f32)i, -3.6f));      // 頭頂的招牌：筆畫很多，一條直線要穿過四十層
     Bvh B; B.build(m); const WalkMap w = walkMap(B, Box3{Vec3(-5, -1, -5), Vec3(5, 4, 5)}, {Vec3(0, 0.2f, 0)}); CHECK(!w.empty()); if (w.empty()) return; f32 top = 0; for (f32 h : w.h) top = mmax(top, h); CHECK(top < 0.4f, "爬到 %.2f 公尺高的地方去了（牆頂、橋上都走不到）", top);
     Vec3 p = w.move(Vec3(0, 0, 0), 4, 0); CHECK(p.x > 1.35f && p.x < 1.75f, "牆在 1.85，人停在 %.2f", p.x); p = w.move(Vec3(0, 0, 0), 3, 1.5f); CHECK(p.x < 1.75f && p.z > 1.2f, "斜斜撞牆要沿著滑：停在 %.2f, %.2f", p.x, p.z);
     p = w.move(Vec3(-0.8f, 0, 0), -1.2f, 0); CHECK(fabsf(p.y - 0.3f) < 0.02f && p.x < -1.8f, "台階 30 公分上得去：%.2f, %.2f", p.x, p.y); p = w.move(p, 1.4f, 0); CHECK(fabsf(p.y) < 0.02f, "再走下來 %.2f", p.y); p = w.move(Vec3(0, 0, -1), 0, -3); CHECK(p.z > -2.35f && p.y < 0.05f, "80 公分高的桌子過不去：%.2f, %.2f", p.z, p.y);
-    p = w.move(Vec3(0, 0, 3.5f), -3, 0); CHECK(p.x < -2.8f && p.y < 0.05f, "橋下淨高 2.4 公尺走得過去：%.2f, %.2f", p.x, p.y); const Vec3 q = w.near(Vec3(0, 5, 0)); CHECK(len(q) < 0.2f);
+    p = w.move(Vec3(0, 0, 3.5f), -3, 0); CHECK(p.x < -2.8f && p.y < 0.05f, "橋下淨高 2.4 公尺走得過去：%.2f, %.2f", p.x, p.y); const Vec3 q = w.near(Vec3(0, 5, 0)); CHECK(len(q) < 0.2f); f32 under = 9; CHECK(w.floor(Vec3(3.6f, 0, -3.6f), 0.3f, 0.3f, &under) && fabsf(under) < 0.02f, "筆畫很多的招牌底下應該走得到");
     const std::string s = packWalk(w); WalkMap u; CHECK(unpackWalk(s.data(), s.size(), u) && u.at == w.at && u.h.size() == w.h.size() && u.nx == w.nx && u.step == w.step); f32 e = 0; for (size_t i = 0; i < mmin(u.h.size(), w.h.size()); i++) e = mmax(e, fabsf(u.h[i] - w.h[i])); CHECK(e < 0.006f, "高度差 %.3f", e); LOG("    %zu 格 → %zu 個位元組", w.h.size(), s.size());
+}
+
+TEST(l_paving, "走進去 走路 鋪石的邊剛好落在格線上，平地中間也不會多一道看不見的牆") {
+    Mesh m = mkGrid(12, 12, 24, 24); for (int k = -7; k < 7; k++) for (int i = -7; i < 7; i++) { Mesh b = mkBox(Vec3(0.6f, 0.12f, 0.6f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.9333f; v.z *= 0.9333f; }      // 側面很陡：十二公分高、往內兩公分
+        Mat34 x; x.m[0][3] = 0.085f + 0.625f * (f32)i; x.m[1][3] = 0.06f; x.m[2][3] = 0.085f + 0.625f * (f32)k; m.append(b, x); }
+    { Mesh b = mkBox(Vec3(3, 0.12f, 1.5f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.99f; v.z *= 0.98f; } Mat34 x; x.m[0][3] = -3; x.m[1][3] = 0.18f; x.m[2][3] = -1.625f - 0.7425f; m.append(b, x); }      // 人行道：十幾公分高，邊也剛好在格線上
+    Bvh B; B.build(m); const WalkMap w = walkMap(B, Box3{Vec3(-5, -1, -5), Vec3(5, 4, 5)}, {Vec3(0, 0.2f, 0)}); CHECK(!w.empty()); if (w.empty()) return;
+    int holes = 0; for (int k = 8; k < w.nz - 8; k++) for (int i = 8; i < w.nx - 8; i++) holes += w.level(i, k, 0.05f, 0.34f, 0.34f) > 1e8f; CHECK(holes == 0, "平地中間有 %d 格站不住", holes);
+    int stuck = 0; for (int q = 0; q < 64; q++) { const f32 a = 6.2831853f * (f32)q / 64, r = 3.2f; const Vec3 e = w.move(Vec3(0.3f, 0.05f, 0.2f), r * cosf(a), r * sinf(a)); stuck += sqrtf(sq(e.x - 0.3f) + sq(e.z - 0.2f)) < r * 0.98f; } CHECK(stuck == 0, "往 64 個方向走，%d 個方向被看不見的東西卡住", stuck);
 }
 
 TEST(l_area, "走進去 走路 沒寫範圍的時候，鏡頭跟著的人、站在鏡頭外面的角色腳下都走得到；太遠的不算") {
@@ -173,6 +182,24 @@ TEST(l_mouth, "走進去 人物 張嘴說話不會看穿整個頭，鬍子長得
     size_t nb = 0; for (auto& p : F.actors[0]->parts()) if (p.hair) for (auto& s : p.hair->strands) nb += s.rnd > 255; const f32 want = (f32)nb / (f32)H.count, got = (f32)now.size() / (f32)R.size(); CHECK(nb > 1000 && fabsf(want - got) < 0.01f, "鬍子該佔 %.3f，擲出來是 %.3f", want, got);
     auto gap = [](const std::vector<Vec3>& P) { f64 s = 0; const size_t K = mmin((size_t)500, P.size()); for (size_t i = 0; i < K; i++) { f32 m = 1; for (size_t j = 0; j < P.size(); j++) if (j != i) m = mmin(m, len2(P[i] - P[j])); s += sqrtf(m); } return (f32)(s / (f64)mmax((size_t)1, K)) * sqrtf((f32)P.size()); };      // 最近的鄰居平均多遠 × √根數：一樣均勻的話，和根數無關
     const f32 even = gap(now) / mmax(1e-9f, gap(was)); CHECK(now.size() > was.size() && even > 1.0f, "鬍子擠成一叢一叢（均勻度 %.2f，真的髮根是 1）", even); LOG("    %d 條視線都看到臉；%zu 根鬍子（存了 %zu 個髮根）的均勻度 %.2f", all, now.size(), was.size(), even);
+}
+
+// 影片的頭髮一根一根照樣算；包裡只存髮根和分布，瀏覽器自己再擲一次。長短、疏密、一根露出來多寬走樣了，瀏海就遮住眼睛、臉上一條一條黑影
+TEST(l_fringe, "走進去 人物 擲出來的頭髮和影片一樣長、一樣勻、蓋住一樣多") {
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":0.2,"shots":[{"name":"一","from":0,"to":0.2,"at":[0,1.6,-1],"look":[0,1.5,0],"fov":30}],"actors":[{"id":"a","make":"human","at":[0,0,0],"body":{"sex":"male"},"hairStyle":"short","fringe":0.9,"hairLength":0.09},{"id":"b","make":"human","at":[1,0,0],"body":{"sex":"female"},"hairStyle":"long"}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); CHECK(C.hairs.size() == 2); F.evalActors(0); for (size_t who = 0; who < 2 && who < C.hairs.size(); who++) {
+        const CastHair& H = C.hairs[who]; auto parts = F.actors[who]->parts(); size_t at = 0; while (at < parts.size() && !parts[at].hair) at++; if (at == parts.size()) { CHECK(false, "沒有頭髮"); return; } const HairDesc& D = *parts[at].hair; std::vector<CastStrand> S[2]; S[0].resize(D.strands.size()); memcpy((void*)S[0].data(), D.strands.data(), D.strands.size() * sizeof(CastStrand)); H.roll(H.count, S[1]);
+        auto on = [&](const CastStrand& s, f32 u) { const f32 x = msat(u) * (f32)(H.pts - 1); const u32 i = mmin((u32)x, H.pts - 2); Vec3 q = s.off; for (int k = 0; k < 3; k++) { const Vec3* g = &H.rest[(size_t)s.g[k] * H.pts + i]; q += (g[0] + (g[1] - g[0]) * (x - (f32)i)) * s.w[k]; } return q; };      // 引導髮帶著走到哪裡（不算捲和毛躁）
+        // 疏密：離髮際線遠的地方，三公釐內有幾個髮根。隨便撒的起伏是 1，擠成一叢一叢就大得多
+        const f32 cell = 0.012f; std::vector<Vec3> R; std::map<std::array<int, 3>, std::vector<Vec3>> g; auto key = [&](const Vec3& p) { return std::array<int, 3>{(int)floorf(p.x / cell), (int)floorf(p.y / cell), (int)floorf(p.z / cell)}; }; for (auto& s : S[1]) if (s.rnd < 256) { R.push_back(on(s, 0)); g[key(R.back())].push_back(R.back()); }
+        auto near = [&](const Vec3& p, f32 r) { const auto k = key(p); int n = 0; for (int i = 0; i < 27; i++) { auto it = g.find({k[0] + i % 3 - 1, k[1] + i / 3 % 3 - 1, k[2] + i / 9 - 1}); if (it != g.end()) for (auto& q : it->second) n += len2(q - p) < r * r; } return n; }; std::vector<Vec3> P; std::vector<int> n0; for (size_t i = 0; i < R.size(); i += 1 + R.size() / 2000) { P.push_back(R[i]); n0.push_back(near(P.back(), cell)); } auto mid = n0; std::nth_element(mid.begin(), mid.begin() + (long)mid.size() / 2, mid.end()); f64 a1 = 0, b1 = 0, k1 = 0; for (size_t i = 0; i < P.size(); i++) if (n0[i] > mid[mid.size() / 2] * 0.85) { const f64 x = near(P[i], 0.003f) - 1; a1 += x; b1 += x * x; k1++; } a1 /= k1; const f64 rough = sqrt(mmax(0.0, b1 / k1 - a1 * a1) / a1);
+        CHECK(rough < 1.9, "%s 的髮根擠成一叢一叢：疏密的起伏是隨便撒的 %.2f 倍", F.actors[who]->id.c_str(), rough);
+        // 瀏海的梢（臉朝 −Z）：最低的那一兩成就在眉毛和眼睛前面
+        f32 h[2][3]; if (!who) { for (int z = 0; z < 2; z++) { std::vector<f32> y; for (auto& s : S[z]) if (s.rnd < 256) { const Vec3 t = on(s, s.len); if (t.z < -0.085f) y.push_back(t.y); } std::sort(y.begin(), y.end()); CHECK(y.size() > 2000); for (int k = 0; k < 3; k++) h[z][k] = y.empty() ? 0 : y[(size_t)((f32)y.size() * (k == 0 ? 0.01f : k == 1 ? 0.05f : 0.5f))]; } for (int k = 0; k < 3; k++) CHECK(fabsf(h[1][k] - h[0][k]) < 0.005f, "瀏海的梢高 %.1f 公釐，影片是 %.1f 公釐", h[1][k] * 1000, h[0][k] * 1000); }
+        // 露出來多寬：影片真的寫出來的帶子，從三個方向看各有多大，和正對著看的細帶子比
+        const size_t V = (size_t)(D.segs + 1) * 2; std::vector<Vec3> p(parts[at].verts); std::vector<Renderer::DynMap::A> a(p.size()); F.actors[who]->write((int)at, {p.data(), a.data()}); f64 real = 0, ours = 0; for (const Vec3& w : {Vec3(0, 0, 1), Vec3(1, 0, 0), norm(Vec3(0.3f, 0.8f, -0.5f))}) for (size_t s = 0; s < D.strands.size(); s += 7) for (size_t k = 0; k < D.segs; k++) { const Vec3* q = &p[s * V + k * 2]; real += 0.5 * (fabsf(dot(cross(q[1] - q[0], q[2] - q[0]), w)) + fabsf(dot(cross(q[3] - q[1], q[2] - q[1]), w))); const Vec3 t = (q[2] + q[3] - q[0] - q[1]) * 0.5f; auto fat = [&](size_t i) { return i == D.segs ? 0.12f : 1 - H.taper * (f32)i / (f32)D.segs; }; ours += len(t - w * dot(t, w)) * H.shown() * 0.5f * (fat(k) + fat(k + 1)); }
+        CHECK(fabs(ours / real - 1) < 0.05, "一根頭髮蓋住的面積是影片的 %.2f 倍", ours / real); LOG("    %s：疏密的起伏是隨便撒的 %.2f 倍，一根蓋住的面積是影片的 %.2f 倍", F.actors[who]->id.c_str(), rough, ours / real); if (!who) LOG("    瀏海的梢，最低的 1%%、5%%、一半：%.1f、%.1f、%.1f 公釐（影片 %.1f、%.1f、%.1f）", h[1][0] * 1000, h[1][1] * 1000, h[1][2] * 1000, h[0][0] * 1000, h[0][1] * 1000, h[0][2] * 1000);
+    }
 }
 
 // 支柱的八個角都埋在上下兩塊板子裡，只問頂點會以為整根都看不見
@@ -250,6 +277,14 @@ TEST(l_glass, "走進去 道具 玻璃罩裡的火苗還在；少了零件會講
     LiveLoad L; mats.clear(); CastSteps s2; CHECK(bakeCast(H, L.cast, mats, s2, o, &e), "%s", e.c_str()); for (auto& m : mats) { f32 b[24] = {}; memcpy(b, &m, 80); b[20] = (f32)m.kind; L.head.mats.insert(L.head.mats.end(), b, b + 24); }
     const auto mix = countLive(H, L, true); CHECK(mix.empty(), "融合的雕塑一個都沒少，卻說「%s」", mix.empty() ? "" : mix[0].c_str());
 
+}
+
+// 數零件的時候不能嚇人：給手對準用的隱形小球（"camera": false）影片裡本來就看不到；埋在地面下的那幾面打包時本來就會切掉
+TEST(l_quiet, "走進去 道具 少了零件：鏡頭看不到的、埋在地面下的都不算，整塊不見了還是會講") {
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"size":40,"noise":0,"hillHeight":0,"material":"concrete"},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,0,0],"fov":40}],"models":{"點":{"make":"shape","parts":[{"ball":0.02}]},"土":{"make":"shape","material":"stone","parts":[{"box":[1.3,0.1,1.3],"at":[0,0.02,0],"round":0}]}},"place":[{"model":"土"}],"actors":[{"id":"帶手","make":"prop","model":"點","at":[1,1,0],"camera":false,"shadow":false,"bounce":false}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    auto pack = [&](bool soil) { LiveLoad L; const Model& M = *F.models.at("土"); LiveSrcModel m; m.name = "土"; for (auto& q : M.mats) m.kinds.push_back((u8)q.kind); m.solid = M.mesh; for (auto& p : M.parts) m.solid.append(p.mesh, mtrs(p.pivot)); std::vector<u32> k; for (size_t i = 0; i < m.solid.idx.size(); i += 3) { const u32* t = &m.solid.idx[i]; const Vec3 g = cross(m.solid.p[t[1]] - m.solid.p[t[0]], m.solid.p[t[2]] - m.solid.p[t[0]]); if (g.y > -0.9f * len(g)) k.insert(k.end(), t, t + 3); }
+        CHECK(k.size() < m.solid.idx.size(), "底面沒有切掉"); m.solid.idx.swap(k); L.src.models.push_back(m); if (soil) { LiveSrcItem it; for (auto& f : F.items) if (f.id == "土") it.xf = f.xf; it.model = 0; L.src.items.push_back(it); } return countLive(F, L, true); };
+    const auto full = pack(true), less = pack(false); CHECK(full.empty(), "一個都沒少，卻說「%s」", full.empty() ? "" : full[0].c_str()); CHECK(less.size() == 1 && less[0].find("土") != std::string::npos, "整塊土不見了，講了 %zu 句：%s", less.size(), less.empty() ? "" : less[0].c_str());
 }
 
 // 封閉的殼播放時不畫背面；整個殼做反了的話（遺跡裡女子反摺的袖口、雨傘的傘面），畫出來的會是裡面那一層

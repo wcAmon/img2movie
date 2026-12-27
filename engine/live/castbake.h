@@ -15,6 +15,7 @@ struct CastBake {
     f32 clothStep = 0.0016f, faceStep = 0.00012f, hairStep = 0.0016f, step = 0.0005f;      // 變形和位置的一格（公尺）
     int glows = 24, glowEvery = 3, glowRays = 128, glowBlur = 4;                 // 身上的光：最多幾條曲線、每幾格量一次、每個點追幾條光線（0：不烘）、布往隔壁抹幾次
     const LiveSrc* probe = nullptr;                                          // 場景烘好的空間光點
+    f64 room = 300e6;                                                         // 「每一格的頂點」一次最多放幾個位元組：放不下就一批一批角色來，結果一樣，只是慢一點
     u32 matBase = 0; bool nobody = false, verbose = false;                    // nobody：只要電影的鏡頭
 };
 struct CastSteps { std::vector<f32> part, hair; std::vector<std::string> notes; };      // 每一塊、每一叢的變形用多大的格子（打包時要）；和影片不一樣的地方
