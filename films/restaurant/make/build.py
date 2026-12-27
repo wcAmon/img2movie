@@ -20,7 +20,7 @@ Y = lambda py, z=0.0: on_z(512, py, z)[1]                # 圖上的 y 像素 �
 MAT.update({
  "石板": {"from": "concrete", "color": "#cbb183", "color2": "#846342", "rough": 0.86, "scale": 0.8, "bump": 1.0, "x1": 0.95},
  "縫": {"from": "soil", "color": "#6a563e", "color2": "#43351f"},
- "米牆": {"from": "plaster", "color": "#e6c78a", "color2": "#c08a48", "rough": 0.9, "bump": 0.35, "x1": 0.75, "scale": 0.55},
+ "米牆": {"from": "plaster", "color": "#e6c78a", "color2": "#c08a48", "rough": 0.9, "bump": 0.2, "x1": 0.75, "scale": 0.55},
  "剝落": {"from": "plaster", "color": "#c9a981", "color2": "#a98660", "rough": 0.95, "bump": 0.8},
  "木框": {"from": "wood", "color": "#76492d", "color2": "#2f190d", "rough": 0.62, "bump": 0.6},
  "門木": {"from": "wood", "color": "#663a21", "color2": "#2b150a", "rough": 0.6, "bump": 0.55}, "裙木": {"from": "wood", "color": "#8a5a3e", "color2": "#4a2a19", "rough": 0.65, "bump": 0.55},

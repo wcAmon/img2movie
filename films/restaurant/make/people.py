@@ -15,13 +15,13 @@ ACT.append({"id": "妹妹", "name": "妹妹", "make": "human", "seed": 11, "body
   "hairStyle": "bob", "fringe": 1, "hairLength": .24, "hairColor": "#1d1410",
   "wear": [{"kind": "tshirt", "color": "#c9473a", "color2": "#f0e6d4", "stripe": .032, "sleeve": "elbow", "fit": "regular"}, {"kind": "jeans", "color": "#46628a"}, {"kind": "sneakers", "color": "#f1ede2"}],
   "gaze": [{"t": 0, "at": "黑板點"}, {"t": 5.9, "at": "黑板點"}, {"t": 6.55, "at": "媽媽.head", "over": .5}, {"t": 7.4, "at": "媽媽.head"}, {"t": 8.8, "at": "門.把手", "over": .6}, {"t": 10.4, "at": "爺爺.head", "over": .6}],
-  "expression": [{"t": 0, "smile": .45}, {"t": 4.0, "smile": .25, "surprise": .3}, {"t": 4.9, "surprise": .1, "smile": .5}, {"t": 5.2, "talk": .6, "smile": .5}, {"t": 6.0, "talk": .3}, {"t": 6.5, "talk": .9, "smile": .6}, {"t": 7.0, "talk": 0, "smile": .9}, {"t": 11, "smile": .6}],
-  "hands": {"right": {"near": "黑板點", "follow": 1, "grip": "point", "weight": [[3.9, 0], [4.5, 1], [5.8, 1], [6.5, 0]]}}})
+  "expression": [{"t": 0, "smile": .45}, {"t": 3.6, "smile": .25, "surprise": .3}, {"t": 4.9, "surprise": .1, "smile": .5}, {"t": 5.2, "talk": .6, "smile": .5}, {"t": 6.0, "talk": .3}, {"t": 6.5, "talk": .9, "smile": .6}, {"t": 7.0, "talk": 0, "smile": .9}, {"t": 11, "smile": .6}],
+  "hands": {"right": {"near": "黑板點", "follow": 1, "grip": "point", "weight": [[3.5, 0], [4.1, 1], [5.8, 1], [6.5, 0]]}}})
 p1, p2, p3 = (board_point(-.10, y, .085) for y in (.655, .600, .545))      # 手指順著菜單一行一行往下滑
 ghost("黑板點", keys=[{"t": 0, "at": p1}, {"t": 4.7, "at": p1}, {"t": 5.05, "at": p2}, {"t": 5.3, "at": p2}, {"t": 5.6, "at": p3}, {"t": 13, "at": p3}])
 ACT.append({"id": "爸爸", "name": "爸爸", "make": "human", "seed": 4, "body": {"age": 42, "sex": "male", "weight": .25}, "height": 1.75, "face": {"from": {"man-1": .74, "oldman-1": .26}}, **moves("dad"),
   "hairStyle": "short", "hairLength": .070, "hairVolume": 1.15, "hairPart": .035, "hairColor": "#1c1512",
-  "wear": [{"kind": "tshirt", "color": "#e8e4da"}, {"kind": "trousers", "color": "#8b7a5e", "material": "cotton", "belt": True, "beltColor": "#3d2a1c"}, {"kind": "shirt", "color": "#5f86a6", "sleeve": "elbow", "open": True, "fit": "regular", "buttons": 0}, {"kind": "shoes", "color": "#5a3a26"}],
+  "wear": [{"kind": "tshirt", "color": "#e8e4da", "sleeve": "none", "fit": "slim"}, {"kind": "trousers", "color": "#8b7a5e", "material": "cotton", "belt": True, "beltColor": "#3d2a1c"}, {"kind": "shirt", "color": "#5f86a6", "sleeve": "elbow", "open": True, "fit": "regular", "buttons": 0}, {"kind": "shoes", "color": "#5a3a26"}],
   "gaze": [{"t": 0, "at": "妹妹.head"}, {"t": 4.2, "at": "門.把手", "over": .7}, {"t": 6.2, "world": [0.15, 1.25, 0.0], "over": .6}, {"t": 7.7, "at": "門.把手", "over": .5}, {"t": 11.0, "at": "爺爺.head", "over": .7}],
   "expression": [{"t": 0, "smile": .3}, {"t": 5.6, "smile": .15}, {"t": 9.8, "smile": .4}, {"t": 10.4, "talk": .55}, {"t": 11.4, "talk": 0, "smile": .8}],
   "hands": {"right": {"near": "門.把手", "follow": 1, "grip": "fist", "weight": [[5.4, 0], [6.2, 1], [13, 1]]}, "left": {"at": [-.30, 1.12, .40], "grip": "open", "weight": [[9.9, 0], [10.6, 1], [11.9, 1], [12.7, 0]]}}})
@@ -30,10 +30,10 @@ ACT.append({"id": "媽媽", "name": "媽媽", "make": "human", "seed": 6, "body"
   "wear": [{"kind": "dress", "color": "#4c7a74", "sleeve": "short", "length": "calf", "flare": .20, "material": "cotton"}, {"kind": "jacket", "color": "#ece2cc", "material": "knit", "length": .74, "fit": "regular"}, {"kind": "shoes", "color": "#7a4a34"}],
   "gaze": [{"t": 0, "at": "妹妹.head"}, {"t": 5.4, "at": "黑板點", "over": .5}, {"t": 6.5, "at": "妹妹.head", "over": .5}, {"t": 8.4, "at": "門.把手", "over": .6}, {"t": 10.6, "at": "妹妹.head", "over": .6}, {"t": 12, "at": "爺爺.head", "over": .8}],
   "expression": [{"t": 0, "smile": .35}, {"t": 5.0, "smile": .5}, {"t": 6.5, "smile": .95}, {"t": 7.4, "smile": .8}, {"t": 8.4, "smile": .5}],
-  "hands": {"left": {"near": "妹妹.Chest", "offset": local("mom", [-.05, .12, .125]), "follow": 1, "grip": "relaxed", "weight": [[4.9, 0], [5.7, 1], [7.3, 1], [8.0, 0]]}}})
+  "hands": {"left": {"near": "妹妹.Chest", "offset": local("mom", [-.05, .12, .125]), "follow": 1, "grip": "relaxed", "weight": [[5.2, 0], [6.0, 1], [7.4, 1], [8.1, 0]]}}})
 ACT.append({"id": "爺爺", "name": "爺爺", "make": "human", "seed": 9, "body": {"age": 74, "sex": "male", "weight": .1}, "height": 1.66, "face": {"from": "oldman-1"}, **moves("grandpa"),
   "hairStyle": "short", "hairLength": .042, "hairVolume": .95, "hairPart": .03, "hairline": .5, "hairColor": "#b7b4ae",
   "wear": [{"kind": "shirt", "color": "#e9e2d0", "check": .028, "color2": "#b9a888"}, {"kind": "trousers", "color": "#5b5148", "material": "wool"}, {"kind": "vest", "color": "#6f6a42", "material": "knit", "open": False, "fit": "regular", "buttons": 5, "buttonColor": "#3c3421"}, {"kind": "shoes", "color": "#3f2a1d"}],
   "parts": [{"model": "爺爺的眼鏡", "on": "head"}],
   "gaze": [{"t": 0, "at": "妹妹.head"}, {"t": 8.4, "at": "妹妹.head"}, {"t": 9.2, "at": "門.把手", "over": .7}, {"t": 10.6, "at": "爸爸.head", "over": .7}, {"t": 12.0, "world": [-0.9, 1.45, -4.2], "over": .8}],
-  "expression": [{"t": 0, "smile": .2}, {"t": 4.8, "smile": .45}, {"t": 6.4, "smile": .8}, {"t": 8, "smile": .4}, {"t": 10.6, "smile": .5}, {"t": 11.0, "talk": .5}, {"t": 11.6, "talk": 0, "smile": .8}, {"t": 12.3, "smile": 1}]})
+  "expression": [{"t": 0, "smile": .2}, {"t": 4.8, "smile": .45}, {"t": 6.4, "smile": .8}, {"t": 8, "smile": .4}, {"t": 10.6, "smile": .5}, {"t": 11.0, "talk": .5}, {"t": 11.6, "talk": 0, "smile": .6}, {"t": 12.4, "smile": .64}]})
