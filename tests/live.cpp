@@ -123,6 +123,11 @@ TEST(l_walk, "走進去 走路 會踩地、上台階、沿著牆滑、鑽過橋�
     const std::string s = packWalk(w); WalkMap u; CHECK(unpackWalk(s.data(), s.size(), u) && u.at == w.at && u.h.size() == w.h.size() && u.nx == w.nx && u.step == w.step); f32 e = 0; for (size_t i = 0; i < mmin(u.h.size(), w.h.size()); i++) e = mmax(e, fabsf(u.h[i] - w.h[i])); CHECK(e < 0.006f, "高度差 %.3f", e); LOG("    %zu 格 → %zu 個位元組", w.h.size(), s.size());
 }
 
+TEST(l_pivot, "走進去 人物 跟著車子走：看的是車身中間偏上，不是地面上的原點") {      // 代表點以前是模型的原點（車子就在地面），「跟著走」「繞著看」的鏡頭會鑽到車底
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":2,"shots":[{"name":"一","from":0,"to":2,"at":[6,2,6],"look":[0,0.6,0],"fov":40}],"models":{"車":{"make":"shape","parts":[{"box":[1.8,1.2,4],"at":[0,0.8,0],"round":0.05}]}},"paths":{"路":[[0,-3],[0,3]]},"actors":[{"id":"車","name":"車","make":"prop","model":"車","path":"路","speed":1.5}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); if (C.actors.size() != 1) { CHECK(false, "沒有車子"); return; }
+    for (f32 t : {0.f, 1.f, 1.9f}) { CastFrame f; C.eval(t, f); const Vec3 p = f.bone[(size_t)C.actors[0].bone].pt(C.actors[0].at); const Xf r = F.actors[0]->root(t); CHECK(p.y > 0.9f && p.y < 1.4f, "第 %.1f 秒看的高度 %.2f 公尺（車身 0.2–1.4）", t, p.y); CHECK(fabsf(p.x - r.p.x) < 0.3f && fabsf(p.z - r.p.z) < 0.3f, "第 %.1f 秒看的地方離車子 %.2f %.2f 公尺", t, p.x - r.p.x, p.z - r.p.z); }
+}
 TEST(l_paving, "走進去 走路 鋪石的邊剛好落在格線上，平地中間也不會多一道看不見的牆") {
     Mesh m = mkGrid(12, 12, 24, 24); for (int k = -7; k < 7; k++) for (int i = -7; i < 7; i++) { Mesh b = mkBox(Vec3(0.6f, 0.12f, 0.6f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.9333f; v.z *= 0.9333f; }      // 側面很陡：十二公分高、往內兩公分
         Mat34 x; x.m[0][3] = 0.085f + 0.625f * (f32)i; x.m[1][3] = 0.06f; x.m[2][3] = 0.085f + 0.625f * (f32)k; m.append(b, x); }
