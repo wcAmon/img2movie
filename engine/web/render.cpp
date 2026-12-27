@@ -164,9 +164,10 @@ void Renderer::resize(int w, int h) {                                          /
 }
 
 // ── 上一兩格的深度讀回來（不等顯示卡：好了才拿）──
-void Renderer::occForget() { hasOcc_ = false; for (auto& q : ring_) if (q.sync) { gl_deleteSync(q.sync); q.sync = 0; } }
+// 沒有讀就丟掉的那一份，n 歸零：下次用之前重新配置。直接再寫進去的話，瀏覽器每次都會警告「還沒讀就又寫了」，滿 256 次以後，真正的錯也不再回報
+void Renderer::occForget() { hasOcc_ = false; for (auto& q : ring_) if (q.sync) { gl_deleteSync(q.sync); q.sync = 0; q.n = 0; } }
 void Renderer::occPoll() {
-    Seen* best = nullptr; for (auto& q : ring_) if (q.sync && gl_syncDone(q.sync)) { gl_deleteSync(q.sync); q.sync = 0; if (!best || q.frame > best->frame) best = &q; } if (!best || (hasOcc_ && best->frame <= occ_.frame)) return;
+    Seen* best = nullptr; for (auto& q : ring_) if (q.sync && gl_syncDone(q.sync)) { gl_deleteSync(q.sync); q.sync = 0; Seen* old = &q; if (!best || q.frame > best->frame) std::swap(old, best); if (old) old->n = 0; } if (!best) return; if (hasOcc_ && best->frame <= occ_.frame) { best->n = 0; return; }
     if (read_.size() < best->n) read_.resize(best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, best->b); gl_getBufferSubData(GL_PIXEL_PACK_BUFFER, 0, read_.data(), best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); S_->K[0].depth(read_.data(), (u32)best->w, (u32)best->h); occ_ = *best; hasOcc_ = true;
 }
 void Renderer::occSend(const M4& vp, const Cam& c, f64 px, f64 py) {
