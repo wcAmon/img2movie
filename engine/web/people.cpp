@@ -51,7 +51,7 @@ bool People::pose(f64 t, bool jump) {
         t_ = t; cur_ ^= 1; C.eval((f32)t, now); const size_t B = now.bone.size(), R = (B + 255) / 256 * 256; Bn_.resize(R * 3); memcpy((void*)Bn_.data(), now.bone.data(), B * sizeof(Mat34)); Mv_.resize(now.p.size() * 4); for (size_t v = 0; v < now.p.size(); v++) { memcpy(&Mv_[v * 4], &now.p[v], 12); Mv_[v * 4 + 3] = oct16(now.n[v]); } Gd_.resize(now.guide.size()); for (size_t v = 0; v < Gd_.size(); v++) Gd_[v] = Vec4(now.guide[v], 0);
         rows(bone_[cur_], Bn_.data(), Bn_.size()); if (!Mv_.empty()) rows(move_[cur_], Mv_.data(), now.p.size()); if (!Gd_.empty()) rows(guide_, Gd_.data(), Gd_.size());
     }
-    prev_ = jump || prev_ < 0 ? cur_ : cur_ ^ 1; heads.clear(); for (auto& a : C.actors) heads.push_back(D3(now.bone[(size_t)a.bone].pt(a.at)));
+    prev_ = jump || prev_ < 0 ? cur_ : cur_ ^ 1; heads.clear(); mids_.clear(); necks_.clear(); for (auto& a : C.actors) { const Mat34& b = now.bone[(size_t)a.bone]; heads.push_back(D3(b.pt(a.at))); necks_.push_back(D3(b.dir(Vec3(0, -0.2f, 0.01f)))); mids_.push_back(D3(b.pt(a.at + Vec3(0, 0.01f, 0.035f)))); }      // 靜止的時候臉朝 -z，a.at 在兩眼中間往前四公分
     for (auto& h : hairs) { const Vec3* g = &now.guide[(size_t)h.guide]; for (Lock& l : h.locks) { Box3 b; for (u32 i : l.g) for (int k = 0; k < h.pts; k++) b.add(g[i * (u32)h.pts + (u32)k]); const Vec3 m = b.center(); f32 r = 0; for (u32 i : l.g) for (int k = 0; k < h.pts; k++) r = mmax(r, len2(g[i * (u32)h.pts + (u32)k] - m)); l.c = D3(m); l.r = sqrtf(r) + l.more; } } return true;
 }
 bool People::turn(int k) { bool ch = false; all_ = k > 0; for (auto& h : hairs) for (Lock& l : h.locks) { const int a = l.n < l.max ? (int)((i64)k * l.n % l.max) : 0; if (a != l.from) { l.from = a; ch = true; } } return ch; }      // 疊起來就等於擲好的全部都畫了（少少幾根加寬的，看起來像稻草）
@@ -67,7 +67,7 @@ void People::points(Prog* p, int most) {
     }
 }
 void People::begin() { bindArray(va_); bind(tBone, bone_[cur_]); bind(tMove, move_[cur_]); bind(tBone0, bone_[prev_]); bind(tMove0, move_[prev_]); bind(tLit, lit_); }
-void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
+void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); if (r.kind == 6) { const D3 &h = mids_[(size_t)p.actor], &n = necks_[(size_t)p.actor]; q->set(uHead, h.x, h.y, h.z).set(uNeck, n.x, n.y, n.z); } gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
 void People::ribbon(Prog* p, const Hair& h, const Lock& l, int n, int step) { p->set(uH2, step, l.at, l.from, l.max); gl_drawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((h.segs + step - 1) / step + 1) * 2, n); gCalls++; }
 static void bare() { static u32 none = gl_createVertexArray(); bindArray(none); }      // 沒有頂點資料：每一點都從貼圖拿
 void People::strands(Prog* p) {
