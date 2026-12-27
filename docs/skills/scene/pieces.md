@@ -178,7 +178,7 @@
 |---|---|
 | 白底，寫什麼顏色就是什麼 | paint（漆）、paper、canvas、plastic、ceramic、cotton、cloth、felt、knit、silk、denim |
 | 本來就有顏色和花紋；零件的 `color` 會**再乘上去**變暗 | wood、planks、stone、brick、tiles、plaster、concrete、asphalt、leather、iron、steel、copper、gold、bark、soil |
-| 特別的 | glass（薄玻璃；厚的寫 `"x2": 0.4`）、water、light（會發光的面）、chrome、rubber |
+| 特別的 | glass（薄玻璃；厚的寫 `"x2": 0.4`；玻璃箱用四片薄板圍起來，不要用一整塊方塊，不然裡面是黑的）、water、light（會發光的面）、chrome、rubber |
 
 - `stone` 朝上的地方會長青苔；街道、室內的石頭寫 `"moss": 0`，或改用 `concrete`。
 - 要把有花紋的材質換顏色：在 `materials` 裡 `from` 它，改 `color`、`color2`（花紋的第二個顏色）、`color3`（磚縫、青苔）。只改 `color`，第二個顏色還是原來的（布料例外，會跟著變）。
