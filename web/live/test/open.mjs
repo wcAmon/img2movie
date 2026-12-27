@@ -1,5 +1,5 @@
 // 開場不白等：燈的影子和亮面的倒影要先畫好幾十張小圖，一格畫面要做好幾張，不能一張等一格（以前電影院光這一段就等掉 0.8 秒）；也不要為了問名字、問畫布好不好，一直停下來等顯示卡回話。
-// 做一個有兩盞燈、三顆金屬球的小場景，打包，打開，數第一眼以前等了幾格、問了幾次。數的是次數，不是秒數，電腦忙不忙都一樣。
+// 做一個有兩盞燈、三顆金屬球的小場景，打包，打開，數第一眼以前等了幾格、問了幾次。數的是次數，不是秒數：電腦很忙的時候一格會少做幾張（量過 15 到 36 格），以前的寫法一定要 80 格。
 //   node web/live/test/open.mjs img2movie執行檔 [chromium|webkit …]      PLAYWRIGHT_DIR、SHOTS 和 mats.mjs 一樣
 import { execFileSync } from "node:child_process"; import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { pathToFileURL } from "node:url";
 const [exe, ...pick] = process.argv.slice(2); if (!exe) { console.log("用法：node web/live/test/open.mjs img2movie執行檔 [chromium|webkit …]"); process.exit(2); }
@@ -14,7 +14,7 @@ for (const kind of pick.length ? pick : ["chromium", "webkit"]) {
   await p.addInitScript(() => { const N = window.N = { wait: 0, names: 0, whole: 0, open: false }, P = WebGL2RenderingContext.prototype, count = (o, n, k) => { const f = o[n]; o[n] = function (...a) { if (!N.open) N[k]++; return f.apply(this, a); }; }; count(window, "requestAnimationFrame", "wait"); count(P, "getActiveUniform", "names"); count(P, "checkFramebufferStatus", "whole"); let s; Object.defineProperty(window, "scene", { configurable: true, get: () => s, set: (v) => { s = v; N.open = true; } }); });
   try {
     await p.goto(`http://127.0.0.1:${srv.address().port}/index.html`); await p.waitForFunction("window.scene||!document.querySelector('#fail').hidden", null, { timeout: 60000 }); if (await p.evaluate("!window.scene")) throw new Error("打不開：" + (await p.textContent("#fail")).trim().slice(0, 200)); if (!await p.evaluate("Promise.race([scene.E.done.then(() => 1), new Promise((r) => setTimeout(r, 20000))])")) throw new Error("一直沒有做完"); await p.waitForTimeout(400); const N = await p.evaluate("N"); if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `open-${kind}.png`) });
-    if (noise.length) throw new Error(noise.join("；")); const say = `影子和倒影 ${small} 張，開場一共等了 ${N.wait} 格；問名字 ${N.names} 次、問畫布 ${N.whole} 次`; if (N.wait > small || N.names || N.whole > 40) throw new Error("開場又在一張等一格，或是一直問顯示卡：" + say); console.log(`✓ ${kind}：${say}`);
+    if (noise.length) throw new Error(noise.join("；")); const say = `影子和倒影 ${small} 張，開場一共等了 ${N.wait} 格；問名字 ${N.names} 次、問畫布 ${N.whole} 次`; if (N.wait > small * 1.5 || N.names || N.whole > 40) throw new Error("開場又在一張等一格，或是一直問顯示卡：" + say); console.log(`✓ ${kind}：${say}`);
   } catch (e) { bad++; console.log(`✗ ${kind}：${e.message}`); } await b.close();
 }
 srv.close(); fs.rmSync(dir, { recursive: true, force: true }); console.log(bad ? `${bad} 項失敗` : `✓ ${done} 項全部通過`); process.exit(bad ? 1 : 0);
