@@ -6,6 +6,8 @@
 #include "../engine/live/castbake.h"
 #include "../engine/live/dark.h"
 #include "../engine/live/foliage.h"
+#include "../engine/live/gather.h"
+#include "../engine/live/reduce.h"
 #include "../engine/scene/film.h"
 #include "test.h"
 
@@ -59,4 +61,20 @@ TEST(trim_rope, "打包 繩子、欄杆是管子做的，不是植物的莖：�
     std::string t = R"({"make":"shape","parts":[)"; for (auto& w : way) t += "{\"tube\":[" + w + R"(],"r":0.02,"smooth":false,"sides":14},)"; t += R"({"capsule":[[-0.6,0.85,0],[-0.5,0.75,0]],"r":0.034}]})"; Model m; if (!make(t, m)) return;
     const Foliage f = findFoliage(m); CHECK(f.count() == 0, "絞繩被當成 %zu 段植物的莖", f.stem.size()); size_t n = 0; for (auto& r : f.rest) n += r.tris(); CHECK(n == m.mesh.tris(), "少了三角形：%zu 剩 %zu", m.mesh.tris(), n);
     Model tree; if (!make(R"({"make":"tree","seed":2,"height":5})", tree)) return; { Foliage g = findFoliage(tree); CHECK(g.stem.size() > 100 && !g.leaf.empty()); int thin = 99; for (auto& q : g.stem) thin = mmin(thin, (int)q.side); CHECK(thin < 6, "樹最細的枝有 %d 邊：和繩子分不出來了", thin); }
+}
+
+TEST(trim_round, "打包 減面：倒圓角的箱子不重要的時候只剩幾片，重要的時候角還是圓的") {
+    std::string e; GenCtx c; c.materials = stdMaterials(); Model m; if (!generate(c, Json::parse(R"({"make":"shape","parts":[{"box":[0.6,0.4,0.3],"round":0.02}]})", &e), m, "m")) { CHECK(false, "箱子做不出來"); return; }
+    std::vector<u32> kinds; for (auto& q : m.mats) kinds.push_back(q.kind); struct Want { f32 rate, w; size_t most; f32 off; };
+    for (Want q : {Want{8e-7f, 1, 520, 0.0015f}, Want{1e-4f, 1, 160, 0.009f}, Want{1e-4f, 0.03f, 90, 0.012f}, Want{1e-4f, 0.01f, 48, 0.014f}}) {      // 交換率：小場景、大場景
+        Mesh a = m.mesh; lookReduce(a, q.rate, kinds, std::vector<f32>(a.p.size(), q.w)); Bvh B; B.build(a.p, a.idx); f32 far = 0; for (auto& p : m.mesh.p) { Vec3 o, n; far = mmax(far, B.closest(p, 1, &o, &n)); }
+        CHECK(a.tris() <= q.most, "重要性 %g：%zu 個三角形只收到 %zu 個", q.w, m.mesh.tris(), a.tris()); CHECK(far < q.off, "重要性 %g：形狀差了 %.1f 公釐", q.w, far * 1e3f); LOG("    交換率 %g、重要性 %g：%zu → %zu 個三角形，最多差 %.2f 公釐", q.rate, q.w, m.mesh.tris(), a.tris(), far * 1e3f);
+    }
+}
+
+TEST(trim_many, "打包 減面：同一塊石頭擺兩百份，畫起來不會變成幾百萬個三角形；只有一份的球不受影響") {
+    std::string e, items; for (int i = 0; i < 200; i++) items += strf("{\"model\":\"石\",\"at\":[%d,0,%d]},", i % 20 * 2 - 20, -(i / 20) * 2 - 4);
+    const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,5],"look":[0,0.5,0],"fov":40}],"models":{"石":{"make":"rock","size":[1,0.6,0.8],"seed":3},"球":{"make":"shape","parts":[{"ball":0.3}]}},"place":[)" + items + R"({"model":"球","at":[0,1,2]}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; } LiveSrc S; gatherLive(F, S, LiveGather()); size_t all = 0, ball = 0; for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (M.name == "石") all += M.solid.tris(); if (M.name == "球") ball += M.solid.tris(); }
+    CHECK(all > 20000 && all < 1000000, "兩百塊石頭加起來 %zu 個三角形", all); CHECK(ball > 300, "球只剩 %zu 個三角形", ball); LOG("    兩百塊石頭 %zu 個、球 %zu 個（交換率 %g）", all, ball, S.rate);
 }

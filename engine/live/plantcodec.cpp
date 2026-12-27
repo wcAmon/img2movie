@@ -76,7 +76,7 @@ struct Sat { Vec3 ax, N, B, up; };                                            //
 inline Sat sat(const Line& l, f32 t, const LeafSty& s) { Sat q; q.ax = l.ax(t); q.N = s.mode == 2 ? axes(q.ax).u : l.side(t, q.ax); q.B = cross(q.ax, q.N); return q; }
 Vec3 faceBase(const LeafSty& s, const Sat& a, Vec3 o, Vec3 Y) { const f32 f = (f32)s.phi * (TAU / 64); const Vec3 P = UP * cosf(f) + (s.base ? a.N : o) * sinf(f); Vec3 z = flat(P, Y); return len2(z) > 1e-6f ? norm(z) : axes(Y).u; }
 void body(LeafRec& r, const LeafSty& s, const f32* v) {                        // 和莖無關的部分
-    r.shape = (u8)s.shape; r.mat = (u8)s.mat; r.flat = (u8)s.flat; r.W = r.L * v[C_ASP] * RES[C_ASP]; r.curl = v[C_CURL] * RES[C_CURL]; r.fold = s.shape == 4 ? (f32)mclamp((int)(r.L / ((f32)s.unit * 1e-5f)), 3, 16) : v[C_FOLD] * RES[C_FOLD];
+    r.shape = (u8)s.shape; r.mat = (u8)s.mat; r.flat = (u8)s.flat; r.W = r.L * v[C_ASP] * RES[C_ASP]; r.curl = v[C_CURL] * RES[C_CURL]; r.fold = s.shape == 4 ? (f32)(int)mclamp(r.L / mmax(1e-7f, (f32)s.unit * 1e-5f), 3.0f, 16.0f) : v[C_FOLD] * RES[C_FOLD];
     auto b = [](f32 x) { return (u8)mclamp(x + 0.5f, 0.0f, 255.0f); }; r.tint = b(v[C_TINT]); r.rnd = b(v[C_RND]); r.dry = b(v[C_DRY]);
 }
 LeafRec put(const Line& l, f32 t, int i, u32 a0, const LeafSty& s, const f32* v) {
@@ -92,6 +92,9 @@ void rolls(const LeafSty& s, const u8* u, u32 seq, bool exact, f32* v) {
 }
 
 // ── 位元流：同一段程式寫和讀 ──
+// 一包最多幾段莖、一共幾節、幾片葉、幾根草、幾格苔、幾根絨（真的場景最多的是九千、四萬五千、十萬、一千三、三千、四萬七千）；多的當作壞掉
+const u32 STEMS = 1 << 17, SEGS = 1 << 20, LEAVES = 1 << 20, BLADES = 1 << 20, MOSS = 1 << 17, FUZZES = 1 << 20;
+inline bool lenOk(i32 q) { return q >= -640 && q <= 640; }                    // lenOf 的指數：一公里以內
 struct Models {
     Num tab[C_ALL + 16][2], gen[24], nseg[16], r0[16], tp[16], len[16], nch[16], dt[16][2], dir[16][2], wall, limb, root[3], gn[32], ta[32], tb[32], ts[32], lp[3], llen, bp[4], fc[3], fn; Sym<4> sty[17]; Sym<5> th[17], gsty[17], lsty; Sym<2> ng[16]; Bit reg[32], dry[32]; Sym<4> fo[3], fq[2];
 };
@@ -99,49 +102,49 @@ template <class C> struct Flow {
     C& c; Models& m;
     void i(Num& n, i32& v) { v = n.io(c, v); }
     void u(Num& n, u32& v) { v = (u32)n.io(c, (i32)v); }
-    void table(Table& T, int k) { i32 p = 0; for (int j = 0; j <= TN; j++) { T.q[j] = p + m.tab[k][j > 0].io(c, T.q[j] - p); p = T.q[j]; } }
-    void curve(Curve& T, Num& n) { i32 p = 0; for (int j = 0; j <= LK; j++) { T.q[j] = p + n.io(c, T.q[j] - p); p = T.q[j]; } }
-    template <class V> void size(std::vector<V>& v, Num& n) { i32 k = n.io(c, (i32)v.size()); if constexpr (!C::W) v.resize((size_t)mclamp(k, 0, 1 << 22)); }
+    void table(Table& T, int k) { i32 p = 0; for (int j = 0; j <= TN; j++) { T.q[j] = sum(p, m.tab[k][j > 0].io(c, T.q[j] - p)); p = T.q[j]; } }
+    void curve(Curve& T, Num& n) { i32 p = 0; for (int j = 0; j <= LK; j++) { T.q[j] = sum(p, n.io(c, T.q[j] - p)); p = T.q[j]; } }
+    template <class V> bool size(std::vector<V>& v, Num& n, u32 most) { const i32 k = n.io(c, (i32)v.size()); if (k < 0 || (u32)k > most || c.dry()) return false; if constexpr (!C::W) v.resize((size_t)k); return true; }
 };
 struct Meter { PlantCost* k = nullptr; f64 last = 0; template <class C> void add(C& c, f64 PlantCost::* f) { if constexpr (C::W) { const f64 b = (f64)(c.out.size() + c.pend) + (32 - __builtin_clz(c.range | 1)) * -0.125; if (k) k->*f += b - last; last = b; } } };
 
 template <class C> bool flow(C& c, Plant& P, PlantCost* cost) {
     std::unique_ptr<Models> M(new Models); Flow<C> f{c, *M}; Meter w; w.k = cost; w.add(c, &PlantCost::table);
-    f.size(P.ss, M->gen[0]); f.size(P.ls, M->gen[0]); if (P.ss.size() > 16 || P.ls.size() > 32) return false;
+    if (!f.size(P.ss, M->gen[0], 16) || !f.size(P.ls, M->gen[0], 32)) return false;
     f.u(M->gen[1], P.roots); P.exact = c.raw(P.exact, 1);
     for (auto& s : P.ss) { s.col = raw32(c, s.col); s.aux = raw32(c, s.aux); s.side = c.raw(s.side, 4); u32 b; memcpy(&b, &s.v, 4); b = raw32(c, b); memcpy(&s.v, &b, 4); s.own = c.raw(s.own, 1); if (s.own) for (int k = 0; k < 2; k++) f.table(s.T[k], C_SIDE + k); }
-    for (auto& s : P.ls) { s.shape = c.raw(s.shape, 3); s.flat = c.raw(s.flat, 1); s.mat = c.raw(s.mat, 8); s.mode = c.raw(s.mode, 2); s.byStem = c.raw(s.byStem, 1); s.base = c.raw(s.base, 1); s.zero = c.raw(s.zero, 8); f.i(M->gen[2], s.delta); f.i(M->gen[3], s.grav); f.i(M->gen[4], s.phi); if (s.shape == 4) f.i(M->gen[5], s.unit); f.curve(s.len, M->gen[6]); f.curve(s.tilt, M->gen[7]); for (int k = 0; k < C_N; k++) f.table(s.T[k], k); }
+    for (auto& s : P.ls) { s.shape = c.raw(s.shape, 3); if (s.shape > 4) return false; s.flat = c.raw(s.flat, 1); s.mat = c.raw(s.mat, 8); s.mode = c.raw(s.mode, 2); s.byStem = c.raw(s.byStem, 1); s.base = c.raw(s.base, 1); s.zero = c.raw(s.zero, 8); f.i(M->gen[2], s.delta); f.i(M->gen[3], s.grav); f.i(M->gen[4], s.phi); if (s.shape == 4) f.i(M->gen[5], s.unit); f.curve(s.len, M->gen[6]); f.curve(s.tilt, M->gen[7]); for (int k = 0; k < C_N; k++) f.table(s.T[k], k); }
     w.add(c, &PlantCost::table);
-    i32 n = (i32)P.st.size(); n = M->gen[8].io(c, n); if (n < 0 || n > 1 << 22) return false; if constexpr (!C::W) P.st.resize((size_t)n);
+    if (!f.size(P.st, M->gen[8], STEMS)) return false; u64 segs = 0, leaves = 0;
     struct Up { size_t at; i32 left, t; }; std::vector<Up> stack; i32 lSeg[16], lTp[16], lR[16], lLen[16]; for (int k = 0; k < 16; k++) { lSeg[k] = 5; lTp[k] = 10; lR[k] = 0; lLen[k] = 0; } i32 limb = 0, rp[3] = {0, 0, 0}; std::vector<i32> seen(32 * 64, -1); i32 lTa[32], lTb[32]; for (int k = 0; k < 32; k++) { lTa[k] = 0; lTb[k] = 128; } u32 roots = 0;
     for (size_t at = 0; at < P.st.size(); at++) {
-        StemQ& s = P.st[at]; while (!stack.empty() && stack.back().left == 0) stack.pop_back();
+        StemQ& s = P.st[at]; while (!stack.empty() && stack.back().left == 0) stack.pop_back(); if (c.dry()) return false;
         const bool root = stack.empty(); const StemQ* par = root ? nullptr : &P.st[stack.back().at]; s.style = M->sty[root ? 16 : par->style & 15].io(c, s.style); const u32 y = s.style; if (y >= P.ss.size()) return false;
-        if (root) { if (++roots > P.roots) return false; const i32 d = M->limb.io(c, s.limb - limb); if (d) { rp[0] = rp[1] = rp[2] = 0; } s.limb = limb += d; for (int k = 0; k < 3; k++) s.root[k] = rp[k] += M->root[k].io(c, s.root[k] - rp[k]); }
-        else { Up& u = stack.back(); u.left--; const bool first = u.t < 0; const i32 b = first ? 0 : u.t; s.dt = b + M->dt[y][first].io(c, s.dt - b); u.t = s.dt; s.limb = par->limb; }
+        if (root) { if (++roots > P.roots) return false; const i32 d = M->limb.io(c, s.limb - limb); if (d) { rp[0] = rp[1] = rp[2] = 0; } s.limb = limb = sum(limb, d); for (int k = 0; k < 3; k++) s.root[k] = rp[k] = sum(rp[k], M->root[k].io(c, s.root[k] - rp[k])); }
+        else { Up& u = stack.back(); u.left--; const bool first = u.t < 0; const i32 b = first ? 0 : u.t; s.dt = sum(b, M->dt[y][first].io(c, s.dt - b)); u.t = s.dt; s.limb = par->limb; }
         s.az = c.raw(s.az, 6); s.th = M->th[root ? 16 : y].io(c, s.th);
-        s.seg = lSeg[y] += M->nseg[y].io(c, s.seg - lSeg[y]); if (s.seg < 1 || s.seg > 4096) return false;
-        { const i32 b = (root ? 0 : par->r0) + lR[y], d = M->r0[y].io(c, s.r0 - b); s.r0 = b + d; lR[y] += d; } s.tp = lTp[y] += M->tp[y].io(c, s.tp - lTp[y]);
-        { const i32 b = (root ? 0 : par->len) + (lLen[y] >> 4), d = M->len[y].io(c, s.len - b); s.len = b + d; lLen[y] += d * 2; }      // 慢慢跟上平均
-        s.nch = M->nch[y].io(c, s.nch); if (s.nch < 0) return false;
+        s.seg = lSeg[y] += M->nseg[y].io(c, s.seg - lSeg[y]); if (s.seg < 1 || s.seg > 4096 || (segs += (u32)s.seg) > SEGS) return false;
+        { const i32 b = (root ? 0 : par->r0) + lR[y], d = M->r0[y].io(c, s.r0 - b); s.r0 = b + d; lR[y] = sum(lR[y], d); if (s.r0 < -160 || s.r0 > 160) return false; } s.tp = lTp[y] += M->tp[y].io(c, s.tp - lTp[y]); if (s.tp < 0 || s.tp > 127) return false;
+        { const i32 b = (root ? 0 : par->len) + (lLen[y] >> 4), d = M->len[y].io(c, s.len - b); s.len = b + d; lLen[y] = sum(lLen[y], d * 2); if (!lenOk(s.len)) return false; }      // 慢慢跟上平均
+        s.nch = M->nch[y].io(c, s.nch); if (s.nch < 0 || (u32)s.nch > STEMS) return false;
         const bool own = P.ss[y].own && s.nch == 0; if (!own) { if constexpr (!C::W) s.dir.resize((size_t)(s.seg - 1) * 2); for (size_t k = 0; k < s.dir.size(); k++) f.i(M->dir[y][k & 1], s.dir[k]); }
         w.add(c, &PlantCost::stem);
         u32 ng = M->ng[y].io(c, (u32)mmin<size_t>(3, s.g.size())); if constexpr (!C::W) s.g.resize(ng); bool wall = false;
         for (u32 j = 0; j < ng; j++) {
             GroupQ& g = s.g[j]; g.style = M->gsty[y].io(c, g.style); const u32 z = g.style; if (z >= P.ls.size()) return false; const LeafSty& L = P.ls[z]; wall |= L.mode == 1;
-            i32& last = seen[z * 64 + (u32)mclamp(s.len >> 3, 0, 63)]; const i32 b = last < 0 ? 8 : last; g.n = b + M->gn[z].io(c, g.n - b); last = g.n; if (g.n < 1 || g.n > 1 << 20) return false;
-            g.reg = c.bit(M->reg[z], g.reg); if (g.reg) { g.ta = lTa[z] += M->ta[z].io(c, g.ta - lTa[z]); g.tb = lTb[z] += M->tb[z].io(c, g.tb - lTb[z]); } else { if constexpr (!C::W) g.ts.resize((size_t)g.n); i32 p = 0; for (auto& t : g.ts) { t = p + M->ts[z].io(c, t - p); p = t; } }
+            i32& last = seen[z * 64 + (u32)mclamp(s.len >> 3, 0, 63)]; const i32 b = last < 0 ? 8 : last; g.n = b + M->gn[z].io(c, g.n - b); last = g.n; if (g.n < 1 || (leaves += (u64)g.n) > LEAVES) return false;
+            g.reg = c.bit(M->reg[z], g.reg); if (g.reg) { g.ta = lTa[z] = sum(lTa[z], M->ta[z].io(c, g.ta - lTa[z])); g.tb = lTb[z] = sum(lTb[z], M->tb[z].io(c, g.tb - lTb[z])); } else { if constexpr (!C::W) g.ts.resize((size_t)g.n); i32 p = 0; for (auto& t : g.ts) { t = sum(p, M->ts[z].io(c, t - p)); p = t; } }
             if (L.mode == 0) g.a0 = c.raw(g.a0, 5);
             if (P.exact) { if constexpr (!C::W) g.u.assign((size_t)g.n * C_N, 0); for (size_t k = 0; k < g.u.size(); k++) { const int q = (int)(k % C_N); if (!BITS[q] || (L.T[q].flat() && q != C_DRY)) continue; if (q == C_DRY) { if (L.zero == 255) { g.u[k] = 255; continue; } if (c.bit(M->dry[z], g.u[k] == 255)) { g.u[k] = 255; continue; } } g.u[k] = (u8)c.raw(g.u[k], BITS[q]); } }
         }
         if (wall) { if constexpr (!C::W) s.wall.resize((size_t)s.seg + 1); for (size_t k = 0; k < s.wall.size(); k++) { if (k == 0) s.wall[0] = (i32)c.raw((u32)s.wall[0], 5); else f.i(M->wall, s.wall[k]); } }
         w.add(c, &PlantCost::leaf); if (s.nch) stack.push_back({at, s.nch, -1});
     }
-    f.size(P.loose, M->gen[9]); { i32 p[3] = {0, 0, 0}, ll = 0; for (auto& l : P.loose) { l.style = M->lsty.io(c, l.style); if (l.style >= P.ls.size()) return false; for (int k = 0; k < 3; k++) l.p[k] = p[k] += M->lp[k].io(c, l.p[k] - p[k]); { const u32 h = c.raw(l.q >> 10, 10); l.q = h << 10 | c.raw(l.q & 1023, 10); } l.len = ll += M->llen.io(c, l.len - ll); const LeafSty& L = P.ls[l.style]; for (int q = C_ASP; q < C_N; q++) { if (!BITS[q] || q == C_DRY || L.T[q].flat()) continue; l.u[q] = (u8)c.raw(l.u[q], BITS[q]); } if (L.zero != 255) { if (c.bit(M->dry[l.style], l.u[C_DRY] == 255)) l.u[C_DRY] = 255; else l.u[C_DRY] = (u8)c.raw(l.u[C_DRY], 3); } else l.u[C_DRY] = 255; } }
+    if (!f.size(P.loose, M->gen[9], LEAVES)) return false; { i32 p[3] = {0, 0, 0}, ll = 0; for (auto& l : P.loose) { l.style = M->lsty.io(c, l.style); if (l.style >= P.ls.size()) return false; for (int k = 0; k < 3; k++) l.p[k] = p[k] = sum(p[k], M->lp[k].io(c, l.p[k] - p[k])); { const u32 h = c.raw(l.q >> 10, 10); l.q = h << 10 | c.raw(l.q & 1023, 10); } l.len = ll += M->llen.io(c, l.len - ll); if (!lenOk(l.len) || c.dry()) return false; const LeafSty& L = P.ls[l.style]; for (int q = C_ASP; q < C_N; q++) { if (!BITS[q] || q == C_DRY || L.T[q].flat()) continue; l.u[q] = (u8)c.raw(l.u[q], BITS[q]); } if (L.zero != 255) { if (c.bit(M->dry[l.style], l.u[C_DRY] == 255)) l.u[C_DRY] = 255; else l.u[C_DRY] = (u8)c.raw(l.u[C_DRY], 3); } else l.u[C_DRY] = 255; } }
     w.add(c, &PlantCost::loose);
-    f.size(P.blade, M->gen[10]); if (!P.blade.empty()) { static const int B[7] = {5, 3, 5, 3, 4, 3, 0}; if constexpr (!C::W) P.bt.resize(7); for (int k = 0; k < 7; k++) f.table(P.bt[(size_t)k], C_ALL + k); i32 p[3] = {0, 0, 0}, mt = 0; for (auto& b : P.blade) { for (int k = 0; k < 3; k++) b.p[k] = p[k] += M->bp[k].io(c, b.p[k] - p[k]); const i32 d = M->bp[3].io(c, (i32)b.mat - mt); b.mat = (u32)(mt += d); for (int k = 0; k < 7; k++) if (B[k] && !P.bt[(size_t)k].flat()) b.u[k] = (u8)c.raw(b.u[k], B[k]); } }
+    if (!f.size(P.blade, M->gen[10], BLADES)) return false; if (!P.blade.empty()) { static const int B[7] = {5, 3, 5, 3, 4, 3, 0}; if constexpr (!C::W) P.bt.resize(7); for (int k = 0; k < 7; k++) f.table(P.bt[(size_t)k], C_ALL + k); i32 p[3] = {0, 0, 0}, mt = 0; for (auto& b : P.blade) { for (int k = 0; k < 3; k++) b.p[k] = p[k] = sum(p[k], M->bp[k].io(c, b.p[k] - p[k])); if (c.dry()) return false; const i32 d = M->bp[3].io(c, (i32)b.mat - mt); b.mat = (u32)(mt += d); if (mt < 0 || mt > 255) return false; for (int k = 0; k < 7; k++) if (B[k] && !P.bt[(size_t)k].flat()) b.u[k] = (u8)c.raw(b.u[k], B[k]); } }
     w.add(c, &PlantCost::blade);
-    f.size(P.fuzz, M->gen[11]); if (!P.fuzz.empty()) { if constexpr (!C::W) P.ft.resize(7); for (int k = 0; k < 7; k++) f.table(P.ft[(size_t)k], C_ALL + 8 + k); f.u(M->gen[12], P.fuzzMat); i32 p[3] = {0, 0, 0}, ln = 0; for (auto& b : P.fuzz) { for (int k = 0; k < 3; k++) b.c[k] = p[k] += M->fc[k].io(c, b.c[k] - p[k]); b.n = ln += M->fn.io(c, b.n - ln); if (b.n < 0 || b.n > 1 << 16) return false; for (int k = 0; k < 3; k++) b.o[k] = M->fo[k].io(c, b.o[k]); for (int k = 0; k < 2; k++) b.nq[k] = M->fq[k].io(c, b.nq[k]); } }
+    u64 hairs = 0; if (!f.size(P.fuzz, M->gen[11], MOSS)) return false; if (!P.fuzz.empty()) { if constexpr (!C::W) P.ft.resize(7); for (int k = 0; k < 7; k++) f.table(P.ft[(size_t)k], C_ALL + 8 + k); f.u(M->gen[12], P.fuzzMat); i32 p[3] = {0, 0, 0}, ln = 0; for (auto& b : P.fuzz) { for (int k = 0; k < 3; k++) b.c[k] = p[k] = sum(p[k], M->fc[k].io(c, b.c[k] - p[k])); b.n = ln += M->fn.io(c, b.n - ln); if (b.n < 0 || b.n > 1 << 16 || (hairs += (u32)b.n) > FUZZES || c.dry()) return false; for (int k = 0; k < 3; k++) b.o[k] = M->fo[k].io(c, b.o[k]); for (int k = 0; k < 2; k++) b.nq[k] = M->fq[k].io(c, b.nq[k]); } }
     w.add(c, &PlantCost::fuzz); return true;
 }
 Quat quatOf(u32 q) { f32 v[4]; const u32 k = q >> 18 & 3; f32 s = 0; u32 at = 0; for (u32 i = 0; i < 4; i++) if (i != k) { v[i] = ((f32)(q >> at & 63) - 31.5f) / 31.5f * 0.70710678f; s += v[i] * v[i]; at += 6; } v[k] = sqrtf(mmax(0.0f, 1 - s)); return norm(Quat{v[0], v[1], v[2], v[3]}); }
@@ -160,9 +163,15 @@ void unfold(const Plant& P, const std::vector<Vec4>& limbs, Foliage& F, std::vec
     for (size_t n = 0; n < P.blade.size(); n++) { static const int B[7] = {5, 3, 5, 3, 4, 3, 0}; static const f32 R[7] = {1.0f / 64, 1.0f / 64, 1.0f / 64, 1.0f / 128, 1.0f / 128, 1, 1}; const BladeQ& b = P.blade[n]; f32 v[7]; for (int k = 0; k < 7; k++) v[k] = P.bt[(size_t)k].val(B[k] ? ((f32)b.u[k] + 0.5f) / (f32)(1 << B[k]) : dice((u32)n, (u32)k + 40)) * R[k]; BladeRec g; g.p = Vec3((f32)b.p[0], (f32)b.p[1], (f32)b.p[2]) * 0.001f; g.h = 0.001f * exp2f(v[0]); g.w = 0.0001f * exp2f(v[1]); g.yaw = v[2]; g.e0 = v[3]; g.bend = v[4]; g.tint = (u8)mclamp(v[5] + 0.5f, 0.0f, 255.0f); g.rnd = (u8)mclamp(v[6] + 0.5f, 0.0f, 255.0f); g.mat = (u8)b.mat; F.blade.push_back(g); }
     u32 fs = 0; for (auto& b : P.fuzz) {                                      // 一格苔：中心、法線，裡面的絨自己撒
         const Vec3 n = octDec(Vec2((f32)b.nq[0] / 7.5f - 1, (f32)b.nq[1] / 7.5f - 1)), o = Vec3((f32)b.c[0] + ((f32)b.o[0] + 0.5f) / 16, (f32)b.c[1] + ((f32)b.o[1] + 0.5f) / 16, (f32)b.c[2] + ((f32)b.o[2] + 0.5f) / 16) * FCELL; const Vec3 s = perp(n), t = cross(n, s);
-        for (int i = 0; i < b.n; i++) { const u32 q = fs++; f32 v[7]; for (int k = 0; k < 7; k++) v[k] = P.ft[(size_t)k].val(dice(q, (u32)k + 60)); const f32 a = dice(q, 70) * TAU, R = sqrtf(dice(q, 71)) * v[6] * 1e-4f, A = dice(q, 72) * TAU; FuzzRec z; z.p = o + (s * cosf(a) + t * sinf(a)) * R; const f32 c = v[2] / 256, sn = sqrtf(mmax(0.0f, 1 - c * c)); z.d = (n * c + (s * cosf(A) + t * sinf(A)) * sn) * (v[0] * 1e-4f); z.w = v[1] * 1e-5f; z.c0 = (u8)v[3]; z.c1[0] = (u8)v[4]; z.c1[1] = (u8)v[5]; z.c1[2] = 231; z.mat = (u8)P.fuzzMat; z.n = n; F.fuzz.push_back(z); }
+        for (int i = 0; i < b.n; i++) { const u32 q = fs++; f32 v[7]; for (int k = 0; k < 7; k++) v[k] = P.ft[(size_t)k].val(dice(q, (u32)k + 60)); const f32 a = dice(q, 70) * TAU, R = sqrtf(dice(q, 71)) * v[6] * 1e-4f, A = dice(q, 72) * TAU; FuzzRec z; z.p = o + (s * cosf(a) + t * sinf(a)) * R; const f32 c = v[2] / 256, sn = sqrtf(mmax(0.0f, 1 - c * c)); z.d = (n * c + (s * cosf(A) + t * sinf(A)) * sn) * (v[0] * 1e-4f); z.w = v[1] * 1e-5f; auto byte = [](f32 x) { return (u8)mclamp(x, 0.0f, 255.0f); }; z.c0 = byte(v[3]); z.c1[0] = byte(v[4]); z.c1[1] = byte(v[5]); z.c1[2] = 231; z.mat = (u8)P.fuzzMat; z.n = n; F.fuzz.push_back(z); }
     }
     if (keep) *keep = std::move(G);
+}
+// 長出來的東西都在合理的地方、合理的大小（NaN 也擋下來）
+bool sound(const Foliage& F) {
+    auto at = [](Vec3 p) { return sane(p.x, 1e5f) && sane(p.y, 1e5f) && sane(p.z, 1e5f); };
+    for (auto& s : F.stem) for (auto& p : s.p) if (!at(p)) return false; for (auto& l : F.leaf) if (!at(l.p) || !sane(l.L, 1e3f) || !sane(l.W, 1e3f) || !sane(l.fold) || !sane(l.curl) || !sane(l.q.x + l.q.y + l.q.z + l.q.w)) return false;
+    for (auto& b : F.blade) if (!at(b.p) || !sane(b.h, 1e3f) || !sane(b.w, 1e3f) || !sane(b.yaw) || !sane(b.e0) || !sane(b.bend)) return false; for (auto& z : F.fuzz) if (!at(z.p) || !at(z.d) || !sane(z.w, 1e3f)) return false; return true;
 }
 
 // ───────────────────────────── 打包端：從紀錄找出規律 ─────────────────────────────
@@ -290,6 +299,6 @@ std::string encodePlant(const Foliage& F, const std::vector<Vec4>& limbs, const 
     }
     Enc c; flow(c, P, cost); return c.done();
 }
-bool decodePlant(const void* d, size_t n, const std::vector<Vec4>& limbs, Foliage& out) { Plant P; Dec c(d, n); out = Foliage(); if (!flow(c, P, nullptr)) return false; unfold(P, limbs, out, nullptr); return true; }
+bool decodePlant(const void* d, size_t n, const std::vector<Vec4>& limbs, Foliage& out) { Plant P; Dec c(d, n); out = Foliage(); if (!flow(c, P, nullptr)) return false; unfold(P, limbs, out, nullptr); return sound(out); }
 
 }  // namespace i2m

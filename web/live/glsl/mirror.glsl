@@ -41,15 +41,16 @@ vec3 march(vec3 P, vec3 D, float rnd) {                                      // 
     }
     return vec3(0.0);
 }
-vec3 look(vec3 P, vec3 D, vec3 De, float lod, float occ, float rnd) {         // 從 P 往 D 看出去有多亮。De：環境圖用的方向（粗糙的表面看整片的中間）
-    vec3 far = envSee(P, De, lod) * occ, h = uSkyX.w > 0.0 ? march(P, D, rnd) : vec3(0.0); if (h.z <= 0.0) return far;
+vec4 seenAt(vec3 P, vec3 D, vec4 far, float rnd) {                           // 畫面上找到的蓋在 far（環境圖看到的）上面；a：幾成是在畫面上找到的
+    vec3 h = uSkyX.w > 0.0 ? march(P, D, rnd) : vec3(0.0); if (h.z <= 0.0) return far;
 #ifdef NOW
     vec2 p = h.xy;
 #else
     vec4 q = uPrevVP * vec4(worldAt(h.xy, texelFetch(tDepth, ivec2(h.xy * uRes.xy), 0).r), 1.0); vec2 p = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) return far;
 #endif
-    return mix(far, textureLod(tSeen, p, 0.0).rgb, h.z);
+    return mix(far, vec4(textureLod(tSeen, p, 0.0).rgb, 1.0), h.z);
 }
+vec4 look(vec3 P, vec3 D, vec3 De, float lod, float occ, float rnd) { return seenAt(P, D, vec4(occ > 0.0 ? envSee(P, De, lod) * occ : vec3(0.0), 0.0), rnd); }      // 從 P 往 D 看出去有多亮。De：環境圖用的方向（粗糙的表面看整片的中間）
 vec3 vndf(vec3 V, float a, vec2 u) {                                          // 看得到的微小面裡挑一個（同 path.glsl）；V 在切空間
     vec3 Vh = normalize(vec3(a * V.xy, V.z)); float l = dot(Vh.xy, Vh.xy); vec3 T1 = l > 0.0 ? vec3(-Vh.y, Vh.x, 0) / sqrt(l) : vec3(1, 0, 0), T2 = cross(Vh, T1); float r = sqrt(u.x), p = 2.0 * PI * u.y, t1 = r * cos(p), t2 = r * sin(p), s = 0.5 * (1.0 + Vh.z);
     t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2; vec3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh; return normalize(vec3(a * Nh.xy, max(1e-6, Nh.z)));
@@ -60,10 +61,22 @@ const float A0 = 0.004, L0 = 1.0;                                            // 
 #else
 const float A0 = 0.03, L0 = 0.0;                                             // 金屬和亮漆最亮也有一點點散（同 path.glsl）
 #endif
-vec3 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r) {
-    float a = max(A0, rough * rough); vec3 R = reflect(-V, N), T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0, 1, 0)) : vec3(1, 0, 0)), B = cross(N, T), h = vndf(vec3(dot(V, T), dot(V, B), max(1e-3, dot(V, N))), a, r), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; if (dot(R, Ng) <= 0.0) R = normalize(R + Ng * (0.02 - dot(R, Ng)));
-#ifdef NOW
-    if (rough < 0.1) R = D;
+#ifndef RAYS
+#define RAYS 4
 #endif
-    return look(P + Ng * (0.003 + 0.0015 * distance(P, uCam.xyz)), D, normalize(mix(R, N, a * a)), max(L0, envLod(a)), occ, fract(r.x * 17.0 + r.y * 5.0));
+// n：一格取幾條。不動的東西一條就夠（r：這一點、這一格的亂數），前後幾格會平均起來。會動的東西平均不起來（旁邊幾點剛好一樣亮的時候，前幾格的平均就被當成過期的丟掉），會變成一粒一粒的方塊：
+// 改成同一格取好幾條，而且相鄰 3×3 點分工，九點合起來是一整套分布均勻的方向，taa.frag 再把這九點平均。mirrorErr：這幾條差得多不多（亮度），差很多的地方才需要平均
+float mirrorErr = 0.0;
+vec4 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r, int n) {
+    float a = max(A0, rough * rough); vec3 R = reflect(-V, N), T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0, 1, 0)) : vec3(1, 0, 0)), B = cross(N, T), v = vec3(dot(V, T), dot(V, B), max(1e-3, dot(V, N))), Rn = dot(R, Ng) <= 0.0 ? normalize(R + Ng * (0.02 - dot(R, Ng))) : R, o = P + Ng * (0.003 + 0.0015 * distance(P, uCam.xyz)); vec4 far = vec4(0.0), s = vec4(0.0); ivec2 cell = ivec2(gl_FragCoord.xy) % 3; float q = 0.0, k0 = float(cell.x + cell.y * 3) + 9.0 * float(n) * mod(uMisc.y, 64.0);
+    for (int i = 0; i < n; i++) {
+        float k = k0 + 9.0 * float(i); vec3 h = vndf(v, a, n > 1 ? fract((k + 0.5) * vec2(0.7548777, 0.5698403)) : r), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; if (i == 0 && occ > 0.0) {
+            vec3 E = Rn;
+#ifdef NOW
+            if (rough < 0.1) E = D;
+#endif
+            far.rgb = envSee(o, normalize(mix(E, N, a * a)), max(L0, envLod(a))) * occ; }
+        vec4 c = seenAt(o, D, far, n > 1 ? fract(k * 0.6180340) : fract(r.x * 17.0 + r.y * 5.0)); s += c; q += sq1(luma(c.rgb));
+    }
+    s /= float(n); mirrorErr = n > 1 ? sqrt(max(0.0, q / float(n) - sq1(luma(s.rgb))) / float(n)) : 0.0; return s;
 }
