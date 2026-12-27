@@ -11,11 +11,11 @@ import argparse, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# 名字、中文名、性別、年紀、臉模要拉高幾倍（從照片生成的臉模都比照片矮一點；用正面照和臉模正面圖上的特徵點量的，見 landmarks.swift）
-FACES = [("man-1", "成年男1", "male", 28, 1.050), ("man-2", "成年男2", "male", 34, 1.036), ("man-3", "成年男3", "male", 30, 1.037), ("man-4", "成年男4", "male", 42, 1.056),
-         ("woman-1", "成年女1", "female", 26, 1.022), ("woman-2", "成年女2", "female", 30, 1.041), ("woman-3", "成年女3", "female", 28, 1.041), ("woman-4", "成年女4", "female", 40, 1.040),
-         ("boy-1", "男童1", "male", 8, 1.016), ("boy-2", "男童2", "male", 10, 1.034), ("girl-1", "女童1", "female", 7, 1.049), ("girl-2", "女童2", "female", 10, 1.030),
-         ("oldman-1", "老男1", "male", 72, 1.034), ("oldman-2", "老男2", "male", 76, 1.034), ("oldwoman-1", "老女1", "female", 70, 1.036), ("oldwoman-2", "老女2", "female", 74, 1.053)]
+# 名字、中文名、性別、年紀、臉模要拉高幾倍、膚色的紅／綠和綠／藍（從正面照量的：臉模的貼圖比照片橘，深膚色差最多）。拉高幾倍（從照片生成的臉模都比照片矮一點；用正面照和臉模正面圖上的特徵點量的，見 landmarks.swift）
+FACES = [("man-1", "成年男1", "male", 28, 1.050, "0.89,0.53"), ("man-2", "成年男2", "male", 34, 1.036, "0.89,0.48"), ("man-3", "成年男3", "male", 30, 1.037, "1.12,0.67"), ("man-4", "成年男4", "male", 42, 1.056, "1.03,0.70"),
+         ("woman-1", "成年女1", "female", 26, 1.022, "0.85,0.48"), ("woman-2", "成年女2", "female", 30, 1.041, "0.85,0.43"), ("woman-3", "成年女3", "female", 28, 1.041, "1.17,0.79"), ("woman-4", "成年女4", "female", 40, 1.040, "0.99,0.67"),
+         ("boy-1", "男童1", "male", 8, 1.016, "0.87,0.55"), ("boy-2", "男童2", "male", 10, 1.034, "0.83,0.41"), ("girl-1", "女童1", "female", 7, 1.049, "0.85,0.53"), ("girl-2", "女童2", "female", 10, 1.030, "1.15,0.91"),
+         ("oldman-1", "老男1", "male", 72, 1.034, "0.95,0.56"), ("oldman-2", "老男2", "male", 76, 1.034, "0.93,0.44"), ("oldwoman-1", "老女1", "female", 70, 1.036, "0.86,0.52"), ("oldwoman-2", "老女2", "female", 74, 1.053, "1.11,0.73")]
 CAP = "0.3"      # 頭上的薄布帽有多厚（公分）
 
 
@@ -26,8 +26,8 @@ def main():
     if unknown: sys.exit("沒有這張臉：" + "、".join(unknown))
 
     def fit(f):
-        name, zh, sex, age, tall = f; out = os.path.join(work, name + ".face")
-        r = subprocess.run([engine, "face", "fit", os.path.join(models, name + ".glb"), "--out", out, "--tall", str(tall), "--hair", CAP, "--fresh", "--name", name, "--zh", zh, "--sex", sex, "--age", str(age)], cwd=ROOT, capture_output=True, text=True)
+        name, zh, sex, age, tall, hue = f; out = os.path.join(work, name + ".face")
+        r = subprocess.run([engine, "face", "fit", os.path.join(models, name + ".glb"), "--out", out, "--tall", str(tall), "--hue", hue, "--hair", CAP, "--fresh", "--name", name, "--zh", zh, "--sex", sex, "--age", str(age)], cwd=ROOT, capture_output=True, text=True)
         text = r.stdout + r.stderr; m = re.search(r"平均 ([\d.]+)、最大 ([\d.]+)", text); return name, r.returncode == 0 and bool(m), m.groups() if m else text.strip()[-400:]
 
     todo = [f for f in FACES if not a.names or f[0] in a.names]; bad = 0

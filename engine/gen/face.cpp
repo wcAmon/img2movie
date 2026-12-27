@@ -65,7 +65,7 @@ std::string FaceState::known() {
 }
 
 // ───────────────────────────── 強度 → 網格 ─────────────────────────────
-f32 FaceRig::ball(const Eye& e, f32 a) const { const f32 x = mclamp(a / PI, 0.0f, 1.0f) * (e.prof.size() - 1); const size_t i = mmin((size_t)x, e.prof.size() - 2); return mlerp(e.prof[i], e.prof[i + 1], x - i); }
+f32 FaceRig::ball(const Eye& e, f32 a) const { return eyeRadius(e.prof, a); }
 Vec2 FaceRig::edge(const HumanBuild& B, const std::vector<u32>& L, f32 x) const {
     auto& q = B.shape.me.p; auto at = [&](size_t i) { return q[L[i]] + d[L[i]]; }; const f32 g = at(L.size() - 1).x > at(0).x ? 1.0f : -1.0f;      // 從內眼角排到外眼角
     for (size_t i = 0; i + 1 < L.size(); i++) { const Vec3 a = at(i), b = at(i + 1); if (x * g > b.x * g && i + 2 < L.size()) continue; const f32 t = msat((x - a.x) / (fabsf(b.x - a.x) > 1e-7f ? b.x - a.x : 1e-7f)); return {mlerp(a.y, b.y, t), mlerp(a.z, b.z, t)}; }
@@ -77,8 +77,7 @@ void FaceRig::init(const HumanBuild& B) {
     for (int s = 0; s < 2; s++) {
         Eye& e = eye[s]; e.c = me.jb[s ? HB_EYEL : HB_EYER]; e.up = &b.lines.at(s ? "lidUp.L" : "lidUp.R"); e.lo = &b.lines.at(s ? "lidLow.L" : "lidLow.R"); e.x0 = me.p[e.up->front()].x; e.x1 = me.p[e.up->back()].x;
         // 眼球的輪廓：離視線幾度的地方有多凸（角膜在正中央鼓起來）
-        const int K = 61; std::vector<f32> r((size_t)K, 0); for (u32 v : b.head) if (b.mat[v] == BodyBase::CORNEA && (me.p[v].x > 0) == (s == 0)) { const Vec3 q = me.p[v] - e.c; const f32 l = len(q); auto& z = r[(size_t)mclamp((int)(acosf(mclamp(-q.z / l, -1.0f, 1.0f)) / PI * (K - 1) + 0.5f), 0, K - 1)]; z = mmax(z, l); }
-        for (int k = 0, last = -1; k < K; k++) if (r[(size_t)k] > 0) { for (int z = last + 1; z < k; z++) r[(size_t)z] = last < 0 ? r[(size_t)k] : mlerp(r[(size_t)last], r[(size_t)k], (f32)(z - last) / (k - last)); last = k; } for (int k = 1; k < K; k++) if (r[(size_t)k] <= 0) r[(size_t)k] = r[(size_t)k - 1]; e.prof = r; e.r = r[(size_t)K / 2];
+        e.prof = eyeProfile(b, me.p, s == 0, e.c); e.r = e.prof[e.prof.size() / 2];
         const f32 far_ = 0.72f * e.r; auto near = [&](const std::vector<u32>& L, Vec3 q) { f32 z = 1e9f; for (size_t i = 0; i + 1 < L.size(); i++) { const Vec3 a = me.p[L[i]], u = me.p[L[i + 1]] - a; const f32 t = msat(dot(q - a, u) / mmax(dot(u, u), 1e-12f)); z = mmin(z, dist(q, a + u * t)); } return z; };
         e.e.clear(); for (u32 v : b.head) { if (b.mat[v] != BodyBase::SKIN && b.mat[v] != BodyBase::SOCKET) continue; const Vec3 q = me.p[v] - e.c; if (len(q) > 2.4f * e.r) continue; const f32 u = near(*e.up, me.p[v]), l = near(*e.lo, me.p[v]), z = mmin(u, l); if (z > far_ || q.z > 0.4f * e.r) continue; mv[v] = 1; const f32 q1 = len(q); e.e.push_back({v, 1 - smooth01(z / far_), q1 - ball(e, acosf(mclamp(-q.z / q1, -1.0f, 1.0f))), u < l}); }
     }

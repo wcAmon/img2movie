@@ -174,6 +174,16 @@ static void keepMouthIn(const BodyBase& B, std::vector<Vec3>& P) {
     for (u32 v : B.head) if (mv[v] > 0) P[v] += o[v] * -mmin(mv[v], D[v]);
 }
 
+std::vector<f32> eyeProfile(const BodyBase& B, const std::vector<Vec3>& p, bool right, Vec3 c) {
+    const int K = 61; std::vector<f32> r((size_t)K, 0); for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == right) { const Vec3 q = p[v] - c; const f32 l = len(q); auto& z = r[(size_t)mclamp((int)(acosf(mclamp(-q.z / l, -1.0f, 1.0f)) / PI * (K - 1) + 0.5f), 0, K - 1)]; z = mmax(z, l); }
+    for (int k = 0, last = -1; k < K; k++) if (r[(size_t)k] > 0) { for (int z = last + 1; z < k; z++) r[(size_t)z] = last < 0 ? r[(size_t)k] : mlerp(r[(size_t)last], r[(size_t)k], (f32)(z - last) / (k - last)); last = k; } for (int k = 1; k < K; k++) if (r[(size_t)k] <= 0) r[(size_t)k] = r[(size_t)k - 1]; return r;
+}
+// 眼睛的關節在眼球的哪裡：跟著眼球的頂點走
+static Vec3 eyeJoint(const BodyBase& B, const std::vector<Vec3>& p, bool right, f32 k) { Vec3 a, b; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == right) a += p[v], b += B.mean[v], n++; return n ? a / (f32)n + (B.joint[(size_t)(right ? HB_EYER : HB_EYEL)] - b / (f32)n) * k : B.joint[(size_t)(right ? HB_EYER : HB_EYEL)]; }
+// 眼睛附近的皮膚離眼球表面多遠（眼球半徑的幾倍，照頭部頂點的次序；遠的地方是 9）
+static std::vector<f32> lidRoom(const BodyBase& B, const std::vector<Vec3>& p, bool right, Vec3 c, const std::vector<f32>& ball) {
+    std::vector<f32> g((size_t)B.nh, 9.0f); const f32 r = ball[ball.size() / 2]; for (size_t h = 0; h < g.size(); h++) { const u32 v = B.head[h]; if (B.mat[v] != BodyBase::SKIN || (B.mean[v].x > 0) != right) continue; const Vec3 q = p[v] - c; const f32 l = len(q); if (l < 1.6f * r && q.z < 0.4f * r) g[h] = (l - eyeRadius(ball, acosf(mclamp(-q.z / l, -1.0f, 1.0f)))) / r; } return g;
+}
 bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     std::string err; b = BodyBase::get(&err); if (!b) { ctx.error(where, err); return false; } const BodyBase& B = *b; const Json &bd = def["body"], &fc = def["face"], &ed = def["edit"]; const size_t e0 = ctx.errors.size();
     auto names = [](const std::vector<BodyBase::Measure>& m) { std::string s; for (auto& x : m) if (x.name != "height") s += (s.empty() ? "" : "、") + x.name; return s; };
@@ -209,6 +219,8 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     auto check = [&](const Want& W, const char* part, f64 tol) { for (auto& x : W) if (x.hold == 0) { f64 g = now(*x.first); if (fabs(g - x.second) > tol) ctx.error(where + (x.first->name == "height" ? "" : std::string(".") + part) + "." + x.first->name, strf("想要 %.1f 公分，最接近只能做到 %.1f；和其他尺寸互相衝突，放寬其中一個", x.second * 100, g * 100)); } }; check(body, "body", 0.008);
     if (mix->on()) {                                                          // 預設臉換掉平均的頭（大小、脖子照這個人的身體）。照年紀、性別挑的再加一點自己的變化，指定的就原樣
         Shape T; for (int i = 0; i < B.nf; i++) q[(size_t)(B.nb + i)] = 0; shapeOf(B, q, T); S.extra = mix->onto(B, S.v); for (size_t h = 0; h < (size_t)B.nh; h++) S.extra[h] += S.v[B.head[h]] - T.v[B.head[h]]; if (!mix->given) for (int i = 0; i < B.nf; i++) q[(size_t)(B.nb + i)] = 0.3 * own[(size_t)i]; shapeOf(B, q, S); }
+    // 改尺寸以前，眼皮離眼球多遠：後面把臉改寬、眼睛改大以後，照這個把陷進眼球裡的眼皮推出來
+    std::vector<f32> room[2]; { std::vector<Vec3> p0 = B.mean; if (mix->on()) { const auto o = mix->offsets(); for (size_t h = 0; h < o.size(); h++) p0[B.head[h]] += o[h]; } for (int e = 0; e < 2; e++) { const Vec3 c = eyeJoint(B, p0, e == 0, 1); room[e] = lidRoom(B, p0, e == 0, c, eyeProfile(B, p0, e == 0, c)); } }
     if (fc.isObj()) {
         for (size_t i = 0; i < fc.k.size(); i++) { const std::string& n = fc.k[i]; if (n == "from" || n == "note" || n.rfind("//", 0) == 0) continue; int m = B.find(B.faceSizes, n); if (m < 0) { ctx.error(where + ".face." + n, "不認得這個尺寸；可以用（公分）：" + names(B.faceSizes)); continue; } if (!fc[n].isNum()) { ctx.error(where + ".face." + n, "要寫數字（公分）"); continue; } aim(face, &B.faceSizes[(size_t)m], fc[n].f() * 0.01); odd(".face." + n, fc[n].f() * 0.01, now(B.faceSizes[(size_t)m]), false); }
         const size_t hard = face.size(); for (auto& m : B.faceSizes) { bool had = false; for (size_t i = 0; i < hard; i++) had |= face[i].first == &m; if (!had) face.push_back({&m, now(m), 1.5}); } solveSizes(B, face, B.nb, B.nf, q, S, 4, WF, G); check(face, "face", 0.0015); }
@@ -247,8 +259,12 @@ bool BodyShape::build(GenCtx& ctx, const Json& def, const std::string& where) {
     if (fc.isArr()) for (auto& e : fc.a) if (e.a.size() >= 3) {                 // 舊寫法：頭表面要經過的點（左右, 高, 前；公尺），原點在兩眼高度、耳道的平面
         Vec3 q0 = e.vec3(), O((rawJ[HB_EYEL].x + rawJ[HB_EYER].x) / 2, (rawJ[HB_EYEL].y + rawJ[HB_EYER].y) / 2, rawJ[HB_HEAD].z - 0.002f); for (f32 s : {1.0f, -1.0f}) { if (s < 0 && fabsf(q0.x) < 1e-4f) break; Vec3 d = norm(Vec3(q0.x * s, q0.y, -q0.z)), c0; f32 bs = -1; for (u32 v : B.head) if (B.mat[v] == BodyBase::SKIN) { f32 cs = dot(norm(raw[v] - O), d); if (cs > bs) { bs = cs; c0 = raw[v]; } } brush(c0, O + d * len(q0) - c0, 0.03f); } }
     // 眼睛的關節跟著眼球走
-    for (int s = 0; s < 2; s++) { Vec3 c0; int n = 0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (raw[v].x > 0) == (s == 1)) { c0 += raw[v]; n++; } if (n) { Vec3 m0; for (u32 v : B.head) if (B.mat[v] == BodyBase::CORNEA && (B.mean[v].x > 0) == (s == 1)) m0 += B.mean[v]; rawJ[(size_t)(s ? HB_EYER : HB_EYEL)] = c0 / (f32)n + (B.joint[(size_t)(s ? HB_EYER : HB_EYEL)] - m0 / (f32)n) * hz; } }
+    for (int e = 0; e < 2; e++) rawJ[(size_t)(e ? HB_EYEL : HB_EYER)] = eyeJoint(B, raw, e == 0, hz);
     const f32 as = ctx.num(def, "asymmetry", !seed || mix->given ? 0.0f : mix->on() ? 0.4f : 0.6f, 0, 4, where); if (as != 0) { std::vector<f32> a((size_t)B.na); for (size_t i = 0; i < a.size(); i++) a[i] = as * (i == 0 ? 1.0f : mclamp(r.gauss(), -1.5f, 1.5f)); for (size_t h = 0; h < (size_t)B.nh; h++) for (size_t i = 0; i < a.size(); i++) raw[B.head[h]] += B.asym[i * (size_t)B.nh + h] * (a[i] * hz); }
+    for (int e = 0; e < 2; e++) {                                             // 尺寸、雕塑、左右不對稱都套完了：眼皮原本貼在眼球外面，現在也要在外面（最多補到眼球半徑的 4%）
+        const Vec3 c = rawJ[(size_t)(e ? HB_EYEL : HB_EYER)]; const std::vector<f32> ball = eyeProfile(B, raw, e == 0, c); const f32 er = ball[ball.size() / 2];
+        for (size_t h = 0; h < room[e].size(); h++) if (room[e][h] < 9) { Vec3& p = raw[B.head[h]]; const Vec3 q = p - c; const f32 l = len(q), need = eyeRadius(ball, acosf(mclamp(-q.z / l, -1.0f, 1.0f))) + mmin(room[e][h], 0.04f) * er; if (l < need) p = c + q * (need / l); }
+    }
     keepMouthIn(B, raw); finish(nape); hs = G ? G->head * k / (HUMAN_HEIGHT / mlerp(1.65f, 1.78f, male)) : 1.0f; return ctx.errors.size() == e0;
 }
 }  // namespace i2m
