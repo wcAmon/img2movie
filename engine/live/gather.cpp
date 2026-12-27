@@ -79,7 +79,7 @@ void focusLive(Film& F, LiveSrc& S, const WalkMap& W, const LiveGather& o) {
             parallelFor(Q * I, [&](size_t q) {
                 const Mat34& x = of[m][q % I * of[m].size() / I]->xf; const u32 h = hash3((u32)q, (u32)m, 21), i = T[mmin(T.size() - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), all * hashf(h)) - sum.begin()))], *t = &M.solid.idx[i]; f32 u = hashf(h + 1), v = hashf(h + 2); if (u + v > 1) u = 1 - u, v = 1 - v;
                 const Vec3 a = M.solid.p[t[0]], p = x.pt(a + (M.solid.p[t[1]] - a) * u + (M.solid.p[t[2]] - a) * v), g = norm(x.nrm(M.solid.n[t[0]] + M.solid.n[t[1]] + M.solid.n[t[2]]));
-                for (u32 e = 0; e < 24; e++) { const Vec3 d = eye[hash3(h, e, 5) % eye.size()] - p; const f32 l = len(d); if (dot(d, g) > -0.12f * l || B.ray(p - g * 0.003f, d / mmax(l, 1e-4f), l - 0.05f).ok()) continue; hit++; break; } }, 8);
+                for (u32 e = 0; e < 24; e++) { const Vec3 d = eye[hash3(h, e, 5) % eye.size()] - p; const f32 l = len(d); if (dot(d, g) > -0.12f * l || B.ray(p - g * 0.0005f, d / mmax(l, 1e-4f), l - 0.05f).ok()) continue; hit++; break; } }, 8);      // 只往後退半公釐：退多了，紙和薄字（一兩公釐厚）的背面會從正面穿出去，被當成單片的殼
             return hit * 25 >= (int)(Q * I); });      // 至少四個百分點看得到
         two += n; if (!n) continue; if (byName.count(M.name)) byName[M.name]->mesh = M.solid; if (o.verbose) printf("  開口的薄殼做成兩層：%s，%zu 片\n", M.name.c_str(), n); }
       if (two) { p.clear(); idx.clear(); worldTris(S, p, idx, nullptr); B.build(p, idx); } }
@@ -156,6 +156,7 @@ static void foldLight(LiveSrc& S, f32 expo, const LiveGather& o) {
             const u32 c = M.solid.c[v]; const f32* q = &S.mats[(M.mat + (M.solid.aux[v] & 255)) * 24]; const Vec3 vc(srgbToLin((f32)(c & 255) / 255), srgbToLin((f32)(c >> 8 & 255) / 255), srgbToLin((f32)(c >> 16 & 255) / 255)), al = Vec3(q[0], q[1], q[2]) * vc * expo;      // 畫面上看到的亮度大約是「光 × 顏色 × 曝光」開根號
             for (size_t k = 0; k < K; k++) { const Vec3 e = S.vert[(rgb ? I[k / 3] : I[k])->light + v] * al; a[v * K + k] = rgb ? sqrtf(mmax(0.0f, e[(int)(k % 3)])) * (k % 3 == 1 ? 1.0f : 0.5f) : sqrtf(mmax(0.0f, lum(e))); }
         }
+        for (size_t v = 0; v < n; v++) if (const u32 x = M.solid.aux[v]; fineRate(x, M.kinds[x & 255]) > 0) for (size_t k = 0; k < K; k++) a[v * K + k] *= sqrtf(mmin(1.0f, fineRate(x, M.kinds[x & 255]) / S.rate));      // 印刷品、小字的顏色收得很細，光不必跟著那麼細
         const Mesh fine = M.solid; if (S.fine) { const f32 q = sqrtf(S.rate / mmax(S.rate, o.rate * 0.1f)); for (f32& x : a) x *= q; } lookReduce(M.solid, S.rate, M.kinds, M.imp, 1, M.hid, a);      /* 小場景：形狀照細的那個交換率，光照原本的 */ const MeshOnto on(fine, M.solid); before += fine.tris(); after += M.solid.tris(); for (auto* t : I) { const std::vector<Vec3> e = on.light(&S.vert[t->light]); t->light = (u32)out.size(); out.insert(out.end(), e.begin(), e.end()); }
     }
     S.vert = std::move(out); if (o.verbose && before) printf("照光的變化收回來：%zu → %zu 個三角形\n", before, after);

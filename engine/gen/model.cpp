@@ -76,6 +76,8 @@ std::map<std::string, Material> stdMaterials() {
     { auto& m = mk("plain", K_PLAIN, 0x9a9a9a, 0x9a9a9a, 0.7f); (void)m; }
     // 一般用途：顏色都可以在 materials 裡用 { "from": "paint", "color": "#…" } 改，或在零件上寫 color
     { auto& m = mk("paint", K_PLAIN, 0xffffff, 0xd8d4cc, 0.45f); m.x1 = 0.10f; }
+    { auto& m = mk("paper", K_PLAIN, 0xf0efec, 0xf0efec, 0.62f); (void)m; }      // 印刷品（picture）的底；純白的紙會比旁邊的白牆還亮，看起來像在發光
+    { auto& m = mk("canvas", K_PLAIN, 0xf0efec, 0xf0efec, 0.88f); m.x1 = 0.05f; m.scale = 2; m.bump = 2; }
     { auto& m = mk("plastic", K_PLAIN, 0xffffff, 0xffffff, 0.30f); (void)m; }
     { auto& m = mk("rubber", K_PLAIN, 0x1a1a1a, 0x262524, 0.80f); m.x1 = 0.3f; }
     { auto& m = mk("ceramic", K_PLAIN, 0xffffff, 0xf4efe6, 0.12f); m.x1 = 0.05f; }
