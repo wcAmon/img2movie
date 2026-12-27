@@ -46,7 +46,7 @@ WalkMap walkMap(const Bvh& B, const Box3& area, const std::vector<Vec3>& from, c
     // 每一格往下找：朝上、頭頂有空間、身體四周沒有東西擋著的，才站得住
     parallelFor((size_t)w.nz, [&](size_t k) { for (int i = 0; i < w.nx; i++) {
         const f32 px = w.x + (f32)i * o.step, pz = w.z + (f32)k * o.step; f32 y = area.hi.y; auto& v = L[k * (size_t)w.nx + (size_t)i];
-        for (int q = 0; q < 24 && y > area.lo.y; q++) {
+        for (int q = 0; q < 1000 && y > area.lo.y; q++) {      // 一層一層往下：招牌的筆畫、百葉窗、格柵可以有好幾十層
             const Hit t = B.ray(Vec3(px, y, pz), Vec3(0, -1, 0), y - area.lo.y); if (!t.ok()) break; const f32 f = y - t.t; y = f - 0.02f; if (fabsf(B.triN(t.tri).y) < o.slope) continue; if (B.ray(Vec3(px, f + 0.04f, pz), Vec3(0, 1, 0), o.tall).ok()) continue;
             bool ok = true; for (f32 u = o.up + o.body; ok && u < o.tall; u += o.body * 1.1f) { Vec3 a, b; ok = B.closest(Vec3(px, f + u, pz), o.body, &a, &b) >= o.body; } if (ok && (v.empty() || v.back() - f > 0.3f)) v.push_back(f);
         }
