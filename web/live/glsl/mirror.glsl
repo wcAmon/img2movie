@@ -10,9 +10,16 @@ vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; return l
 // 環境圖是站在別的地方畫的：從 P 沿著 R 走，走到比圖上記的還遠的地方，就是打到了，或是走到某個東西後面去了。深度接得起來才是打到。a：可信幾成
 // 圖上記的是「1／距離」：平面在圖上才會是直的，地平線附近也插得準；天空是 0
 float envInv(int k, vec3 X) { return envTap(k, X, 0.0).a; }
-bool envEdge(int k, vec3 d) {                                                 // 剛好在某個東西的邊上：那裡的深度是兩邊混出來的，不是真的表面
+bool envEdge(int k, vec3 d, float r) {                                        // 剛好在某個東西的邊上：那裡的深度是兩邊混出來的，不是真的表面
     vec2 q = (octEnc(d) / EB * 0.5 + 0.5) * float(textureSize(tEnv, 0).x) - 0.5; ivec2 b = ivec2(floor(q)), m = textureSize(tEnv, 0).xy - 1; vec4 v; for (int i = 0; i < 4; i++) v[i] = texelFetch(tEnv, ivec3(clamp(b + ivec2(i & 1, i >> 1), ivec2(0), m), k), 0).a;
-    float lo = min(min(v.x, v.y), min(v.z, v.w)), hi = max(max(v.x, v.y), max(v.z, v.w)); return hi > lo * 1.5 + 0.03;
+    float lo = min(min(v.x, v.y), min(v.z, v.w)), hi = max(max(v.x, v.y), max(v.z, v.w)); if (hi > lo * 1.5 + 0.03) return true;
+#ifdef NOW
+    return false;                                                             // 玻璃和水面每次取樣歪一點點，平均起來不會花；樹葉的邊當成撞到反而比較像
+#else
+    // 遠一點的東西，差五成以內也可能是輪廓（路燈柱、牆角：反射的線只是從後面經過）。沿著變得最快的方向看四格：斜斜的一面一路等量地變；輪廓是跳一階，外面兩邊都平，細的柱子則是又跳回原來的背景。樹葉每一格都不一樣，照舊
+    if (hi * r < 1.06 + 0.05 / r || hi - lo < 0.05 * hi) return false; vec2 g = vec2(v.y + v.w - v.x - v.z, v.z + v.w - v.x - v.y), c = (vec2(b) + 1.0) / float(m.x + 1); g /= max(max(abs(g.x), abs(g.y)), 1e-6) * float(m.x + 1);
+    for (int i = 0; i < 4; i++) v[i] = textureLod(tEnv, vec3(c + g * (float(i) - 1.5), float(k)), 0.0).a; float s = 0.2 * (v.z - v.y); return abs(v.y - v.x) < s && min(abs(v.w - v.z), abs(v.w - v.x)) < s;
+#endif
 }
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
     vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 : 1.0; bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
@@ -20,7 +27,7 @@ vec4 envOne(int k, vec3 P, vec3 R, float lod) {
         float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r);      // q > 1：比圖上記的遠
         if (in1 && !was) {
             float lo = a, hi = t; for (int j = 0; j < 6; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if (r * envInv(k, X / r) > 1.02 + 0.015 / r) hi = m; else lo = m; }
-            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4;
+            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4;
         }
         was = in1; a = t;
     }
