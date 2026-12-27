@@ -221,6 +221,21 @@ TEST(l_two, "走進去 薄殼 開口的做成裡外兩層、邊緣封起來；�
     CastBake q; q.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, q, &e), "%s", e.c_str()); Vec2 a; bool shut = true; for (auto& p : C.parts) { const Vec2 b = face(p.mesh); a = a + b; for (u32 x : p.mesh.aux) shut &= (mats[(size_t)p.mat + (x & 255)].flags & 1) != 0; } CHECK(a.x > 3.9f && a.y > 3.9f && shut, "道具：朝上 %.1f、朝下 %.1f 平方公尺%s", a.x, a.y, shut ? "" : "，沒有標成封閉的殼");
 }
 
+// 減面只問三個角看不看得到，角都貼著、插在別的東西裡就整片收掉：上緣頂到窗楣的板子、四邊插在窗框裡的窗板、夾在兩條橫筆中間的直筆都不見過。桌子底下走路看不到，自由飛看得到，也要留著
+TEST(l_buried, "走進去 減面 角都埋在別的東西裡、中間露出來的面還在") {
+    struct Want { const char* what; Vec3 lo, hi, n; f32 area; }; const Want WANT[] = {{"頂到窗楣的板子", {-1.5f, 0.9f, 0.05f}, {-0.5f, 2.1f, 0.07f}, {0, 0, 1}, 1.2f}, {"插在窗框裡的窗板", {0.47f, 0.97f, 0.03f}, {1.53f, 2.03f, 0.05f}, {0, 0, 1}, 1.1236f}, {"兩條橫筆中間的直筆", {2, 0.99f, 0.02f}, {2.1f, 1.51f, 0.035f}, {0, 0, 1}, 0.052f}, {"桌子底下", {-3.1f, 0.7f, 0.5f}, {-1.9f, 0.72f, 1.2f}, {0, -1, 0}, 0.84f}};
+    for (int many : {150, 0}) {                                              // 多一排圓角的小方塊：三角形夠多，走的是直接減面的那條路；沒有的話是先切細、烘完光再減的那條
+        const std::string small = many ? strf(R"(,{"box":[0.03,0.03,0.03],"at":[-2.5,0.3,0.05],"round":0.01,"repeat":{"count":%d,"step":[0.035,0,0]}})", many) : "";
+        Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"sky":{},"explore":{"area":[-3,0.5,3,4]},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.5,3.5],"look":[0,1.5,0],"fov":60}],"models":{"地":{"make":"shape","parts":[{"box":[8,0.2,8],"at":[0,-0.1,0],"round":0}]},"牆":{"make":"shape","parts":[{"box":[7,2.8,0.2],"at":[0,1.4,-0.1],"round":0},
+            {"box":[1,1.2,0.07],"at":[-1,1.5,0.025],"round":0},{"box":[1.2,0.1,0.12],"at":[-1,2.15,0.04],"round":0},{"box":[1.2,0.1,0.12],"at":[-1,0.85,0.04],"round":0},
+            {"box":[1.06,1.06,0.02],"at":[1,1.5,0.03],"round":0},{"box":[1.2,0.1,0.08],"at":[1,0.95,0.03],"round":0},{"box":[1.2,0.1,0.08],"at":[1,2.05,0.03],"round":0},{"box":[0.1,1.2,0.08],"at":[0.45,1.5,0.03],"round":0},{"box":[0.1,1.2,0.08],"at":[1.55,1.5,0.03],"round":0},
+            {"box":[0.1,0.52,0.03],"at":[2.05,1.25,0.015],"round":0},{"box":[0.5,0.1,0.04],"at":[2.05,1.55,0.02],"round":0},{"box":[0.5,0.1,0.04],"at":[2.05,0.95,0.02],"round":0},{"box":[1.2,0.04,0.7],"at":[-2.5,0.73,0.85],"round":0})" + small + R"(]}},"place":[{"model":"地"},{"model":"牆"}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+        LiveSrc S; const LiveGather o; viewLive(F, S); gatherLive(F, S, o); const WalkMap W = walkLive(F, S); focusLive(F, S, W, o);
+        for (auto& M : S.models) if (M.name == "牆") { CHECK(M.sparse == !many, "要走的不是這條路"); Mesh m = M.solid; if (M.sparse) lookReduce(m, S.rate, M.kinds, M.imp, 1, M.hid);
+            for (auto& w : WANT) { f32 a = 0; for (size_t i = 0; i < m.idx.size(); i += 3) { const Vec3 p = m.p[m.idx[i]], g = cross(m.p[m.idx[i + 1]] - p, m.p[m.idx[i + 2]] - p) / 2, c = (p + m.p[m.idx[i + 1]] + m.p[m.idx[i + 2]]) / 3; const f32 s = len(g); if (s > 0 && dot(g, w.n) > 0.95f * s && c.x > w.lo.x && c.y > w.lo.y - 0.005f && c.z > w.lo.z - 0.005f && c.x < w.hi.x && c.y < w.hi.y + 0.005f && c.z < w.hi.z + 0.005f) a += s; } CHECK(fabsf(a - w.area) < w.area * 0.03f, "%s：剩 %.3f 平方公尺，原本 %.3f（%s）", w.what, a, w.area, many ? "直接減面" : "先切細"); } }
+    }
+}
+
 // 打包時從每一點往外射線，看哪些三角形看得到。玻璃曾經被當成牆：提燈裡的火苗整個被刪掉
 TEST(l_glass, "走進去 道具 玻璃罩裡的火苗還在；少了零件會講出來") {
     Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"shots":[{"name":"一","from":0,"to":1,"at":[0,1,2],"look":[0,1,0],"fov":40}],"models":{"提燈":{"make":"shape","material":"iron","parts":[{"cylinder":[0.064,0.016],"at":[0,-0.078,0]},{"cylinder":[0.064,0.016],"at":[0,0.078,0]},{"cylinder":[0.046,0.14],"at":[0,0,0],"material":"glass"},{"ellipsoid":[0.012,0.028,0.012],"at":[0,0,0],"material":"light"}]}},"actors":[{"id":"燈","make":"prop","model":"提燈","at":[0,1,0]}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }

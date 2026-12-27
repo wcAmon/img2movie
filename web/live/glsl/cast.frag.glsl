@@ -11,7 +11,7 @@ in vec3 vO, vP, vN, vA, vB, vE, vF; in vec4 vC, vQ; in vec3 vX; in vec2 vU; in f
 #include "castlit.glsl"
 #include "surf.glsl"
 void main() {
-    Mat m = uMats[vM.x]; vec3 V = normalize(uCam.xyz - vP), gx = dFdx(vP), gy = dFdy(vP), Ng = normalize(cross(gx, gy)); float dist = distance(uCam.xyz, vP); vec3 n = normalize(vN); if (dot(n, Ng) < 0.0) Ng = -Ng;
+    Mat m = matOf(vM.x); vec3 V = normalize(uCam.xyz - vP), gx = dFdx(vP), gy = dFdy(vP), Ng = normalize(cross(gx, gy)); float dist = distance(uCam.xyz, vP); vec3 n = normalize(vN); if (dot(n, Ng) < 0.0) Ng = -Ng;
     Surf s; s.P = vP; s.front = dot(Ng, V) > 0.0 || dot(n, V) > 0.05; s.Ng = dot(Ng, V) > 0.0 ? Ng : -Ng; s.N = s.front ? n : -n; s.T = vec3(0, 1, 0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vU; s.kind = uint(m.k.x + 0.5); s.F0 = vec3(0.04) * m.b.y; s.rough = m.base.a; s.diff = m.base.rgb * vC.rgb;
 #if KIND == 6
     if (!s.front) discard;                                                    // 皮膚沒有背面：衣服底下的身體是截斷的，不擋掉會從切口看進去，看到黑黑的裡面

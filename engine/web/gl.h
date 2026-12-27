@@ -79,6 +79,7 @@ struct Ubo { u32 b = 0; void make(size_t bytes, int slot); void up(const void* p
 
 void glStart(bool floatTargets);                                              // floatTargets：畫得到 11、10 位元的浮點貼圖（有些手機只能 16 位元）
 struct Noise { Tex n, w; }; const Noise& noise();                             // 材質用的兩塊噪聲：整個頁面只做一次
+extern u32 gMatBlocks; inline int matSlot(u32 i) { return i ? 2 + (int)i : 1; }      // 材質表分成幾塊、第 i 塊接在哪一格（0 是每一格的數值，2 是燈）
 extern int gCalls;                                                            // 檢查用：過了幾次橋（只算繪製和接貼圖）
 
 }  // namespace i2m
