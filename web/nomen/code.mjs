@@ -1,14 +1,19 @@
-// 位元組 ↔ 文字、內容的雜湊。頁面和 server.js 用同一份（匯出時整段抄進 server.js）。
+// 位元組 ↔ 文字、內容的雜湊。前半（到「以下只有頁面用」為止）頁面和 server.js 用同一份，匯出時整段抄進 server.js。
 //   房間的訊息和資料庫存文字最省事：4 個位元組寫成 5 個字（85 進位，用的字在 JSON 裡都不必跳脫）。
 //   一包切成一列一列，一列 4000 個字＝3200 個位元組：上傳時剛好放進一則訊息（4 KiB），下載時三列一則（12 KiB）。
 //   雜湊和引擎的 pieceName 一樣：SHA-1 的前 12 個位元組，寫成 24 個十六進位字。3200＝50 個 64，所以可以一列一列接著算。
 export const ROW = 3200;
-const CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#%()*+-./:;=?@[]^_{|}~", CODE = new Uint8Array(128), W80 = new Int32Array(80);
-for (let i = 0; i < 85; i++) CODE[CHARS.charCodeAt(i)] = i;
 export const TEXT = /^[0-9A-Za-z!#%()*+\-./:;=?@[\]^_{|}~]*$/, HASH = /^[0-9a-f]{24}$/;
 export const rowsOf = (bytes) => Math.ceil(bytes / ROW), sizeOf = (bytes, seq) => Math.min(ROW, bytes - seq * ROW);      // 一包幾列、第 seq 列幾個位元組
 export const wideOf = (n) => (n >> 2) * 5 + (n & 3 ? (n & 3) + 1 : 0);                                                  // n 個位元組寫成幾個字
 
+// 一次回答裝得下哪幾列：一則訊息最多 12 KiB、一次最多 64 KiB（平台的上限）。頁面要東西和伺服器回答用同一個算法，每一次才剛好裝滿
+export const OUT = 12280, ALL = 65536;
+export function crate(left = ALL) { let size = 48, sent = 0; return (w) => { w += 40; const next = size + w > OUT, s = next ? 48 : size, t = next ? sent + size + 64 : sent; if (t + s + w + 64 > left) return false; size = s + w; sent = t; return true; }; }
+
+// ── 以下只有頁面用 ── 平台跑 server.js 的引擎很慢（沒有即時編譯），算一列的雜湊就要四十毫秒以上：核對內容是頁面的事，上傳前、下載後各一次
+const CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#%()*+-./:;=?@[]^_{|}~", CODE = new Uint8Array(128), W80 = new Int32Array(80);
+for (let i = 0; i < 85; i++) CODE[CHARS.charCodeAt(i)] = i;
 export function toText(b) {
   const n = b.length, o = new Uint8Array(wideOf(n) + 4); let k = 0;
   for (let i = 0; i < n; i += 4) {
@@ -43,7 +48,3 @@ export function shaEnd(S, b, from, to) {                                      //
   let s = ""; for (let i = 0; i < 3; i++) s += (S.h[i] >>> 0).toString(16).padStart(8, "0"); return s;
 }
 export const nameOf = (b) => shaEnd(shaNew(), b, 0, b.length);
-
-// 一次回答裝得下哪幾列：一則訊息最多 12 KiB、一次最多 64 KiB（平台的上限）。頁面要東西和伺服器回答用同一個算法，每一次才剛好裝滿
-export const OUT = 12280, ALL = 65536;
-export function crate(left = ALL) { let size = 48, sent = 0; return (w) => { w += 40; const next = size + w > OUT, s = next ? 48 : size, t = next ? sent + size + 64 : sent; if (t + s + w + 64 > left) return false; size = s + w; sent = t; return true; }; }

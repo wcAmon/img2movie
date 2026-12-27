@@ -24,8 +24,8 @@ TEST(nomen_page, "房間 頁面從網頁版拿來的部分都還在") {
 
 TEST(nomen_server, "房間 server.js 照平台的規矩") {
     const std::string s = web("nomen/server.js"), code = web("nomen/code.mjs"); CHECK(count(s, "// @code") == 1 && s.size() + code.size() < (100u << 10)); CHECK(count(s, "import ") == 0 && count(code, "import ") == 0);      // 一個檔、不能 import
-    for (const char* no : {"eval(", "new Function", "setTimeout", "setInterval", "fetch(", "TextEncoder", "TextDecoder", "crypto.", "btoa(", "atob(", "DROP TABLE", "DELETE FROM scene;", "json_extract"}) { CHECK(count(s, no) == 0); CHECK(count(code, no) == 0); }      // 平台沒有的，或不該出現的
-    for (const char* t : {"engine(hash", "scene(id", "piece(hash", "uses(scene", "x_job(id", "x_cam(who"}) CHECK(count(s, std::string("CREATE TABLE IF NOT EXISTS ") + t) == 1); CHECK(count(s, "CREATE TABLE") == count(s, "CREATE TABLE IF NOT EXISTS"));
+    for (const char* no : {"eval(", "new Function", "setTimeout", "setInterval", "fetch(", "TextEncoder", "TextDecoder", "crypto.", "btoa(", "atob(", "DROP TABLE", "DELETE FROM scene;", "shaNew", "shaAdd", "nameOf("}) { CHECK(count(s, no) == 0); if (strncmp(no, "sha", 3) && strncmp(no, "name", 4)) CHECK(count(code, no) == 0); }      // 平台沒有的、不該出現的；雜湊由頁面算，server.js 算一列就要幾十毫秒
+    for (const char* t : {"engine(hash", "scene(id", "piece(hash", "uses(scene", "x_job(id", "x_dir(k", "x_card(scene", "x_cam(who"}) CHECK(count(s, std::string("CREATE TABLE IF NOT EXISTS ") + t) == 1); CHECK(count(s, "CREATE TABLE") == count(s, "CREATE TABLE IF NOT EXISTS"));
     for (const char* f : {"onStart", "onPlayerJoin", "onPlayerLeave", "onMessage"}) CHECK(count(s, std::string("function ") + f + "(") == 1); CHECK(count(s, "p.operator === true || p.test === true") == 1);      // 只有屋主這邊能上傳
 }
 
