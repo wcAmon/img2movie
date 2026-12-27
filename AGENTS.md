@@ -39,7 +39,7 @@ img2movie model film.json 名稱 --views 4                 # 單獨看一個模�
 img2movie person film.json 角色                          # 做人的工作台：四面、臉、表情、公分數；和參考圖並排
 img2movie list                                           # 所有生成器、角色、預設臉、材質、內建動作與參數；list expressions、faces、fonts、materials 只看一類
 img2movie play film.json                                 # 在瀏覽器裡即時看影片品質的畫面、擺鏡頭
-img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算
+img2movie render film.json --out out/片名.mp4            # 算成影片；中斷了再跑一次會接著算。--from 3 --to 5 只算一段
 img2movie pack film.json                                 # 做成可以走進去的網頁版（walk 打開它）
 img2movie export scene film.json                         # 裝成一個檔；export site 是網站、export nomen 是房間
 ```
@@ -49,8 +49,15 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 ## 座標
 
 公尺，Y 向上。角色和鏡頭的**前方是 −Z**，右邊是 +X。
-「相對於角色」的位置（`offset`、`hands.at`、`hold.at`、`parts.at`、`gaze`、`move`）一律是 **[右, 高, 前]**，往前是正的；模型裡面的座標照上面那一行，前面是 −Z。
-`turn` 是度：一個數字是繞 Y 軸，`[x, y, z]` 是三軸。角色 `turn: 180` 會面向 +Z。
+`turn` 是度：一個數字是繞 Y 軸（正的是往左轉，`180` 會面向 +Z），`[x, y, z]` 是三軸。
+
+| 寫在哪裡 | 怎麼算 |
+|---|---|
+| `place`、角色的 `at`、`paths`、鏡頭、燈、物件的 `keys` | 世界座標 `[x, y, z]`；站在地上的可以只寫 `[x, z]` |
+| 人的 `hands`、`gaze`、`parts`、`pose` 的 `move`，`hold` 和 `on` 的 `at`，鏡頭和燈的 `offset` | **[右, 高, 前]，往前是正的**。從他那一刻站的地方和面向算，走動、轉身都會跟著（`parts` 從那塊骨頭算，`hold` 從手心算） |
+| 動作某一段的 `at` | [右, 前]，從角色自己的 `at`、`turn` 算 |
+| 模型裡面、物件（`prop`）的 `parts` | 模型自己的 `[x, y, z]`，前面是 −Z |
+
 檔案是 JSON，可以寫 `//` 註解和結尾逗號。
 
 ## film.json

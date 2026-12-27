@@ -6,6 +6,8 @@
 #include "test.h"
 
 namespace {
+std::string glsl(const char* n) { std::string s, o; CHECK(readFile(joinPath(I2M_ROOT, std::string("web/live/glsl/") + n), s), "讀不到 %s", n); for (size_t i = 0; i < s.size();) { size_t e = s.find('\n', i); if (e == std::string::npos) e = s.size(); const std::string l = s.substr(i, e - i); o += l.substr(0, l.find("//")) + "\n"; i = e + 1; } return o; }      // 著色器，去掉註解
+size_t times(const std::string& s, const std::string& k) { size_t n = 0; for (size_t i = 0; (i = s.find(k, i)) != std::string::npos; i += k.size()) n++; return n; }
 f64 spent() { return (f64)clock() / CLOCKS_PER_SEC; }                         // 這個行程用掉的處理器時間（別人在忙也準）
 // 天空老實算的樣子：沿著視線分 24 段，每一段再往太陽看一次
 struct Slow {
@@ -41,4 +43,11 @@ TEST(s_9995, "快 顏色壓成 9995：直接看浮點數的位元，和用對數
     auto slow = [](Vec3 c) { const f32 m = mmin(65408.0f, mmax(mmax(c.x, c.y), mmax(c.z, 0.0f))); if (!(m >= 1e-7f)) return 0u; int e = mmax(0, (int)floorf(log2f(m)) + 16); f32 d = exp2f((f32)e - 24); if ((int)floorf(m / d + 0.5f) >= 512) { d *= 2; e++; } auto q = [&](f32 x) { return (u32)mclamp(floorf(mmax(0.0f, x) / d + 0.5f), 0.0f, 511.0f); }; return q(c.x) | q(c.y) << 9 | q(c.z) << 18 | (u32)e << 27; };
     size_t bad = 0; for (u32 i = 0; i < 200000; i++) { const f32 k = exp2f(hashf(hash2(i, 1)) * 44 - 26); const Vec3 c = Vec3(hashf(hash2(i, 2)), hashf(hash2(i, 3)) - (i % 7 == 0 ? 0.5f : 0), hashf(hash2(i, 4))) * k; bad += rgb9e5(c) != slow(c); } for (int e = -24; e < 17; e++) for (f32 x : {0.99999994f, 1.0f, 1.0000001f, 1.9980469f, 1.9990234f, 1.9999999f}) { const Vec3 c(ldexpf(x, e), 0, ldexpf(x, e - 3)); bad += rgb9e5(c) != slow(c); }
     CHECK(!bad, "%zu 個不一樣", bad); CHECK(rgb9e5(Vec3(NAN, 0, 0)) == 0 && rgb9e5(Vec3(-1)) == 0 && rgb9e5(Vec3(1e9f)) == rgb9e5(Vec3(65408)));
+}
+TEST(s_first, "快 人物先畫一遍深度：不畫的地方和上色的那一遍一模一樣，位置一個位元都不差") {
+    // 兩邊丟掉的點不一樣，就會破洞（深度有、顏色沒有）或多畫幾層。改了 cast.frag.glsl 的 discard，castz.frag.glsl 要一起改
+    const std::string a = glsl("cast.frag.glsl"), z = glsl("castz.frag.glsl"), v = glsl("cast.vert.glsl"); const std::string front = "dot(Ng, V) > 0.0 || dot(n, V) > 0.05", inside = "vF.x < 0.0 && ", shell = "k.y > 0.5";
+    CHECK(times(a, "s.front = " + front) == 1 && times(z, "front = " + front) == 1, "哪一面朝著鏡頭，兩邊算法不同"); for (const char* k : {"normalize(uCam.xyz - vP)", "if (dot(n, Ng) < 0.0) Ng = -Ng;", "normalize(vN)"}) CHECK(times(a, k) == 1 && times(z, k) == 1, "%s", k);
+    CHECK(times(a, "discard") == 3 && times(a, "if (!s.front) discard;") == 1 && times(a, "bool inside = !s.front && " + inside + "m." + shell) == 1 && times(a, "if (inside) discard;") == 1 && times(a, "if (!inside) discard;") == 1, "cast.frag.glsl 的 discard 變了"); CHECK(times(z, "discard") == 2 && times(z, "if (!front) discard;") == 1 && times(z, "if (!front && " + inside + "matOf(vM.x)." + shell + ") discard;") == 1);
+    CHECK(times(v, "invariant gl_Position;") == 1); std::string r; CHECK(readFile(joinPath(I2M_ROOT, "engine/web/render.cpp"), r)); CHECK(times(r, "x == 6 || x == 9") == 1 && times(a, "#if KIND == 6") == 1 && times(a, "#elif KIND == 9") == 1 && times(z, "#if KIND == 6 || KIND == 9") == 1, "哪幾種材質有 discard，三個地方要一樣");
 }

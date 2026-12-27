@@ -49,7 +49,7 @@ void full() { static u32 none = gl_createVertexArray(); bindArray(none); gl_draw
 // ── 設定 ──
 void state(u32 s) {
     const u32 d = s ^ N.st; if (!d) return; N.st = s; auto sw = [](u32 k, u32 on) { if (on) gl_enable(k); else gl_disable(k); };
-    if (d & ST_DEPTH) sw(GL_DEPTH_TEST, s & ST_DEPTH); if (d & ST_WRITE) gl_depthMask(s & ST_WRITE ? 1 : 0); if (d & ST_COLOR) { const int c = s & ST_COLOR ? 1 : 0; gl_colorMask(c, c, c, c); } if (d & ST_OFFSET) sw(GL_POLYGON_OFFSET_FILL, s & ST_OFFSET); if (d & ST_BLEND) sw(GL_BLEND, s & ST_BLEND);
+    if (d & ST_DEPTH) sw(GL_DEPTH_TEST, s & ST_DEPTH); if (d & ST_WRITE) gl_depthMask(s & ST_WRITE ? 1 : 0); if (d & ST_COLOR) { const int c = s & ST_COLOR ? 1 : 0; gl_colorMask(c, c, c, c); } if (d & ST_OFFSET) sw(GL_POLYGON_OFFSET_FILL, s & ST_OFFSET); if (d & ST_BLEND) sw(GL_BLEND, s & ST_BLEND); if (d & ST_SAME) gl_depthFunc(s & ST_SAME ? GL_LEQUAL : GL_LESS);
 }
 void blend(u32 a, u32 b) { if (a != N.src || b != N.dst) gl_blendFunc(N.src = a, N.dst = b); }
 

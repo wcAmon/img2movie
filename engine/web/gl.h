@@ -62,7 +62,7 @@ void copy(const Fbo& from, const Fbo& to, bool deep = false);                 //
 void full();                                                                  // 一個蓋滿畫面的三角形
 
 // 畫法：每一道寫出自己要的全部設定，只有和現在不一樣的才送
-enum GlState : u32 { ST_DEPTH = 1, ST_WRITE = 2, ST_COLOR = 4, ST_OFFSET = 8, ST_BLEND = 16 };      // 比深度、寫深度、寫顏色、把面往後推一點（影子圖）、混色
+enum GlState : u32 { ST_DEPTH = 1, ST_WRITE = 2, ST_COLOR = 4, ST_OFFSET = 8, ST_BLEND = 16, ST_SAME = 32 };      // 比深度、寫深度、寫顏色、把面往後推一點（影子圖）、混色、一樣遠的也畫（深度已經先畫好了）
 void state(u32 want); void blend(u32 src, u32 dst);
 
 struct Prog {
