@@ -88,7 +88,7 @@ scene.me.yaw = Math.atan2(scene.me.footX - x, scene.me.footZ - z);      // 看�
 scene.S.t, scene.S.play, scene.S.fine   // 現在第幾秒、有沒有在播、暫停後是不是開始變細了
 ```
 
-要截圖：先停住，等 `S.fine` 變成 `true`，**再等 2 秒**，畫面才真的細。
+要截圖：先停住，等 `S.fine` 變成 `true`，**再等 2 秒**，畫面才真的細。正在播的時候 `S.fine` 永遠是 `false`，改等 `document.body` 的 `busy` 拿掉（第一眼畫好了）。
 
 **逐項做完：**
 
