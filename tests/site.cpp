@@ -1,4 +1,5 @@
 // 自己架的網站：.i2m 檔、資料庫、密碼、伺服器（權限、上限、奇怪的要求、接著傳）
+#include <set>
 #include <arpa/inet.h>
 #include <math.h>
 #include <netinet/in.h>
@@ -58,6 +59,18 @@ struct Web {
     int up1(const Fake& f, bool hidden = false) const { Res s = post("/api/upload", dirOf(f)); if (s.code != 200) return s.code; for (auto& p : f.data) post("/api/piece/" + p.first, p.second); s = post("/api/finish/" + f.p.id); return s.code == 200 && hidden ? post("/api/edit/" + f.p.id, "{\"hidden\":true}").code : s.code; }      // 照網頁的做法放一個場景
     bool enter() { const Res r = post("/api/login", "正確的密碼 1234"); const std::string c = r.h("Set-Cookie"); if (r.code != 200 || c.rfind("i2m_login=", 0) != 0) return false; login = c.substr(10, 64); return true; }
 };
+
+// export site 把伺服器的原始碼一起帶出去，搬到 Linux 主機在那裡重編。清單是手寫的（cli/site.cpp 的 SOURCES），曾經漏了後來才加的 format.h：在自己電腦上看不出來，搬過去才編不過
+TEST(st_sources, "網站 帶出去的原始碼一個檔都不少") {
+    std::string s, b; CHECK(readFile(joinPath(I2M_ROOT, "cli/site.cpp"), s) && readFile(joinPath(I2M_ROOT, "site/deploy/build.sh"), b)); const size_t at = s.find("SOURCES[] = {"), end = s.find("};", at); CHECK(at != std::string::npos && end != std::string::npos, "cli/site.cpp 裡找不到 SOURCES"); if (at == std::string::npos) return;
+    std::set<std::string> have; for (size_t i = s.find('"', at); i < end; i = s.find('"', i + 1)) { const size_t j = s.find('"', i + 1); have.insert(s.substr(i + 1, j - i - 1)); i = j; } CHECK(have.size() > 15, "只讀到 %zu 個", have.size());
+    size_t n = 0; for (auto& f : have) {
+        if (f.rfind("third_party/", 0) == 0) continue; std::string c; CHECK(readFile(joinPath(I2M_ROOT, f), c), "沒有 %s", f.c_str()); const std::string dir = f.substr(0, f.rfind('/'));
+        for (size_t i = c.find("#include \""); i != std::string::npos; i = c.find("#include \"", i + 1)) { if (i && c[i - 1] != '\n') continue; const size_t q = i + 10; std::string d = dir, x = c.substr(q, c.find('"', q) - q); while (x.rfind("../", 0) == 0) { x = x.substr(3); const size_t k = d.rfind('/'); d = k == std::string::npos ? "" : d.substr(0, k); } const std::string w = d.empty() ? x : d + "/" + x; n++; CHECK(have.count(w) || w == "site/site_files.inc", "%s 要用 %s，cli/site.cpp 的 SOURCES 沒有列", f.c_str(), w.c_str()); }
+    }
+    CHECK(n > 15, "只看到 %zu 個 include", n); size_t m = 0; const size_t l = b.find("for f in "), e = b.find("; do", l); for (size_t i = l + 9; l != std::string::npos && i < e;) { const size_t j = mmin(b.find(' ', i), e); if (j > i) { m++; const std::string w = b.substr(i, j - i) + ".cpp"; CHECK(have.count(w), "build.sh 要編 %s，SOURCES 沒有列", w.c_str()); } i = j + 1; } CHECK(m >= 9, "build.sh 只編 %zu 個", m);
+}
+
 }  // namespace
 
 TEST(s_hash, "網站 密碼的雜湊：和公開的測試向量一樣") {

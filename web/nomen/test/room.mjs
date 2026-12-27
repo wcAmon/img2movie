@@ -5,7 +5,7 @@
 //
 // 和平台一樣的地方：頁面在沙箱 iframe 裡（sandbox allow-scripts allow-pointer-lock、同一份 CSP、來源是 null）、用真的 SDK（nomen/room、nomen/site）、
 // server.js 和 dev/ 不對外提供、server.js 在只有 room／db／console.log 的環境裡跑、每一則做多久和平台差不多（engine.mjs）、資料庫是 SQLite、各種大小和頻率的上限（roomhost.mjs）。
-// SDK：先從平台的說明書找到 /sdk/v1/nomen/room.js、site.js，存成一個資料夾，用環境變數 SDK_DIR 指過來（不放進版本庫）。nomen/record 用 record.js 這個替身。
+// SDK：平台的 https://rooms.nomen.land/sdk/v1/nomen/room.js 和 site.js，存成一個資料夾，用環境變數 SDK_DIR 指過來（不放進版本庫）。nomen/record 用 record.js 這個替身。
 
 import http from "node:http";
 import fs from "node:fs";
