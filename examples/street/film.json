@@ -137,7 +137,7 @@
     { "id": "女士", "name": "挽著他的女士", "make": "human", "path": "人行道上", "start": 7.7, "side": -0.47, "speed": 0.85, "motion": "walk", "seed": 7, "height": 1.68, "face": { "from": "woman-2" }, "hairStyle": "bun", "hairColor": "#2a1c14",
       "wear": [ { "kind": "top", "color": "#5d524c", "neck": "high", "fit": "slim", "length": "hip", "buttons": 12, "buttonColor": "#2c221e", "flare": 0.16, "material": "wool", "tuck": false }, { "kind": "skirt", "color": "#574d48", "length": "floor", "flare": 0.30, "pleats": 18, "material": "wool" }, { "kind": "boots", "color": "#1c1614" },
                 { "kind": "hat", "crown": 0.105, "brim": 0.03, "curl": 0.6, "dome": 2.6, "y": 0.058, "color": "#33261e", "material": "felt" } ],
-      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.03, 0.03, 0.05], "follow": 1, "grip": "relaxed" } }, 
+      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.03, 0.05, 0.08], "follow": 1, "grip": "relaxed" } }, 
       "parts": [ { "model": "耳環", "on": "head", "at": [0.070, -0.058, -0.045], "mirror": true } ],
       "gaze": [ { "t": 0, "at": [0.2, 1.45, 6] }, { "t": 3.3, "at": [2.9, 1.45, 3.4], "over": 0.8 }, { "t": 6.4, "at": "紳士.head", "over": 0.6 }, { "t": 8.3, "at": [0.5, 1.45, 9], "over": 0.7 } ],
       "expression": [ { "t": 0, "smile": 0.15 }, { "t": 6.6, "smile": 0.6, "over": 0.5 }, { "t": 8.4, "smile": 0.3, "over": 0.6 } ] },
