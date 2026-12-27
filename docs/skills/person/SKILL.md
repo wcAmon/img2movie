@@ -39,7 +39,6 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 ./build/img2movie person film.json 阿明 --show body,face     # 只看這兩張；還有 mood（常用表情）、basic（68 個基本表情）、none（只印數字）
 ./build/img2movie person film.json 阿明 --bare               # 先拿掉帽子再看
 ./build/img2movie person '{"make":"human","seed":7,"height":1.75}' --show face      # 不用影片檔，直接試一段 JSON
-./build/img2movie person '{"make":"human"}' --show faces     # 16 張預設臉排在一起（正面和斜面），挑臉用
 ./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn -38   # 和照片裡的人並排
 ```
 
@@ -100,7 +99,9 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 
 ## 臉：先挑一張（`face.from`）
 
-內建 16 張臉（都是生成的虛構人物）：`man-1`–`4`、`woman-1`–`4`、`boy-1`／`2`、`girl-1`／`2`、`oldman-1`／`2`、`oldwoman-1`／`2`，用 `person … --show faces` 看樣子。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+內建 16 張臉（都是生成的虛構人物），名字寫在圖上。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+
+![16 張預設臉](faces.jpg)
 
 ```jsonc
 "face": { "from": "woman-1" }
@@ -111,6 +112,7 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 - 膚色、唇色、眉色、虹膜、性別、年紀沒寫就照那張臉；髮型、髮色、鬍子要自己寫。
 - **沒寫 `from`**：照 `body.sex`、`body.age` 和 `seed` 從同一類挑兩張混合。背景的人這樣就夠了；主角自己挑，同一場戲不要兩個人用同一張。
 - **手上有一個臉的 3D 模型**（`.glb`、`.obj`）：`face measure 臉模.glb` 印出最接近的預設臉和公分數；`face fit 臉模.glb --out faces/阿明.face` 整張貼合，再寫 `"from": "faces/阿明.face"`。只用生成的虛構人物或有授權的，不拿真人的照片或掃描做臉。
+- **要更年輕、下巴更尖**：不要混異性的臉，寫 `"edit": [ { "part": "jaw", "scale": [0.92, 1, 1] }, { "part": "chin", "scale": [0.8, 1, 1] } ]`。公分的 `jaw` 比那張臉小超過 1 公分，下巴會鬆。
 - 16 張各是什麼樣子、怎麼混、怎麼照臉模調整：[`faces.md`](faces.md)。
 
 ## 年紀：`body.age`
@@ -150,41 +152,30 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 
 ## 換零件、戴東西：`hide` 和 `parts`
 
-動物頭、角、尾巴、機械手、眼鏡、領結、項鍊：用 `sculpt` 或 `shape` 做一個模型，裝到骨頭上跟著動。身體、動作、衣服都照舊。
-
-```jsonc
-"hide": "neck",                                                        // 拿掉：head、neck（脖子以上，換動物頭用這個）、hand.R、foreArm.R、arm.R、foot.L、shin.L、leg.L
-"parts": [ { "model": "狐狸頭", "on": "head" },
-           { "model": "角", "on": "head", "at": [0.044, 0.078, 0.012], "turn": [-8, 0, -14], "mirror": true },   // mirror：左右各一個
-           { "model": "尾巴", "on": "hips", "at": [0, 0.045, -0.105], "sway": 9 },                                 // sway：左右擺幾度
-           { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ]
-```
-
-**兩個方向不要搞混**：`at` 是 [右, 上, 前]，往前是**正**的；模型裡面照模型自己的座標，臉的前面是 **−Z**。單位都是公尺。手臂類的零件照 T 字站姿做：右手往 +X 伸直、掌心朝下。
-
-`on` 可以寫的點（T 字站姿時在哪裡，公分，[右, 高, 前]；左邊寫 `.L`）：
-
-| 點 | 女 165 | 男 178 | |
-|---|---|---|---|
-| `head` | 0、154.6、7.6 | 0、167.5、7.7 | 眼睛的高度，頭中心前面約 4 公分 |
-| `face` | 0、152.6、12.7 | 0、165.5、12.9 | 臉的表面 |
-| `eye.R` | 3.0、154.9、12.1 | 3.1、167.9、12.8 | 眼珠 |
-| `neck` | 0、134.2、−1.2 | 0、147.0、−1.3 | 會跟著頭轉 |
-| `Chest` | 0、110.4、−0.8 | 0、121.4、−0.8 | 胸口的骨頭。領結、項鍊、背包裝這裡，**不會**跟著頭轉 |
-| `chest` | 0、117.8、13.9 | 0、132.5、12.5 | 胸前的表面（徽章） |
-| `waist` | 0、100.0、0 | 0、110.3、0 | |
-| `hips` | 0、86.2、0 | 0、95.5、0 | |
-| `hand.R` | 72.2、129.5、−0.5 | 81.9、141.8、−0.9 | 掌心；還有 `thumb.R`、`pinky.R` |
-| `foot.R` | 8.8、2.6、3.9 | 9.5、2.8、4.0 | |
-
-也可以寫骨頭的名字：Hips、Spine1、Spine2、Chest、Neck1、Neck2、Head，和加上 Left／Right 的 Shoulder、Arm、ForeArm、Hand、Leg、Shin、Foot。大小寫有分別。
-
-- 例子：`examples/parts`（狐狸頭、尾巴、機械手、龍角）、`examples/outfits`（眼鏡、領結、項鍊）。
-- `shape`、`sculpt` 的 `color` 會**乘上**材質本來的顏色。要寫什麼就是什麼，用白底的材質：plastic、paint、ceramic、cotton、cloth、felt、knit、silk。wood、leather、iron、stone 本來就有顏色。
+動物頭、角、尾巴、機械手、眼鏡、領結、項鍊：做一個模型，用 `"parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104] } ]` 裝到骨頭上，跟著身體動。寫法、每個點在哪裡、拿掉原來的頭或手：[`parts.md`](parts.md)。
 
 ## 頭髮、皮膚、眼睛
 
-- `hairStyle`：long、short（從頭頂的髮旋往四周長，前面往旁邊撥，兩側和後面自動剪短）、bob（齊耳，蓋住耳朵）、ponytail、bun、none。`hairLength`（公尺，0–1.5）、`hairVolume`（蓬度，1 是一般）、`hairWave`（捲的幅度，公尺；0.003 直、0.026 大波浪）、`hairWaveLength`、`hairFrizz`、`hairPart`（分線離中間幾公尺；短髮看正負決定往哪邊撥）、`fringe`（瀏海，0–1：短髮和齊耳才有；1＝蓋到眉毛上緣。小孩預設就有，大人預設 0）、`hairline`（髮際線往上幾公分，正的＝額頭高）。
+先抄最接近的一組，再寫 `hairColor`（黑 `#17110d`、深棕 `#2a1c14`、棕 `#5a3c26`、金 `#b08a55`；沒寫是淡棕）：
+
+| 想要 | 寫 |
+|---|---|
+| 平頭 | `"hairStyle": "short", "hairLength": 0.02, "hairVolume": 0.6` |
+| 旁分，上班族 | `"hairStyle": "short", "hairLength": 0.075, "hairVolume": 1.2, "hairPart": 0.035` |
+| 亂的短髮，有瀏海 | `"hairStyle": "short", "hairLength": 0.088, "hairVolume": 1.6, "hairWave": 0.009, "hairWaveLength": 0.07, "fringe": 0.9, "hairPart": -0.03` |
+| 短捲髮 | `"hairStyle": "short", "hairLength": 0.05, "hairVolume": 1.5, "hairWave": 0.008, "hairWaveLength": 0.02` |
+| 齊耳，有瀏海 | `"hairStyle": "bob", "fringe": 1` |
+| 長直髮 | `"hairStyle": "long", "hairLength": 0.45, "hairWave": 0.003` |
+| 大波浪 | `"hairStyle": "long", "hairLength": 0.5, "hairVolume": 1.3, "hairWave": 0.022, "hairWaveLength": 0.14` |
+| 馬尾、包頭、光頭 | `"hairStyle": "ponytail"`、`"bun"`、`"none"` |
+
+![照上表的次序：平頭、旁分、亂的短髮、短捲髮、齊耳；長直髮、大波浪、馬尾、包頭、旁分（往另一邊）](hair.jpg)
+
+上排：平頭、旁分、亂的短髮、短捲髮、齊耳。下排：長直髮、大波浪、馬尾、包頭、旁分往另一邊（`hairPart` 寫負的）。
+
+- `hairLength`（公尺，0–1.5）、`hairVolume`（蓬度 0–4，1 是一般）、`hairWave` 和 `hairWaveLength`（捲的幅度、一個波多長，公尺）、`hairFrizz`（每根亂翹幾公尺，0–0.1：0.002 很順、0.004 自然、0.012 剛睡醒）。
+- `hairPart`：分線離中間幾公尺（−0.1–0.1）。短髮是往哪邊撥：**負的往他自己的右邊**（正面看是畫面左邊），正的往左邊。
+- `fringe`：瀏海 0–1，短髮和齊耳才有，1 蓋到眉毛上緣（小孩預設就有，大人預設 0）。`hairline`：髮際線往上幾公分，正的＝額頭高。
 - `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍），哪一種髮型都能配；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面；0.015 到嘴角，0.03 往下垂過嘴角）、goatee（嘴唇上面和下巴）；`beardColor`。
 - 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。眉毛和睫毛會自動比頭髮深（白髮、金髮也看得到），要別的顏色才寫 `browColor`。
 - 顏色用 `palette 圖.jpg --at "x,y"` 從照片取，挑中間調，不要取反光或陰影。
@@ -215,10 +206,10 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 "gaze": [{ "t": 0, "at": "小美.head" }, { "t": 3, "at": [0, 1.6, 4], "over": 0.6 }]      // t 一樣是看到的時間；over 沒寫是 1.1
 ```
 
-- 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic`）。
+- 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic` 看樣子，`img2movie list expressions` 印全名），例如張嘴喘氣是 `jaw_drop` 0.2–0.4。
 - 自然的強度是 0.2–0.6；1.0 是舞台劇。`expression` 整個沒寫，會帶一點點笑意（0.12）；真的要面無表情就寫 `"expression": {}`。
 - `gaze` 可以看人、馬、別人或自己的手（`"小美.hand.R"`）、手上拿的東西（`"杯子"`）、世界上的一點（`{ "world": [x, y, z] }`；照時間換的時候和 `t` 寫在一起：`{ "t": 3, "world": [x, y, z] }`）。目標繞到**背後**時，頭會慢慢放掉、看回前面，`check` 會提醒；要他回頭，先轉身。
-- 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`。
+- 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`；結尾的特寫就關掉，在 `expression` 裡自己寫 `blink`。
 
 ## 姿勢、動作
 

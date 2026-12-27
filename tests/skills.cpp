@@ -77,20 +77,45 @@ Json whole(const std::vector<Entry>& g, std::string* err) {
 }
 }  // namespace
 
-TEST(manual_json, "手冊 每一段 JSON 都讀得進來、沒有多餘欄位") {
-    int n = 0;
-    for (auto& f : manuals()) for (auto& b : blocks(f)) {
+// 每一段 JSON 都讀得進來、沒有多餘欄位。一份手冊一項（長的再分幾份），才能同時跑：每一段都要真的把人和模型做出來，很花時間
+static void manualJson(const std::string& name, int part = 1, int of = 1) {
+    const std::string f = joinPath(I2M_ROOT, name); int n = 0, k = 0;
+    for (auto& b : blocks(f)) {
         if (b.lang != "json" && b.lang != "jsonc") continue; const std::string at = shortName(f) + strf(":%d", b.line); std::vector<Entry> all; if (!split(b.text, all)) { CHECK(false, "%s 不是 JSON 的樣子", at.c_str()); continue; }
         // 同一個名字出現第二次＝「或者這樣寫」：另外算一組
         std::vector<std::vector<Entry>> gs(1); std::set<std::string> seen; for (auto& e : all) { if (!e.key.empty() && !seen.insert(e.key).second) { gs.push_back({}); seen = {e.key}; } gs.back().push_back(e); }
         for (auto& g : gs) {
+            if (k++ % of != part - 1) continue;
             std::string err; Json d = whole(g, &err); CHECK(err.empty(), "%s：%s", at.c_str(), err.c_str()); if (!err.empty()) continue;
             static const bool font = pickFont("", "明體", codesOf("電影院老街茶行"), nullptr) != nullptr; if (!font && std::any_of(g.begin(), g.end(), [](const Entry& e) { return e.value.find("\"text\"") != std::string::npos; })) { LOG("  （這台電腦沒有中文的明體，略過 %s）", at.c_str()); continue; }
             Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; const bool ok = F.open(d, joinPath(I2M_ROOT, "examples/people/film.json")); n++;
             CHECK(ok, "%s（%s）：%s", at.c_str(), g[0].key.c_str(), F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s（%s）", at.c_str(), g[0].key.c_str()); for (auto& w : F.warnings) LOG("      %s", w.c_str());
         }
     }
-    CHECK(n > 20, "只找到 %d 段", n);
+    CHECK(n > 0, "%s 沒有找到 JSON", name.c_str());
+}
+TEST(mj_agents_md_1, "手冊 JSON AGENTS.md（1/2）") { manualJson("AGENTS.md", 1, 2); }
+TEST(mj_agents_md_2, "手冊 JSON AGENTS.md（2/2）") { manualJson("AGENTS.md", 2, 2); }
+TEST(mj_docs_skills_motion_skill_md_1, "手冊 JSON docs/skills/motion/SKILL.md（1/4）") { manualJson("docs/skills/motion/SKILL.md", 1, 4); }
+TEST(mj_docs_skills_motion_skill_md_2, "手冊 JSON docs/skills/motion/SKILL.md（2/4）") { manualJson("docs/skills/motion/SKILL.md", 2, 4); }
+TEST(mj_docs_skills_motion_skill_md_3, "手冊 JSON docs/skills/motion/SKILL.md（3/4）") { manualJson("docs/skills/motion/SKILL.md", 3, 4); }
+TEST(mj_docs_skills_motion_skill_md_4, "手冊 JSON docs/skills/motion/SKILL.md（4/4）") { manualJson("docs/skills/motion/SKILL.md", 4, 4); }
+TEST(mj_docs_skills_person_skill_md_1, "手冊 JSON docs/skills/person/SKILL.md（1/2）") { manualJson("docs/skills/person/SKILL.md", 1, 2); }
+TEST(mj_docs_skills_person_skill_md_2, "手冊 JSON docs/skills/person/SKILL.md（2/2）") { manualJson("docs/skills/person/SKILL.md", 2, 2); }
+TEST(mj_docs_skills_person_clothes_md_1, "手冊 JSON docs/skills/person/clothes.md（1/2）") { manualJson("docs/skills/person/clothes.md", 1, 2); }
+TEST(mj_docs_skills_person_clothes_md_2, "手冊 JSON docs/skills/person/clothes.md（2/2）") { manualJson("docs/skills/person/clothes.md", 2, 2); }
+TEST(mj_docs_skills_person_faces_md, "手冊 JSON docs/skills/person/faces.md") { manualJson("docs/skills/person/faces.md"); }
+TEST(mj_docs_skills_person_parts_md, "手冊 JSON docs/skills/person/parts.md") { manualJson("docs/skills/person/parts.md"); }
+TEST(mj_docs_skills_scene_skill_md, "手冊 JSON docs/skills/scene/SKILL.md") { manualJson("docs/skills/scene/SKILL.md"); }
+TEST(mj_docs_skills_scene_pieces_md_1, "手冊 JSON docs/skills/scene/pieces.md（1/4）") { manualJson("docs/skills/scene/pieces.md", 1, 4); }
+TEST(mj_docs_skills_scene_pieces_md_2, "手冊 JSON docs/skills/scene/pieces.md（2/4）") { manualJson("docs/skills/scene/pieces.md", 2, 4); }
+TEST(mj_docs_skills_scene_pieces_md_3, "手冊 JSON docs/skills/scene/pieces.md（3/4）") { manualJson("docs/skills/scene/pieces.md", 3, 4); }
+TEST(mj_docs_skills_scene_pieces_md_4, "手冊 JSON docs/skills/scene/pieces.md（4/4）") { manualJson("docs/skills/scene/pieces.md", 4, 4); }
+TEST(mj_docs_skills_walkin_skill_md, "手冊 JSON docs/skills/walkin/SKILL.md") { manualJson("docs/skills/walkin/SKILL.md"); }
+TEST(mj_docs_tutorial_readme_md_1, "手冊 JSON docs/tutorial/README.md（1/2）") { manualJson("docs/tutorial/README.md", 1, 2); }
+TEST(mj_docs_tutorial_readme_md_2, "手冊 JSON docs/tutorial/README.md（2/2）") { manualJson("docs/tutorial/README.md", 2, 2); }
+TEST(mj_all, "手冊 有 JSON 的每一份都有測試") {
+    for (auto& f : manuals()) { bool any = false; for (auto& b : blocks(f)) any |= b.lang == "json" || b.lang == "jsonc"; if (!any) continue; const std::string n = "手冊 JSON " + shortName(f); bool has = false; for (auto& t : all()) has |= std::string(t.name).rfind(n, 0) == 0; CHECK(has, "%s", n.c_str()); }
 }
 // 指令表寫在 cli/main.cpp：{"look", cmdLook, "t size spp quick! …", "說明"}，後面有 ! 的不收值
 TEST(manual_cmds, "手冊 提到的指令和選項都真的有") {
@@ -146,6 +171,17 @@ TEST(take_steps, "動作 兩段接起來，腳是跨過去的；走路的片段�
     }
     CHECK(far_ <= 2, "%d 對裡有 %d 對滑超過 9 公分（最多 %.0f 公分）", n, far_, worst * 100);
     for (auto p : {C{"stroll", 8}, C{"walk", 8}, C{"run", 5}}) { w.duration = p.L; Take T; CHECK(T.load(c, J(strf("{\"motion\":\"%s\"}", p.n).c_str()), w, sk, "x")); Take::Frame a, e; T.at(0, a); T.at(p.L, e); CHECK(fabsf(e.mid.x - a.mid.x) < 0.1f && a.mid.z - e.mid.z > 5, "%s 停在 右 %.2f、前 %.2f", p.n, e.mid.x - a.mid.x, a.mid.z - e.mid.z); }
+}
+
+// 從走到一半開始、走到某個地方停、停下來轉個方向
+TEST(take_place, "動作 往 turn 的方向走；arrive 停在 at；只寫 turn 就在原地轉過去") {
+    GenCtx c; BodyShape b; b.build(c, J(R"({"height":1.5,"seed":5})"), "p"); Skeleton sk; b.skeleton(sk); World w; w.duration = 12; auto yaw = [](const Take::Frame& s) { return s.yaw / DEG; };
+    for (const char* n : {"walk", "stroll"}) for (f32 from : {0.f, 2.f, 3.f, 4.f, 5.f, 6.f, 6.5f}) {
+        Take T; CHECK(T.load(c, J(strf("{\"motion\":[{\"clip\":\"%s\",\"from\":%g}]}", n, from).c_str()), w, sk, "x")); Take::Frame a, e; T.at(0, a); T.at(8 - from, e); const f32 side = e.mid.x - a.mid.x, go = a.mid.z - e.mid.z; CHECK(go > 0.35f && fabsf(side) < go * 0.12f + 0.05f, "%s 從第 %g 秒：往前 %.2f、歪了 %.2f 公尺", n, from, go, side);
+        Take A; CHECK(A.load(c, J(strf("{\"motion\":[{\"clip\":\"%s\",\"from\":%g,\"at\":[2,1],\"turn\":90,\"arrive\":true},{\"t\":%g,\"clip\":\"idle\",\"loop\":true}]}", n, from, 8 - from).c_str()), w, sk, "x")); A.at(0, a); A.at(11, e); CHECK(len(xz(e.mid) - Vec3(2, 0, -1)) < 0.18f, "%s 從第 %g 秒：應該停在 [2, 1]，停在 [%.2f, %.2f]", n, from, e.mid.x, -e.mid.z); CHECK(fabsf(len(xz(e.mid - a.mid)) - hypotf(side, go)) < 0.15f, "走的長度不變");
+    }
+    Take T; CHECK(T.load(c, J(R"({"motion":[{"clip":"walk","from":5},{"t":3.2,"clip":"idle","turn":70,"loop":true}]})"), w, sk, "x")); Take::Frame a, e; T.at(3, a); T.at(8, e); const f32 d = yaw(e) - yaw(a); CHECK(len(xz(e.mid - a.mid)) < 0.2f, "轉身的時候整個人移動了 %.2f 公尺", len(xz(e.mid - a.mid))); CHECK(d > 50 && d < 85, "應該轉 70 度左右，轉了 %.0f 度", d);
+    const size_t bad = c.errors.size(); Take Q; Q.load(c, J(R"({"motion":[{"clip":"idle"},{"t":3,"clip":"walk","arrive":true}]})"), w, sk, "x"); CHECK(c.errors.size() == bad + 1 && c.errors.back().find("一起寫 at") != std::string::npos, "少寫 at 要說");
 }
 
 // ── check --motion：該抓的抓得到，好的動作不亂報

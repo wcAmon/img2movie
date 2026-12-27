@@ -14,9 +14,8 @@
 
 ## 後來才知道、改的時候要小心的
 
-- 平板的上緣不要剛好頂到別的方塊（留 8 公釐），不然網頁版會整片不見（`repro/missing-panel.json`）。
 - 疊在一起的薄層至少差 2 公釐；小字一律用 `posters.glb` 裡的平面字（`sign1`、`sign2`），不要用 `shape` 拉厚。
 - 遠的房子、木箱、圍籬都寫 `"round": 0`（`build.py` 的 `PLAIN`）：三角形少一半，網頁版的字才留得住。
-- 材質不能超過 170 種（蘋果的裝置）。新的房子開頭先放 `palette(TOWN, …)`，戲院這邊的東西放 `palette(CINEMA, …)`；打包後看 `walk/data/scene.json` 的 `uses.mats`。
+- 房子的顏色收在幾個色票裡：對街用 `palette(TOWN, …)`，戲院這邊用 `palette(CINEMA, …)`，材質種類才不會愈來愈多（`pack` 會印用了幾種）。
 - 石板每一塊的深淺是從參考圖量的（`build.py` 的 `tint()`），搬動石板的格子會跟著變。
 - 不要用 `ground`：平的地一片就有 64 萬個三角形。馬路是 `around.py` 裡的一塊平板。

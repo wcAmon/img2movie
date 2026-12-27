@@ -5,17 +5,20 @@ namespace i2m {
 
 // ── 共用的 ──
 void World::take(const Crate& c) {
-    if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
+    land.fence(c); if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
     auto d3 = [](Vec3 v) { return D3(six(v.x), six(v.y), six(v.z)); }; auto a3 = [](const f32* v) { return D3(six(v[0]), six(v[1]), six(v[2])); };
     land.take(c); const Land::Grid* grid = land.grid;
     sunDir = a3(c.sunDir); sunE = a3(c.sunE); skyAvg = a3(c.skyAvg); sunSize = six(h.sky.sunSize); for (int i = 0; i < 11; i++) fog[i] = six(h.fog[i]); for (int i = 0; i < 8; i++) grade[i] = six(h.grade[i]); for (int i = 0; i < 6; i++) wind[i] = six(h.wind[i]); for (int i = 0; i < 3; i++) sunBox[i] = six(h.sun[i]);
     stars = six(c.stars); disc = c.disc; castMat = h.castMat; start = d3(h.start); yaw = six(h.yaw); mats = h.mats; env.clear(); for (Vec3 p : e.env) env.push_back(d3(p)); const CastCam& f = h.first; const f64 q[4] = {six(f.q.x), six(f.q.y), six(f.q.z), six(f.q.w)}; first = turned(d3(f.p), q); first.fov = first.fov0 = six(f.fov); first.lens = six(f.lens); first.focus = six(f.focus); first.exposure = six(f.exposure);
     lamps.clear(); for (auto& l : e.lamps) { Lamp o; o.at = d3(l.at); o.dir = d3(l.dir); o.p = d3(l.power); o.r = six(l.radius); o.ci = six(l.cosIn); o.co = six(l.cosOut); o.from = six(l.from); o.to = six(l.to); o.fps = six(l.fps); for (f32 x : l.k) o.k.push_back(six(x)); for (f32 x : l.move) o.move.push_back(six(x)); o.open = l.open; lamps.push_back(std::move(o)); }
-    if (!matU.b) matU.make(mmax((size_t)160 * 24, mats.size()) * 4, 1); if (!mats.empty()) matU.up(mats.data(), mats.size() * 4);
+    matUp();
     for (Tex* t : {&vol[0], &vol[1], &vol[2], &volS, &floorT, &sky, &skyA}) drop(*t); for (int k = 0; k < 3; k++) fill(vol[k] = tex(c.vw, c.vh, F_RGBA16F, {.linear = true, .d = c.vz}), c.get<u8>((CrateSpan)(CR_VOL_R + k))); fill(volS = tex(c.vw, c.vh, F_RG16F, {.linear = true, .d = c.vz}), c.get<u8>(CR_VOL_S)); fill(floorT = tex(c.vw, c.vz, F_RG16F, {.linear = true}), c.get<u8>(CR_VOL_F));
     fill(sky = tex(c.skyW, c.skyH, F_RGB9E5, {.linear = true}), c.get<u8>(CR_SKY)); fill(skyA = tex(c.skyW, c.skyH, F_R8, {.linear = true}), c.get<u8>(CR_SKYA));
     { f64* v = volU; int z0 = 0; for (int k = 0; k < 2; k++) { const Land::Grid& g = grid[k]; const f64 r[12] = {g.lo[0], g.lo[1], 1 / g.step, (f64)z0, (f64)g.n[0], (f64)g.n[1], (f64)g.n[2], 0, 1 / g.up[0], 1 / log2(g.up[1]), g.up[2], 0}; for (f64 x : r) *v++ = x; z0 += g.n[2]; } const f64 r[4] = {1.0 / c.vw, 1.0 / c.vh, 1.0 / c.vz, 0}; for (f64 x : r) *v++ = x; }
     const f64 ws = 2.8; for (int i = 0; i < 2; i++) windU[i] = round0((grid[0].lo[i] + (grid[0].n[i * 2] - 1) * grid[0].step / 2) / ws) * ws - ws * LIVE_WIND / 2; windU[2] = 1 / (ws * LIVE_WIND); windU[3] = 1.0 / LIVE_WIND; if (!windT.id) windT = tex(LIVE_WIND, LIVE_WIND, F_RG16F, {.linear = true}); blown_ = -1e30;      // 風的小貼圖：以走得到的範圍為中心
+}
+void World::matUp() {                                                         // 材質表：170 種一塊。著色器宣告了幾塊就要有幾塊，少一塊顯示卡就整個不畫
+    const size_t per = MATS_BLOCK * 24; const u32 most = mmax(gMatBlocks, matBlocks(mats.size() / 24)); for (u32 i = 0; i < most; i++) { if (matU.size() <= i) { matU.push_back({}); matU[i].make(per * 4, matSlot(i)); } const size_t at = mmin(i * per, mats.size()), n = mmin(per, mats.size() - at); if (n) matU[i].up(&mats[at], n * 4); }
 }
 void World::blow(f64 t) {
     if (t == blown_) return; blown_ = t; static f32 W[LIVE_WIND * LIVE_WIND * 2]; liveWind(Vec3((f32)wind[0], 0, (f32)wind[2]), (f32)wind[3], (f32)wind[4], (f32)wind[5], Vec2((f32)windU[0], (f32)windU[1]), 2.8f, (f32)t, W); fill(windT, W, GL_FLOAT);

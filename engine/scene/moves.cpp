@@ -53,7 +53,7 @@ std::vector<std::string> checkMoves(const Film& F, int* people) {
             for (int k = 0; k < NPT; k++) { const f32 v = step(i, k); if (v < 0.04f) continue; const f32 s = v - 3 * mmax(mmax(step(i - 2, k), step(i - 3, k)), mmax(step(i + 2, k), step(i + 3, k))); if (s > b) b = s, bk = k; }
             if (b > 0.04f) { out.push_back(who + sec(i) + PT[bk][1] + "突然跳了 " + cm(step(i, bk)) + "。兩段動作差太多、混合太短：blend 寫 0.35 以上，或中間夾一段 idle"); last = i; }
         }
-        for (int i = 1, on = 0; i < N; i++) { const bool fast = !t.rides && len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS > 4.5f && !cut[(size_t)i]; if (fast && !on) out.push_back(who + sec(i) + strf("整個人用每秒 %.0f 公尺移動", len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS) + "。要瞬間換地方，就在換鏡頭的同一秒換，那一段寫 \"blend\": 0"); on = fast; }
+        for (int i = 1, on = 0; i < N; i++) { const bool fast = !t.rides && len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS > 4.5f && !cut[(size_t)i]; if (fast && !on) out.push_back(who + sec(i) + strf("整個人用每秒 %.0f 公尺移動", len(t.p(i, HIPS) - t.p(i - 1, HIPS)) * FPS) + "。那一段的 at 是相對於角色的 [右, 前]，要接著上一段的地方就不要寫 at；真的要瞬間換地方，在換鏡頭的同一秒換，寫 \"blend\": 0"); on = fast; }
         // 腳：貼著地卻一直在平移＝打滑；陷進地裡；兩隻腳都懸空
         if (!t.rides) {
             auto high = [&](int i, int k) { const Vec3 q = t.p(i, k); return q.y - F.world.floor(q.x, q.z, q.y); };

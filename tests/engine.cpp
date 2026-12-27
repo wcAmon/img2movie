@@ -4,6 +4,7 @@
 #include <set>
 
 #include "../engine/live/comb.h"
+#include "../engine/live/packer.h"
 #include "../engine/scene/film.h"
 #include "../engine/web/names.h"
 #include "../engine/web/player.cpp"                                            // engine/web 只編給瀏覽器；不碰顯示卡的這兩份直接拿進來測
@@ -113,6 +114,21 @@ TEST(w_names, "引擎 著色器裡的名字都接得到，同一個程式的貼�
     for (auto& e : std::filesystem::directory_iterator(joinPath(WEB, "glsl"))) { const std::string n = e.path().filename().string(); if (n.find(".frag.") != std::string::npos || n.find(".vert.") != std::string::npos) CHECK(have.count(n), "%s 沒有檢查到：把它加進上面的清單", n.c_str()); } LOG("    %d 種程式，一個著色器最多 %zu 張貼圖", programs, most);
 }
 
+// 著色器裡每一塊 uniform：名字 → 幾個位元組（std140；這裡的欄位都是 16 的倍數，不必補空隙）
+std::map<std::string, int> blocks(const std::string& s, int mats) {
+    std::map<std::string, int> o; for (size_t i = 0; (i = s.find("uniform ", i)) != std::string::npos;) { i += 8; const size_t e = s.find_first_of(";{", i); if (e == std::string::npos || s[e] == ';') continue; std::string b = s.substr(e + 1, s.find('}', e) - e - 1); for (size_t k; (k = b.find("[MATS]")) != std::string::npos;) b.replace(k, 6, "[" + std::to_string(mats) + "]"); int n = 0; for (auto& f : fields(b, {{"mat4", 64}, {"vec4", 16}, {"uvec4", 16}, {"LampU", 64}, {"Mat", 96}})) n += f.bytes; o[words(s.substr(i, e - i))[0]] = n; } return o;
+}
+TEST(w_mats, "引擎 材質很多的場景：表格分成幾塊，每一塊蘋果的顯示卡都放得下") {
+    for (int want : {1, 160, 161, 170, 171, 300, 340, 341, 680, 1360, 1530, 1531, 1700}) {
+        const int n = (int)matBlocks((size_t)want), M = want > 160 ? n * (int)MATS_BLOCK : 160; Glsl g; g.def = {{"LAMPS", 1}, {"GLOSS", 1}}; if (want > 160) g.def["MATS"] = M; g.add("hair.frag.glsl"); const auto b = blocks(g.out, M); int have = 0, tables = 0; for (auto& q : b) { CHECK(q.second > 0 && q.second <= 16384, "%d 種材質：%s 有 %d 位元組，蘋果的顯示卡一塊只給 16384", want, q.first.c_str(), q.second); if (q.first.rfind("Mats", 0) == 0) { tables++; have += q.second / 96; } }
+        CHECK(tables == n && have >= want && b.count("Frame") && b.count("Lamps") && b.size() <= 12, "%d 種材質：分成 %d 塊（應該 %d）、放得下 %d 種，一共用了 %zu 塊 uniform（最多 12）", want, tables, n, have, b.size()); CHECK((g.out.find("Mat matOf(int i)") != std::string::npos) == (want > 170), "%d 種：170 種以內不該多繞一圈", want);
+    }
+    CHECK(MATS_MOST == (12 - 2) * MATS_BLOCK && MATS_BLOCK * 96 <= 16384 && (MATS_BLOCK + 1) * 96 > 16384);
+    // 超過上限：馬上說，不要烘了十幾分鐘的光才發現
+    std::string mats, parts; const int over = (int)MATS_MOST + 1; for (int i = 0; i < over; i++) { mats += strf("%s\"m%d\":{\"from\":\"paint\",\"rough\":%g}", i ? "," : "", i, 0.1 + i * 0.0004); } std::string models, place; for (int i = 0; i < over; i += 200) { parts.clear(); for (int k = i; k < mmin(over, i + 200); k++) parts += strf("%s{\"box\":[0.1,0.1,0.1],\"at\":[%d,0,0],\"material\":\"m%d\",\"round\":0}", k > i ? "," : "", k, k); models += strf("%s\"a%d\":{\"make\":\"shape\",\"parts\":[", i ? "," : "", i) + parts + "]}"; place += strf("%s{\"model\":\"a%d\",\"at\":[0,0,0]}", i ? "," : "", i); }
+    const std::string f = tmpDir() + "/toomany.json"; writeFile(f, "{\"title\":\"x\",\"duration\":1,\"sky\":{},\"materials\":{" + mats + "},\"models\":{" + models + "},\"place\":[" + place + "],\"shots\":[{\"name\":\"a\",\"from\":0,\"to\":1,\"at\":[0,1,5],\"look\":[0,0,0],\"fov\":40}]}"); LivePack P; std::string err; const f64 t0 = nowSec(); const bool ok = packFilm(f, PackOpt(), P, &err); CHECK(!ok && err.find("1701 種") != std::string::npos && err.find("1700") != std::string::npos, "超過上限沒有說：%d「%s」", ok, err.c_str()); LOG("    超過上限：%.1f 秒就說了", nowSec() - t0);
+}
+
 TEST(w_thin, "引擎 植物和頭髮的頂點只帶幾個數：帶得多，顯示卡光是搬資料就慢") {
     auto carry = [](const char* f, const std::map<std::string, int>& def) { Glsl g; g.def = def; g.add(f); const std::string& o = g.out; int n = 0; for (size_t i = 0; (i = o.find("out ", i)) != std::string::npos;) { i += 4; const std::string t = o.substr(i, o.find(';', i) - i); if (t.find_first_of("()") != std::string::npos || word(o[i - 5])) continue; for (auto& w : words(t)) if (w == "highp" || w == "mediump" || w == "lowp") continue; else { const std::string T = w == "ON" ? words(o.substr(o.find("ON ") + 3, 8))[0] : w; const int c = T.find("vec") != std::string::npos ? T.back() - '0' : 1; n += c * (1 + (int)std::count(t.begin(), t.end(), ',')); break; } } return n; };      // 宣告的 out 加起來幾個數（函式的參數不算）
     int most = 0; for (const char* k : {"LEAF7", "LEAF13", "LEAF2", "LEAF1", "PINNA", "STEM", "BLADE", "FUZZ"}) { const int n = carry("plant.vert.glsl", {{k, 1}}); most = mmax(most, n); CHECK(n >= 3 && n <= 5, "%s 每個頂點帶 %d 個數：多出來的請改到像素那裡查（leaf.glsl）", k, n); } const int h = carry("hair.vert.glsl", {{"LAMPS", 1}}); CHECK(h == 2, "髮絲每個頂點帶 %d 個數", h); CHECK(carry("cast.vert.glsl", {}) > 30); LOG("    植物最多 %d 個、髮絲 %d 個", most, h);
@@ -162,6 +178,31 @@ TEST(w_walk, "引擎 走路、飛、拖曳、點一下、鏡頭設定、存好�
     P.seek(2); q.run(1); const Key k1 = P.here(); P.go(GO_FLY); P.look(200, 0, 1); P.seek(5); q.run(1); const Key k2 = P.here(); P.run({k1, k2}); q.run(1); CHECK(P.say == SAY_TRACK && P.play && fabs(P.t - 2) < 0.05); q.run(200); CHECK(P.t >= 2 && P.t <= 5, "只在這一段裡繞：%.2f", P.t); P.recall(k2); q.run(1); CHECK(len(P.seen.pos - k2.at) < 1e-9 && len(P.seen.F - norm(k2.look - k2.at)) < 1e-9 && P.t == 5 && !P.play, "回到存好的那一個");
 }
 
+// 平的地上擺幾樣東西，中間站一個人：給繞著人看的鏡頭用
+struct Room : Try {
+    LiveSrc S; LiveCast C; CastFrame now;
+    void add(Mesh m, u32 kind, Vec3 at) { LiveSrcModel M; M.solid = std::move(m); for (u32& x : M.solid.aux) x = 0; M.kinds = {kind}; LiveSrcItem t; t.xf = mtrs(at); t.model = (u32)S.models.size(); S.models.push_back(std::move(M)); S.items.push_back(t); }
+    void box(Vec3 size, Vec3 at, u32 kind = K_STONE) { add(mkBox(size), kind, at); }
+    void person(Vec3 foot, f32 tall) { C.actors.push_back({"人", (i32)now.bone.size(), Vec3(0, tall, 0)}); now.root.push_back(Xf()); now.bone.push_back(Mat34()); P.people.push_back({(int)P.people.size(), false}); put(P.people.size() - 1, foot); }
+    void put(size_t i, Vec3 foot) { now.root[i].p = foot; now.bone[i] = mtrs(foot); }
+    void open(int m) { land.survey(S); P.cast = &C; P.now = &now; run(1); P.go(m); run(1); }
+    D3 head() { return D3(now.bone[0].pt(C.actors[0].at)); } bool sees() { const D3 h = head(), p = P.seen.pos, d = norm(D3(p.z - h.z, 0, h.x - p.x)) * 0.35; auto way = [&](D3 a, D3 b) { return land.clear(a, b) > len(b - a) - 0.01; }; if (way(h, p)) return true; for (f64 s : {1, -1}) if (way(h, h + d * s) && way(h + d * s, p + d * s) && way(p + d * s, p)) return true; return false; } f64 turned() { const D3 d = P.seen.pos - head(); return atan2(d.x, d.z) / RAD; }      // sees：鏡頭和頭中間沒有東西（窄的不算）；turned：鏡頭在他的哪一邊（0：正前方，90：右邊）
+    void pull(f64 px) { const f64 no[3] = {}; P.down(1, 0, 0, true, no); const int n = (int)fabs(px) / 10; for (int i = 1; i <= n; i++) { P.drag(1, px * i / n, 0); run(1); if (!sees()) bad++; } P.up(1, true, 0, 0); } int bad = 0;      // 按住滑鼠往旁邊拖；bad：有幾格鏡頭被擋住
+};
+TEST(w_walls, "引擎 哪裡有東西擋著鏡頭：牆、玻璃、樹幹算，葉子和水不算") {
+    Room r; r.box(Vec3(9, 3, 0.2f), Vec3(0, 2, -2)); r.box(Vec3(9, 3, 0.02f), Vec3(0, 2, 2), K_GLASS); r.box(Vec3(0.3f, 3, 9), Vec3(-2, 2, 0), K_LEAF); r.box(Vec3(0.3f, 3, 9), Vec3(-3, 2, 0), K_WATER); { LiveSrcModel M; StemRec q; q.p = {Vec3(0, 0, 0), Vec3(0, 4, 0)}; q.r = {0.1f, 0.1f}; M.f.stem = {q}; q.p = {Vec3(0, 1.5f, 0), Vec3(-2, 1.5f, 0)}; q.r = {0.01f, 0.01f}; M.f.stem.push_back(q); LiveSrcItem t; t.xf = mtrs(Vec3(3, 0.5f, 0)); t.model = (u32)r.S.models.size(); r.S.models.push_back(M); r.S.items.push_back(t); } r.land.survey(r.S);
+    const D3 h(0, 2, 0); auto far = [&](f64 x, f64 y, f64 z) { return r.land.clear(h, h + D3(x, y, z)); }; CHECK(far(0, 0, -5) > 1.6 && far(0, 0, -5) < 1.95, "牆在 1.9 公尺，量到 %.2f", far(0, 0, -5)); CHECK(far(-1, 0, -1.6) > 1.88, "到牆前面為止都是空的：%.2f", far(-1, 0, -1.6)); CHECK(far(0, 0, 5) > 1.7 && far(0, 0, 5) < 2, "玻璃在 1.99 公尺，量到 %.2f", far(0, 0, 5)); CHECK(far(-5, 0, 0) == 5, "葉子和水過得去：%.2f", far(-5, 0, 0)); CHECK(far(5, 0, 0) > 2.6 && far(5, 0, 0) < 2.95, "樹幹在 2.9 公尺，量到 %.2f", far(5, 0, 0)); CHECK(far(0, 3, -5) > 1.9 && far(0, 3, -5) < 2.5 && far(0, 5, -5) == sqrt(50.0), "牆頂：%.2f、從上面過去 %.2f", far(0, 3, -5), far(0, 5, -5)); CHECK(Land().clear(h, D3(0, 2, 9)) == 9, "還沒量的時候都當成空的");
+}
+TEST(w_orbit, "引擎 繞著人看：拖不進牆裡，窄柱子跨得過去，椅背和矮牆不擋，他走到牆邊鏡頭會讓開") {
+    { Room r; r.box(Vec3(16, 3.4f, 0.3f), Vec3(0, 2.2f, -0.65f)); r.person(Vec3(0, 0.5f, 0), 1.6f); r.open(GO_ORBIT); CHECK(fabs(r.turned()) < 5 && len(r.P.seen.pos - r.head()) > 3, "一開始在正前方：%.0f 度、%.1f 公尺", r.turned(), len(r.P.seen.pos - r.head()));      // 背後半公尺是牆
+      for (f64 way : {-400.0, 800.0, -800.0}) { r.pull(way); CHECK(!r.bad && r.P.seen.pos.z > -0.45 && len(r.P.seen.pos - r.head()) > 0.5, "拖 %.0f 點：%d 格被擋住，停在 z = %.2f", way, r.bad, r.P.seen.pos.z); CHECK(fabs(r.turned()) > 60 && r.turned() * way < 0, "要停在牆邊：%.0f 度", r.turned()); r.bad = 0; }
+      const f64 was = r.turned(); r.pull(-30); CHECK(fabs(r.turned() - was) < 8, "再往牆裡拖也不動：%.0f → %.0f 度", was, r.turned()); r.pull(30); CHECK(was - r.turned() > 5, "往回拖馬上動：%.0f → %.0f 度", was, r.turned()); }
+    for (f32 at : {0.6f, 2.5f}) { Room r; r.box(Vec3(0.12f, 3.4f, 0.12f), Vec3(at, 2.2f, 0)); r.person(Vec3(0, 0.5f, 0), 1.6f); r.open(GO_ORBIT); f64 was = r.turned(), jump = 0, near = 9; for (int i = 0; i < 50; i++) { r.pull(-10); r.pull(0); f64 a = r.turned(); if (a < -90) a += 360; jump = fmax(jump, fabs(a - was)); was = a; near = fmin(near, len(r.P.seen.pos - r.head())); } CHECK(fabs(r.turned()) > 150 && jump < 6 && near > 4.5, "%.1f 公尺外一根細柱子：轉到 %.0f 度，最大一步 %.0f 度，最近 %.1f 公尺", at, r.turned(), jump, near); }
+    { Room r; r.box(Vec3(0.4f, 3.4f, 0.4f), Vec3(0.65f, 2.2f, 0)); r.person(Vec3(0, 0.5f, 0), 1.6f); r.open(GO_ORBIT); r.pull(-500); CHECK(fabs(r.turned()) > 150 && !r.bad, "靠著四十公分粗的石柱：跨得到另一邊（%.0f 度），%d 格被擋住", r.turned(), r.bad); }
+    { Room r; r.box(Vec3(1.6f, 0.5f, 0.06f), Vec3(0, 1.15f, -0.32f)); r.person(Vec3(0, 0.5f, 0), 1.2f); r.open(GO_ORBIT); r.pull(-500); CHECK(fabs(r.turned()) > 150 && len(r.P.seen.pos - r.head()) > 3, "坐在長椅上，背後看得過去：%.0f 度、%.1f 公尺", r.turned(), len(r.P.seen.pos - r.head())); }
+    { Room r; r.box(Vec3(4, 3.4f, 0.3f), Vec3(3, 2.2f, -1.6f)); r.person(Vec3(-3, 0.5f, 0), 1.6f); r.P.first = lookAt(D3(-3, 2, -5), D3(-3, 1, 0), 40, 1); r.open(GO_ORBIT); const D3 a = r.P.seen.pos; CHECK(a.z < -3, "從背後看：%.1f", a.z); f64 near = 9; for (int i = 0; i < 700; i++) { r.put(0, Vec3(-3 + (f32)i * 0.02f, 0.5f, 0)); r.run(1); if (!r.sees()) r.bad++; near = fmin(near, len(r.P.seen.pos - r.head())); } CHECK(r.bad == 0, "他走過一段牆，%d 格被牆擋住", r.bad); r.run(200); CHECK(near < 1.7 && near > 0.6 && r.P.seen.pos.z < -3 && fabs(r.turned()) > 175, "離開以後回到原來的角度：最近 %.2f，最後 z = %.1f、%.0f 度", near, r.P.seen.pos.z, r.turned()); }
+    { Room r; r.box(Vec3(16, 3.4f, 0.3f), Vec3(0, 2.2f, 0.65f)); r.person(Vec3(0, 0.5f, 0), 1.6f); r.open(GO_ORBIT); CHECK(r.sees() && r.P.seen.pos.z < 0.4 && len(r.P.seen.pos - r.head()) > 1.5, "影片的鏡頭在牆的另一邊：換到看得開的地方（z = %.2f、離他 %.1f 公尺）", r.P.seen.pos.z, len(r.P.seen.pos - r.head())); }
+}
 TEST(w_files, "引擎 一個檔放得下，頁面要的程式都會打包") {
     const std::string gz = slurp(joinPath(WEB, "engine.wasm.gz")), pack = slurp(joinPath(I2M_ROOT, "cli/pack.cpp")), html = slurp(joinPath(WEB, "walk.html")); CHECK(gz.size() > 100000 && gz.size() <= 350 * 1024, "engine.wasm.gz 有 %zu 位元組，說好最多 350 KB", gz.size()); CHECK(html.find("fetch(\"./app/ENGINE_FILE\")") != std::string::npos && html.find("open({ early })") != std::string::npos, "walk.html 要一打開就去拿引擎；檔名打包時換成帶雜湊的");
     std::vector<std::string> todo = {"walk.mjs"}; std::set<std::string> done; while (!todo.empty()) { const std::string f = todo.back(); todo.pop_back(); if (!done.insert(f).second) continue; CHECK(pack.find("\"" + f + "\"") != std::string::npos, "pack 沒有帶 %s", f.c_str()); CHECK(html.find("modulepreload\" href=\"./app/" + f) != std::string::npos, "walk.html 沒有先拿 %s", f.c_str()); const std::string s = slurp(joinPath(WEB, f)); for (size_t i = 0; (i = s.find("from \"./", i)) != std::string::npos;) { i += 8; todo.push_back(s.substr(i, s.find('"', i) - i)); } } CHECK(done.size() >= 4);

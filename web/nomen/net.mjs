@@ -38,10 +38,12 @@ function heard(m) {
 }
 function join(m) {                                                            // 進場、重新連上、房間換了版本，都會收到這一則
   const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first) for (const a of m.sent || []) slots.push({ q: 0, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到
-  N.online = true; N.state = ""; const again = [...flying.values()]; flying.clear(); for (const s of sources) s.busy = 0; for (const j of again.reverse()) { j.from ? j.no(new Error("斷線")) : line.unshift(j); } tell("state", ""); tell("hi", m); pump();
+  clearTimeout(door); N.online = true; N.state = ""; const again = [...flying.values()]; flying.clear(); for (const s of sources) s.busy = 0; for (const j of again.reverse()) { j.from ? j.no(new Error("斷線")) : line.unshift(j); } tell("state", ""); tell("hi", m); pump();
 }
-function gone(why) { N.online = false; if (N.state !== why) { N.state = why; tell("state", why); } }
+function gone(why) { N.online = false; if (N.state !== why) { N.state = why; tell("state", why); } knock(); }
+// 進場、重新連上的那一則也可能掉（房間的程式剛好那一次被平台停掉），也不會有人告訴這一頁：等不到就自己問，不然會一直停在「正在進場」
+let door = 0; const knock = () => { clearTimeout(door); if (!N.online && /^(lost)?$/.test(N.state)) door = setTimeout(() => { slots.push({ q: 0, until: performance.now() + SPAN + 200 }); room.send({ op: "hi" }); knock(); }, 4000); };
 
 room.on("message", (e) => { if (e.from === null && e.data && typeof e.data === "object") heard(e.data); });
 room.on("close", (e) => gone(e.reconnecting ? "lost" : e.reason || "CLOSED")); room.on("server", (e) => { if (e.state === "down") gone("DOWN"); }); room.on("updated", () => tell("updated"));
-export async function connect() { for (let k = 0; ; k++) { try { await room.ready(); return; } catch (e) { if (e.code !== "TIMEOUT" || k > 5) { gone(e.code || "CLOSED"); return; } } } }
+export async function connect() { for (let k = 0; ; k++) { try { await room.ready(); knock(); return; } catch (e) { if (e.code !== "TIMEOUT" || k > 5) { gone(e.code || "CLOSED"); return; } } } }

@@ -20,7 +20,7 @@ EX(void, release, void* p) { free(p); }
 // ── 背景執行緒：收包、解開、排成一整塊 ──
 static Crater* Cr;
 EX(u32, pk_take, u32 kind, u32 index, const void* p, u32 n) { if (!Cr) Cr = new Crater; return Cr->take(kind, index, p, n); }
-EX(const void*, pk_build) { Cr->build(); return Cr->out.data(); }
+EX(const void*, pk_build, u32 fence) { Cr->build(fence != 0); return Cr->out.data(); }
 EX(u32, pk_size) { return (u32)Cr->out.size(); }
 
 // ── 場景 ──
@@ -54,13 +54,13 @@ static Task finer() {                                                        // 
 }
 
 enum Flag : u32 { FL_LOW = 1, FL_TOUCH = 2, FL_NOBODY = 4, FL_STILL = 8, FL_FLOAT = 16 };      // 省一點的畫法、手機、不要人物、不要自己播、畫得到 11 位元的浮點貼圖
-EX(u32, open, const char* js, u32 n, u32 flags, u32 debug, f64 since) {      // js：場景的目錄（scene.json）。回傳 1：可以開；0：格式比較新、2：是舊版打包的，這個引擎都不會開
+EX(u32, open, const char* js, u32 n, u32 flags, u32 debug, f64 since) {      // js：場景的目錄（scene.json）。回傳 1：可以開；0：格式比較新、2：是舊版打包的、3：材質太多，這個引擎都不會開
     t0 = since; lap(LAP_LIST); const Json M = Json::parse(std::string(js, n)); if (const int f = M["format"].i(); f != LIVE_FORMAT) return f > LIVE_FORMAT ? 0 : 2; const Json& u = M["uses"]; Uses U; auto ints = [](const Json& a) { std::vector<int> v; for (auto& x : a.a) v.push_back(x.i()); return v; }; auto on = [&](const char* k) { return u[k].num() > 0; };
-    U.solid = ints(u["solid"]); U.cast = ints(u["cast"]); U.plant = on("plant"); U.hair = on("hair"); U.gloss = on("gloss"); U.env = on("env"); U.fine = on("fine"); U.lamps = u["lamps"].i(); U.mats = u["mats"].i(); first = (u32)M["first"].i(); for (auto& p : M["pieces"].a) { kinds.push_back((u32)p[0].i()); folkAll += body(kinds.back()); some = some || (kinds.back() == PK_PART && !(flags & FL_NOBODY)); }
+    U.solid = ints(u["solid"]); U.cast = ints(u["cast"]); U.plant = on("plant"); U.hair = on("hair"); U.gloss = on("gloss"); U.env = on("env"); U.fine = on("fine"); U.lamps = u["lamps"].i(); U.mats = u["mats"].i(); if (U.mats > (int)MATS_MOST) return 3; first = (u32)M["first"].i(); for (auto& p : M["pieces"].a) { kinds.push_back((u32)p[0].i()); folkAll += body(kinds.back()); some = some || (kinds.back() == PK_PART && !(flags & FL_NOBODY)); }
     P.seconds = M["seconds"].num(); P.fps = M["fps"].num(24); if (M["size"].size() == 2) P.asp = M["size"][0].num() / M["size"][1].num(); P.touch = flags & FL_TOUCH; P.play = !(flags & FL_STILL); for (auto& s : M["shots"].a) P.shots.push_back({s["from"].num(), s["to"].num()}); const auto& A = M["actors"].a; for (int h = 1; h >= 0; h--) for (size_t i = 0; i < A.size(); i++) { const std::string& m = A[i]["make"].str(); if (!A[i]["name"].str().empty() && (m == "human") == (h > 0)) P.people.push_back({(int)i, m == "horse"}); }      // 人排在前面
     glStart(flags & FL_FLOAT); R = new Renderer(flags & FL_LOW, (int)debug, U); if (some) R->people(); jobs = {opening(), casting(), finer()}; return 1;
 }
-EX(u32, route, u32 i) { u32 last = 0; for (u32 k = 0; k < kinds.size(); k++) if (!body(kinds[k]) && kinds[k] != PK_WALK) last = k; const u32 k = kinds[i], own = body(k) || k == PK_WALK; return own | (i + 1 == first || (i == last && last >= first) ? 2 : 0); }      // 第 i 包：1 直接交給 piece（不必進背景執行緒）；2 收完這包，背景執行緒就排一次
+EX(u32, route, u32 i) { u32 last = 0, cast = 0; for (u32 k = 0; k < kinds.size(); k++) { if (!body(kinds[k]) && kinds[k] != PK_WALK) last = k; cast |= kinds[k] == PK_PART; } const u32 k = kinds[i], own = body(k) || k == PK_WALK, now = i + 1 == first || (i == last && last >= first); return own | now * 2 | (now && cast && i >= last) * 4; }      // 第 i 包：1 直接交給 piece（不必進背景執行緒）；2 收完這包，背景執行緒就排一次；4 最後一次而且有人物：順便量哪裡會擋住鏡頭
 EX(u32, piece, u32 kind, void* p, u32 n) { if (kind != PK_WALK) { folk.push_back({kind, p, n}); return 1; } const bool ok = unpackWalk(p, n, P.map); free(p); return ok; }      // p 從 alloc 來，這裡會還掉（crate 也是）
 EX(void, crate, void* p) { if (boxes < 2) box[boxes++] = (Crate*)p; else free(p); }
 EX(void, all) { allIn = true; }
