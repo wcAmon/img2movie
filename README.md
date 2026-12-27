@@ -29,7 +29,7 @@
 | 編譯 | g++ 或 clang（C++20）、cmake、ninja、`glslc`（或 `glslang`）、Vulkan 標頭 | Xcode 的命令列工具，再 `brew install cmake ninja glslang spirv-cross vulkan-headers` |
 | 執行 | `ffmpeg` | `ffmpeg` |
 
-Mac 不需要裝 Vulkan（標頭只用到裡面的型別）。工具放在別的地方就加 `-DGLSLANG=路徑 -DSPIRV_CROSS=路徑 -DVULKAN_HEADERS=資料夾`。
+Mac 不需要裝 Vulkan（標頭只用到裡面的型別）。工具放在別的地方就加 `-DGLSLANG=路徑 -DSPIRV_CROSS=路徑 -DVULKAN_HEADERS=資料夾`。不想裝進系統，就抓 glslang、SPIRV-Cross、Vulkan-Headers 的原始碼到旁邊的資料夾自己編：glslang 加 `-DENABLE_OPT=OFF`，只要 `glslang-standalone` 和 `spirv-cross` 兩個目標，兩分鐘左右。
 Blender 和 kimodo.cpp 是選用的。
 
 ## 開始
@@ -61,7 +61,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 **走得進去的版本**是另一條路：`pack` 用影片版自己的程式把光、布料、頭髮先算好，壓成一塊一塊的資料；瀏覽器裡的引擎只負責查表和畫，不需要會追光線的顯示卡；手機會自動用比較省的設定。內容和引擎分開，加一個場景只是多一包資料。
 
-瀏覽器裡的引擎是**一個 WASM 檔**（`web/live/engine.wasm.gz`，壓縮後 300 KB 左右，著色器也在裡面）：鏡頭、時間軸、走路、人物的姿勢、挑看得到的東西、每一格怎麼畫，都是 C++。瀏覽器不讓 WASM 自己碰顯示卡和網路，所以外面留一層很薄的 JS，只轉接 WebGL2、抓檔案、收滑鼠鍵盤和觸控、改按鈕上的字。改了 `engine/web/`、`engine/live/`、`web/live/glsl/` 或 `engine/gfx/shaders/{material,shade}.glsl` 之後要重編：`WASI_SDK=…/wasi-sdk web/live/build.sh`（[wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases)，十幾秒）；忘了的話測試會說。
+瀏覽器裡的引擎是**一個 WASM 檔**（`web/live/engine.wasm.gz`，約 300 KB，著色器也在裡面）：鏡頭、時間軸、走路、人物的姿勢、挑看得到的東西、每一格怎麼畫，都是 C++。瀏覽器不讓 WASM 自己碰顯示卡和網路，所以外面留一層很薄的 JS，只轉接 WebGL2、抓檔案、收滑鼠鍵盤和觸控、改按鈕上的字。改了 `engine/web/`、`engine/live/`、`web/live/glsl/` 或 `engine/gfx/shaders/{material,shade}.glsl` 之後要重編：`WASI_SDK=…/wasi-sdk web/live/build.sh`（[wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases)，十幾秒）；忘了的話測試會說。
 
 ## 目錄
 
