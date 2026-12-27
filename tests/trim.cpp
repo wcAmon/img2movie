@@ -7,6 +7,7 @@
 #include "../engine/live/dark.h"
 #include "../engine/live/foliage.h"
 #include "../engine/live/gather.h"
+#include "../engine/live/packer.h"
 #include "../engine/live/reduce.h"
 #include "../engine/scene/film.h"
 #include "test.h"
@@ -77,4 +78,19 @@ TEST(trim_many, "打包 減面：同一塊石頭擺兩百份，畫起來不會�
     const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,5],"look":[0,0.5,0],"fov":40}],"models":{"石":{"make":"rock","size":[1,0.6,0.8],"seed":3},"球":{"make":"shape","parts":[{"ball":0.3}]}},"place":[)" + items + R"({"model":"球","at":[0,1,2]}]})", &e); CHECK(e.empty(), "%s", e.c_str());
     Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; } LiveSrc S; gatherLive(F, S, LiveGather()); size_t all = 0, ball = 0; for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (M.name == "石") all += M.solid.tris(); if (M.name == "球") ball += M.solid.tris(); }
     CHECK(all > 20000 && all < 1000000, "兩百塊石頭加起來 %zu 個三角形", all); CHECK(ball > 300, "球只剩 %zu 個三角形", ball); LOG("    兩百塊石頭 %zu 個、球 %zu 個（交換率 %g）", all, ball, S.rate);
+}
+
+TEST(trim_told, "顯示卡 打包 沒加 -v 也會一步一步講做到哪裡，不會安靜好幾分鐘") {
+    const std::string dir = tmpDir() + "/told"; makeDirs(dir); const std::string f = dir + "/film.json"; writeFile(f, R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,0.5,0],"fov":40}],"models":{"球":{"make":"shape","parts":[{"ball":0.3}]}},"place":[{"model":"球","at":[0,0.3,0]}],"actors":[{"id":"a","make":"prop","model":"球","keys":[{"t":0,"at":[1,0.3,0]},{"t":1,"at":[1.5,0.3,0]}]}]})");
+    PackOpt o; o.scene.rays = 16; o.cast.glowRays = 8; std::vector<std::string> said; o.told = [&](const std::string& s) { said.push_back(s); }; LivePack P; std::string e; if (!packFilm(f, o, P, &e)) { CHECK(false, "%s", e.c_str()); return; }
+    CHECK(said.size() >= 5, "只講了 %zu 句", said.size()); for (auto& s : said) { CHECK(s.find("秒") != std::string::npos, "沒講過了幾秒：%s", s.c_str()); LOG("%s", s.c_str()); }
+}
+
+TEST(trim_collar, "打包 外套的領子：裡外兩層只差兩公釐，減面之後裡層不可以從外層戳出來") {
+    std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":0.1,"shots":[{"name":"一","from":0,"to":0.1,"at":[0.5,1.7,-1.2],"look":[0,1.45,0],"fov":30}],"actors":[{"id":"a","make":"human","at":[0,0],"seed":21,"height":1.75,"body":{"sex":"male","weight":0.15},"wear":[{"kind":"tshirt"},{"kind":"trousers"},{"kind":"jacket","material":"cotton","length":0.88},{"kind":"sneakers"}],"motion":{"clip":"idle","loop":true}}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; } CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); CastFrame f; C.eval(0, f);
+    std::vector<Vec3> P; std::vector<u32> I; std::vector<u8> cloth; size_t mv = 0, tris = 0; for (auto& p : C.parts) { const u32 b = (u32)P.size(); for (size_t v = 0; v < p.mesh.p.size(); v++) { const Vec3 q = v < p.moving ? f.p[mv + v] : p.mesh.p[v]; Vec3 x; if (p.cloth && v < p.moving) x = q; else for (int k = 0; k < 4; k++) if (p.mesh.skin[v].w[k] > 0) x += f.bone[p.mesh.skin[v].j[k]].pt(q) * p.mesh.skin[v].w[k]; P.push_back(x); const u32 k = mats[p.mat + (p.mesh.aux[v] & 255)].kind; cloth.push_back(k != K_SKIN && k != K_HAIR && k != K_EYE); } for (u32 i : p.mesh.idx) I.push_back(b + i); mv += p.moving; tris += p.mesh.tris(); }
+    Bvh B; B.build(P, I); size_t all = 0, back = 0; for (u32 i = 0; i < 60000; i++) { auto R = [&](u32 k) { return hashf(hash3(i, k, 7)); }; const f32 a = R(1) * TAU; const Vec3 eye(cosf(a), 1.5f + 0.45f * R(2), sinf(a)), to((R(3) - 0.5f) * 0.34f, 1.40f + 0.16f * R(4), (R(5) - 0.5f) * 0.3f), w = norm(to - eye); const Hit h = B.ray(eye, w); if (!h.ok() || !cloth[I[B.order[h.tri] * 3]]) continue; all++; back += dot(B.triN(h.tri), w) > 0; }
+    // 完全不減面也有 0.5%（從敞開的前襟看進去）；以前 3.9%、現在 1.7%
+    const f32 bad = 100.0f * (f32)back / (f32)mmax((size_t)1, all); CHECK(all > 20000 && bad < 2.2f, "領子一帶有 %.2f%% 看到的是布的背面", bad); CHECK(tris < 34000, "一個人 %zu 個三角形，太多了", tris); LOG("    領子一帶 %zu 條光線，%.2f%% 看到布的背面；一個人 %zu 個三角形", all, bad, tris);
 }
