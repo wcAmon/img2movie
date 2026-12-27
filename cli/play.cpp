@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 
+#include "../engine/core/os.h"
 #include "../engine/net/http.h"
 #include "cli.h"
 #include "web.inc"
@@ -186,7 +187,7 @@ struct Player {
     std::vector<Job> ready_;                                                  // 鏡頭檔寫好、等著排進 jobs 的（mu 保護）
     bool used(const std::string& f) const { for (auto& j : jobs) if (j.file == f && j.state != "fail" && j.state != "cancel") return true; return false; }
     void startJob(Job& j) {
-        int p[2]; if (pipe2(p, O_CLOEXEC) != 0) { j.state = "fail"; return; }
+        int p[2]; if (!pipePrivate(p)) { j.state = "fail"; return; }
         makeDirs(joinPath(outDir, ".jobs")); j.log = joinPath(outDir, strf(".jobs/%d-%d.log", (int)getpid(), j.id)); posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa); posix_spawn_file_actions_adddup2(&fa, p[1], 1); posix_spawn_file_actions_addopen(&fa, 2, j.log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644); posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
         std::vector<char*> v; for (auto& s : j.argv) v.push_back((char*)s.c_str()); v.push_back(nullptr); int rc = posix_spawnp(&j.pid, v[0], &fa, nullptr, v.data(), environ); posix_spawn_file_actions_destroy(&fa); ::close(p[1]);
         if (rc != 0) { ::close(p[0]); j.state = "fail"; j.note = "啟動不了"; j.pid = -1; return; }
