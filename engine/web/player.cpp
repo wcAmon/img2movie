@@ -27,8 +27,8 @@ Player::Target Player::where(int i, D3* head) const { Target o; const Xf& w = no
 Player::Target Player::target() const { Target o; if (!cast || people.empty()) { o.at = first.pos + first.F * 4; return o; } D3 h; o = where(people[(size_t)who].i, &h); o.head = h; o.at = D3(o.foot.x, mix(o.foot.y, h.y, 0.62), o.foot.z); return o; }
 f64 Player::eyes(const Cam& c) const { return litOn_ ? clamp((me.lit - lit(c)) * 0.7, -0.7, 1.7) : 0; }      // 在這裡，眼睛要把曝光調亮多少（e 的幾次方）
 f64 Player::lit(const Cam& c) const {                                       // 這附近有多亮：走到暗處曝光慢慢跟上，像眼睛一樣
-    // 看前面四個地方，算兩次，取亮的。一次只看到牆為止：牆後面是暗的，算進去的話，貼近曬到太陽的牆會整片發白。一次照樣穿過去：站在小屋子裡，外面的亮也算一點，屋裡才不會調得和外面一樣亮
-    const f64 far = land->clear(c.pos, c.pos + c.F * 7); f64 a = 0, b = 0; for (f64 d : {0.4, 1.5, 3.5, 7.0}) { const f64 q = log(land->dim(c.pos + c.F * d)); b += q; a += d > far ? log(land->dim(c.pos + c.F * far)) : q; } return fmax(a, b) / 4;
+    // 看前面四個地方，算兩次，取亮的。一次只看到牆為止：牆後面是暗的，算進去的話，貼近曬到太陽的牆會整片發白。光點隔一段才有一個，離牆面最近的那個常常在牆後面，所以停在牆前面四分之三格（很靠近牆的時候會退到鏡頭後面一點）。一次照樣穿過去：站在小屋子裡，外面的亮也算一點，屋裡才不會調得和外面一樣亮
+    const f64 far = land->clear(c.pos, c.pos + c.F * 7), stop = far < 6.9 ? far - land->step(c.pos) * 0.75 : 7; f64 a = 0, b = 0; for (f64 d : {0.4, 1.5, 3.5, 7.0}) { const f64 q = log(land->dim(c.pos + c.F * d)); b += q; a += d > stop ? log(land->dim(c.pos + c.F * stop)) : q; } return fmax(a, b) / 4;
 }
 // 旁邊的人、馬、車也會擋住他：剛開始看的那一眼要避開；之後擋住超過一秒，角度又不是自己拖的，就慢慢轉到看得到的地方
 std::vector<Lump> lumpsOf(const LiveCast& C) {

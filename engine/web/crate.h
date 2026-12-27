@@ -28,6 +28,7 @@ struct Land {                                                                 //
     bool room(D3 p, f64 r = 0.12) const;                                      // 這裡放得下鏡頭（四周 r 公尺沒有東西）
     f64 ground(f64 x, f64 z) const;
     f64 dim(D3 p) const;                                                      // 這一點的天空光和反彈光
+    f64 step(D3 p) const;                                                     // 這一帶的光點隔幾公尺
 };
 struct Crater {                                                               // 收一包一包的資料；build 排成一塊
     LiveLoad L; LiveScene O; SkyMap sky; Land land; std::string head, extra; bool light = false; std::vector<u8> out;

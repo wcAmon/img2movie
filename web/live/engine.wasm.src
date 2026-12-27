@@ -21,7 +21,7 @@
 1646679288 9542 engine/live/live.h
 149436798 14119 engine/live/meshcodec.cpp
 1247943978 1374 engine/live/meshcodec.h
-2733543357 22628 engine/live/pack.cpp
+1796091152 22800 engine/live/pack.cpp
 2105296371 1776 engine/live/pack.h
 4039081850 1929 engine/live/plant.h
 71623342 49969 engine/live/plantcodec.cpp
@@ -29,8 +29,8 @@
 1524515777 8628 engine/live/source.h
 3405445665 9310 engine/live/walk.cpp
 2121386828 1746 engine/live/walk.h
-1391514116 13077 engine/web/crate.cpp
-3969212068 3635 engine/web/crate.h
+2179265272 13290 engine/web/crate.cpp
+590535546 3747 engine/web/crate.h
 1138290911 11713 engine/web/gl.cpp
 3024088644 10778 engine/web/gl.h
 1651426163 16629 engine/web/main.cpp
@@ -40,7 +40,7 @@
 267020802 434 engine/web/page.h
 2866531086 16528 engine/web/people.cpp
 3024147004 6609 engine/web/people.h
-4276989612 27071 engine/web/player.cpp
+457689591 27296 engine/web/player.cpp
 3916937263 8065 engine/web/player.h
 646350177 43396 engine/web/render.cpp
 3811226601 7829 engine/web/render.h

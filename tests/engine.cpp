@@ -265,9 +265,10 @@ TEST(w_eyes, "引擎 在暗處、亮處來回換看法：調亮的曝光不會�
     P.go(GO_FLY); stand(5); P.free.ev = 1; r.run(1); const Key k = P.here(); P.free.ev = 0; stand(-6); P.recall(k); r.run(1); CHECK(fabs(P.free.ev - 1) < 0.05 && fabs(P.seen.exposure / k.exposure - 1) < 0.02, "自己轉過的曝光一起回來：%.2f", P.free.ev);
 }
 TEST(w_facing, "引擎 面對一道牆：牆後面再暗，牆也不會被照得過亮；站在小屋裡看外面，屋裡不會調得和外面一樣亮") {
-    auto see = [](bool hut) { Room r; for (int k = 0; k < 21; k++) for (int y = 0; y < 4; y++) for (int i = 0; i < 21; i++) for (int e = 0; e < 3; e++) { const int z = k - 10; r.land.avg.push_back((hut ? z > -2 : z < -1) ? 0.02f : 1.0f); }      // 一道牆在 z = -1.4：牆後面（hut：牆這一邊）暗五十倍
-        r.box(Vec3(20, 3.4f, 0.2f), Vec3(0, 2.2f, -1.4f)); r.person(Vec3(9, 0.5f, 9), 1.6f); Player& P = r.P; P.first = lookAt(D3(0, 2.1, hut ? -9 : 9), D3(0, 2.1, hut ? -10 : 3), 40, 1); r.open(GO_WALK); P.me.foot = D3(0, 0.5, 0.6); P.me.p = D3(0, 0.5 + EYE, 0.6); P.me.yaw = P.me.pitch = 0; r.run(420); return P.seen.exposure; };
-    const f64 wall = see(false), hut = see(true); CHECK(fabs(wall - 1) < 0.1, "面對曬得到太陽的牆，曝光和影片一樣（%.2f 倍）", wall); CHECK(hut > 1.5 && hut < 4.5, "小屋裡調亮一些就好（%.2f 倍）", hut);
+    auto see = [](bool hut, f32 at) { Room r; for (int k = 0; k < 21; k++) for (int y = 0; y < 4; y++) for (int i = 0; i < 21; i++) for (int e = 0; e < 3; e++) { const int z = k - 10; r.land.avg.push_back((hut ? z > -2 : (f32)z < at + 0.1f) ? 0.02f : 1.0f); }      // 一道牆在 z = at：牆後面（hut：牆這一邊）暗五十倍。光點一公尺一個，所以牆要擺在光點之間的每一種位置都試
+        r.box(Vec3(20, 3.4f, 0.2f), Vec3(0, 2.2f, at)); r.person(Vec3(9, 0.5f, 9), 1.6f); Player& P = r.P; P.first = lookAt(D3(0, 2.1, hut ? -9 : 9), D3(0, 2.1, hut ? -10 : 3), 40, 1); r.open(GO_WALK); P.me.foot = D3(0, 0.5, 0.6); P.me.p = D3(0, 0.5 + EYE, 0.6); P.me.yaw = P.me.pitch = 0; r.run(420); return P.seen.exposure; };
+    for (f32 at : {0.0f, -0.3f, -1.15f, -1.4f, -1.55f, -1.7f, -1.85f, -2.0f, -2.4f, -2.7f, -3.8f}) { const f64 wall = see(false, at); CHECK(fabs(wall - 1) < 0.1, "牆在 %.2f：面對曬得到太陽的牆，曝光和影片一樣（%.2f 倍）", at, wall); }
+    const f64 hut = see(true, -1.4f); CHECK(hut > 1.5 && hut < 4.5, "小屋裡調亮一些就好（%.2f 倍）", hut);
 }
 TEST(w_files, "引擎 一個檔放得下，頁面要的程式都會打包") {
     const std::string gz = slurp(joinPath(WEB, "engine.wasm.gz")), pack = slurp(joinPath(I2M_ROOT, "cli/pack.cpp")), html = slurp(joinPath(WEB, "walk.html")); CHECK(gz.size() > 100000 && gz.size() <= 350 * 1024, "engine.wasm.gz 有 %zu 位元組，說好最多 350 KB", gz.size()); CHECK(html.find("fetch(\"./app/ENGINE_FILE\")") != std::string::npos && html.find("open({ early })") != std::string::npos, "walk.html 要一打開就去拿引擎；檔名打包時換成帶雜湊的");

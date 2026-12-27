@@ -47,6 +47,7 @@ f64 Land::ground(f64 x, f64 z) const {
     const Grid& g = grid[0]; if (floor.empty() || g.n[0] < 2 || g.n[2] < 2) return 0; const f64 u = clamp((x - g.lo[0]) / g.step, 0, g.n[0] - 1.01), v = clamp((z - g.lo[1]) / g.step, 0, g.n[2] - 1.01), i = ::floor(u), k = ::floor(v), a = u - i, b = v - k;
     auto F = [&](f64 q, f64 r) { return (f64)floor[(size_t)(r * g.n[0] + q)]; }; return (F(i, k) * (1 - a) + F(i + 1, k) * a) * (1 - b) + (F(i, k + 1) * (1 - a) + F(i + 1, k + 1) * a) * b;
 }
+f64 Land::step(D3 p) const { const Grid& g = grid[0]; const f64 u = (p.x - g.lo[0]) / g.step, v = (p.z - g.lo[1]) / g.step; return u >= 0 && v >= 0 && u <= g.n[0] - 1 && v <= g.n[2] - 1 ? g.step : grid[1].step; }
 f64 Land::dim(D3 p) const {
     size_t o = 0, f = 0; if (avg.empty()) return 1; for (int q = 0; q < 2; q++) {
         const Grid& g = grid[q]; const int nx = g.n[0], ny = g.n[1], nz = g.n[2]; const f64 u = (p.x - g.lo[0]) / g.step, v = (p.z - g.lo[1]) / g.step; if (nx < 1 || nz < 1 || (q == 0 && !(u >= 0 && v >= 0 && u <= nx - 1 && v <= nz - 1))) { o += (size_t)(nx * ny * nz); f += (size_t)(nx * nz); continue; }
