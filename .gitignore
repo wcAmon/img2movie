@@ -6,4 +6,5 @@ examples/*/cache/
 films/*/walk/
 examples/*/walk/
 examples/*/*.png
+!examples/*/reference.png
 __pycache__/

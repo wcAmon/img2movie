@@ -92,10 +92,10 @@ TEST(manual_json, "手冊 每一段 JSON 都讀得進來、沒有多餘欄位") 
     }
     CHECK(n > 20, "只找到 %d 段", n);
 }
-// 指令表寫在 cli/main.cpp：{"look", cmdLook, "t size spp …", "說明"}
+// 指令表寫在 cli/main.cpp：{"look", cmdLook, "t size spp quick! …", "說明"}，後面有 ! 的不收值
 TEST(manual_cmds, "手冊 提到的指令和選項都真的有") {
     std::string src; CHECK(readFile(joinPath(I2M_ROOT, "cli/main.cpp"), src)); std::map<std::string, std::set<std::string>> cmds; auto words = [](const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { while (i < s.size() && isspace((unsigned char)s[i])) i++; size_t e = i; bool q = false; while (e < s.size() && (q || !isspace((unsigned char)s[e]))) { if (s[e] == '"' || s[e] == '\'') q = !q; e++; } if (e > i) v.push_back(s.substr(i, e - i)); i = e; } return v; };
-    for (size_t i = src.find("CMDS[]"); (i = src.find("\n    {\"", i)) != std::string::npos;) { i += 7; size_t e = src.find('"', i); std::string nm = src.substr(i, e - i); size_t a = src.find('"', e + 1), z = src.find('"', a + 1); for (auto& w : words(src.substr(a + 1, z - a - 1))) cmds[nm].insert(w); cmds[nm].insert("help"); i = z; }
+    for (size_t i = src.find("CMDS[]"); (i = src.find("\n    {\"", i)) != std::string::npos;) { i += 7; size_t e = src.find('"', i); std::string nm = src.substr(i, e - i); size_t a = src.find('"', e + 1), z = src.find('"', a + 1); for (auto& w : words(src.substr(a + 1, z - a - 1))) cmds[nm].insert(w.back() == '!' ? w.substr(0, w.size() - 1) : w); cmds[nm].insert("help"); i = z; }
     CHECK(cmds.size() >= 13 && cmds["look"].count("spp"), "指令表讀不出來（%zu 個）", cmds.size()); int n = 0;
     for (auto& f : manuals()) for (auto& b : blocks(f)) if (b.lang == "sh") {
         int ln = b.line - 1; for (size_t i = 0; i < b.text.size();) {
@@ -163,6 +163,7 @@ TEST(moves_bad, "動作檢查 跳一下、打滑、懸空、穿過去都抓得�
     HAS(one(R"("at":[0,0],"pose":[{"t":0,"base":"stand"},{"t":3,"base":"stand","move":[0,0,0.9]}])"), "貼著地滑了");
     HAS(one(R"("at":[0,0.8,0],"motion":"idle")"), "兩隻腳都懸空");
     HAS(one(R"("at":[0,0],"motion":"idle","hands":{"right":{"at":[0.02,1.05,0.02]}})"), "右手穿進身體");
+    HAS(one(R"("at":[-6,0],"turn":-90,"motion":"run")"), "還離地");                                     // 跑的片段第 5 秒播完，一隻腳還在空中
     HAS(one(R"("path":"p","motion":"walk","speed":1.3)", R"(,"models":{"箱子":{"make":"shape","parts":[{"box":[2,2,0.5],"at":[0,1,0]}]}},"place":[{"model":"箱子","at":[0,-5]}])"), "從「箱子」裡面穿過去");
     HAS(moves(R"({"duration":3,"ground":{},"actors":[{"id":"a","make":"human","hairStyle":"none","at":[0,0],"motion":"idle"},{"id":"b","make":"human","hairStyle":"none","at":[0.1,0],"motion":"idle"}]})"), "疊在一起");
 }

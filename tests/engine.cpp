@@ -4,6 +4,7 @@
 #include <set>
 
 #include "../engine/live/comb.h"
+#include "../engine/live/packer.h"
 #include "../engine/scene/film.h"
 #include "../engine/web/names.h"
 #include "../engine/web/player.cpp"                                            // engine/web 只編給瀏覽器；不碰顯示卡的這兩份直接拿進來測
@@ -111,6 +112,21 @@ TEST(w_names, "引擎 著色器裡的名字都接得到，同一個程式的貼�
         for (const char* f : {p.vs, p.fs}) { have.insert(f); Glsl g; g.def = def; g.add(f); size_t n = 0; for (auto& u : uniforms(g.out)) { if (u.type.find("sampler") != std::string::npos) { n++; const int s = smp(u.name); CHECK(s >= 0, "%s 用到 %s，names.h 裡沒有：會讀到別張貼圖", what.c_str(), u.name.c_str()); auto& o = at[s]; CHECK(o.empty() || o == u.name, "%s：%s 和 %s 都插在第 %d 格", what.c_str(), o.c_str(), u.name.c_str(), s); o = u.name; } else { static const std::map<std::string, int> N{{"float", 1}, {"vec2", 2}, {"vec3", 3}, {"vec4", 4}}; const int k = uni(u.name), w = N.count(u.type) ? N.at(u.type) : -1; CHECK(k == w || (u.name == "uGlow" && k == 0), "%s 用到 %s %s，names.h 寫的是 %d 個數（-1：沒有這個名字）", what.c_str(), u.type.c_str(), u.name.c_str(), k); } } CHECK(n <= 16, "%s 的 %s 要 %zu 張貼圖：手機最多 16 張", what.c_str(), f, n); most = mmax(most, n); }
     }
     for (auto& e : std::filesystem::directory_iterator(joinPath(WEB, "glsl"))) { const std::string n = e.path().filename().string(); if (n.find(".frag.") != std::string::npos || n.find(".vert.") != std::string::npos) CHECK(have.count(n), "%s 沒有檢查到：把它加進上面的清單", n.c_str()); } LOG("    %d 種程式，一個著色器最多 %zu 張貼圖", programs, most);
+}
+
+// 著色器裡每一塊 uniform：名字 → 幾個位元組（std140；這裡的欄位都是 16 的倍數，不必補空隙）
+std::map<std::string, int> blocks(const std::string& s, int mats) {
+    std::map<std::string, int> o; for (size_t i = 0; (i = s.find("uniform ", i)) != std::string::npos;) { i += 8; const size_t e = s.find_first_of(";{", i); if (e == std::string::npos || s[e] == ';') continue; std::string b = s.substr(e + 1, s.find('}', e) - e - 1); for (size_t k; (k = b.find("[MATS]")) != std::string::npos;) b.replace(k, 6, "[" + std::to_string(mats) + "]"); int n = 0; for (auto& f : fields(b, {{"mat4", 64}, {"vec4", 16}, {"uvec4", 16}, {"LampU", 64}, {"Mat", 96}})) n += f.bytes; o[words(s.substr(i, e - i))[0]] = n; } return o;
+}
+TEST(w_mats, "引擎 材質很多的場景：表格分成幾塊，每一塊蘋果的顯示卡都放得下") {
+    for (int want : {1, 160, 161, 170, 171, 300, 340, 341, 680, 1360, 1530, 1531, 1700}) {
+        const int n = (int)matBlocks((size_t)want), M = want > 160 ? n * (int)MATS_BLOCK : 160; Glsl g; g.def = {{"LAMPS", 1}, {"GLOSS", 1}}; if (want > 160) g.def["MATS"] = M; g.add("hair.frag.glsl"); const auto b = blocks(g.out, M); int have = 0, tables = 0; for (auto& q : b) { CHECK(q.second > 0 && q.second <= 16384, "%d 種材質：%s 有 %d 位元組，蘋果的顯示卡一塊只給 16384", want, q.first.c_str(), q.second); if (q.first.rfind("Mats", 0) == 0) { tables++; have += q.second / 96; } }
+        CHECK(tables == n && have >= want && b.count("Frame") && b.count("Lamps") && b.size() <= 12, "%d 種材質：分成 %d 塊（應該 %d）、放得下 %d 種，一共用了 %zu 塊 uniform（最多 12）", want, tables, n, have, b.size()); CHECK((g.out.find("Mat matOf(int i)") != std::string::npos) == (want > 170), "%d 種：170 種以內不該多繞一圈", want);
+    }
+    CHECK(MATS_MOST == (12 - 2) * MATS_BLOCK && MATS_BLOCK * 96 <= 16384 && (MATS_BLOCK + 1) * 96 > 16384);
+    // 超過上限：馬上說，不要烘了十幾分鐘的光才發現
+    std::string mats, parts; const int over = (int)MATS_MOST + 1; for (int i = 0; i < over; i++) { mats += strf("%s\"m%d\":{\"from\":\"paint\",\"rough\":%g}", i ? "," : "", i, 0.1 + i * 0.0004); } std::string models, place; for (int i = 0; i < over; i += 200) { parts.clear(); for (int k = i; k < mmin(over, i + 200); k++) parts += strf("%s{\"box\":[0.1,0.1,0.1],\"at\":[%d,0,0],\"material\":\"m%d\",\"round\":0}", k > i ? "," : "", k, k); models += strf("%s\"a%d\":{\"make\":\"shape\",\"parts\":[", i ? "," : "", i) + parts + "]}"; place += strf("%s{\"model\":\"a%d\",\"at\":[0,0,0]}", i ? "," : "", i); }
+    const std::string f = tmpDir() + "/toomany.json"; writeFile(f, "{\"title\":\"x\",\"duration\":1,\"sky\":{},\"materials\":{" + mats + "},\"models\":{" + models + "},\"place\":[" + place + "],\"shots\":[{\"name\":\"a\",\"from\":0,\"to\":1,\"at\":[0,1,5],\"look\":[0,0,0],\"fov\":40}]}"); LivePack P; std::string err; const f64 t0 = nowSec(); const bool ok = packFilm(f, PackOpt(), P, &err); CHECK(!ok && err.find("1701 種") != std::string::npos && err.find("1700") != std::string::npos, "超過上限沒有說：%d「%s」", ok, err.c_str()); LOG("    超過上限：%.1f 秒就說了", nowSec() - t0);
 }
 
 TEST(w_thin, "引擎 植物和頭髮的頂點只帶幾個數：帶得多，顯示卡光是搬資料就慢") {

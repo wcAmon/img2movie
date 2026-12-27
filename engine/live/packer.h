@@ -12,6 +12,7 @@ struct LivePack {
     std::vector<LivePiece> pieces;                                            // 照收的順序
     u32 first = 0;                                                            // 收到第幾塊，第一眼的畫面就畫得出來
     std::vector<std::string> notes;                                           // 這個場景在瀏覽器裡會和影片不一樣的地方（給人看的）
+    u32 mats = 0;                                                             // 用了幾種材質（最多 MATS_MOST）
     std::string list;                                                         // 目錄：格式 1（web/live/engine.mjs 和 engine/web/main.cpp 的 open 讀的就是這個）
     size_t bytes(u32 from, u32 to) const { size_t s = 0; for (u32 i = from; i < to && i < pieces.size(); i++) s += pieces[i].data.size(); return s; }
 };

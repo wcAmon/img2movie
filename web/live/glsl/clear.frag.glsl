@@ -25,7 +25,7 @@ vec3 behind(vec2 uv, float w) { vec3 d = worldAt(uv, 1.0) - uCam.xyz; return uCa
 vec2 onScreen(vec3 X) { vec4 q = uVP * vec4(X, 1.0); return clamp(q.xy / max(q.w, 1e-3) * 0.5 + 0.5, uRes.zw, 1.0 - uRes.zw); }
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy); vec2 uv = gl_FragCoord.xy * uRes.zw; float zb = texelFetch(tDepth, px, 0).r; if (gl_FragCoord.z > zb) discard;
-    vec3 P = worldAt(uv, gl_FragCoord.z), V = normalize(uCam.xyz - P), n = normalize(vN); bool front = dot(n, V) > 0.0; Mat m = uMats[vM.x]; bool water = uint(m.k.x + 0.5) == K_WATER;
+    vec3 P = worldAt(uv, gl_FragCoord.z), V = normalize(uCam.xyz - P), n = normalize(vN); bool front = dot(n, V) > 0.0; Mat m = matOf(vM.x); bool water = uint(m.k.x + 0.5) == K_WATER;
 #ifdef BACK
     if (front || water) discard; oC = vec4(octEnc(n), linZ(gl_FragCoord.z), 1.0); return;
 #endif

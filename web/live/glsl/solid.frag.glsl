@@ -18,7 +18,7 @@ in vec2 vU; flat in vec4 vG;
 #endif
 void main() {
     vec4 q4 = uInvVP * vec4(vec3(gl_FragCoord.xy * uRes.zw, gl_FragCoord.z) * 2.0 - 1.0, 1.0); vec3 vW = q4.xyz / q4.w; ivec2 ip = ivec2((vM.y & 511) << 2, vM.y >> 9); vec3 r0 = texelFetch(tItem, ip, 0).xyz, r1 = texelFetch(tItem, ip + ivec2(1, 0), 0).xyz, r2 = texelFetch(tItem, ip + ivec2(2, 0), 0).xyz, ca = vec3(r0.x, r1.x, r2.x), cb = vec3(r0.y, r1.y, r2.y), cc = vec3(r0.z, r1.z, r2.z); uint vS = floatBitsToUint(texelFetch(tItem, ip + ivec2(3, 0), 0).y);
-    Mat m = uMats[vM.x]; vec3 V = normalize(uCam.xyz - vW); float dist = distance(uCam.xyz, vW), det = dot(ca, cross(cb, cc)); mat3 nm = mat3(cross(cb, cc), cross(cc, ca), cross(ca, cb)); nm *= sign(det) / pow(max(1e-12, abs(det)), 2.0 / 3.0);
+    Mat m = matOf(vM.x); vec3 V = normalize(uCam.xyz - vW); float dist = distance(uCam.xyz, vW), det = dot(ca, cross(cb, cc)); mat3 nm = mat3(cross(cb, cc), cross(cc, ca), cross(ca, cb)); nm *= sign(det) / pow(max(1e-12, abs(det)), 2.0 / 3.0);
     vec3 n0 = normalize(vN), Ng = n0, gx = vec3(0.0), gy = vec3(0.0); bool front = true;
 #if KIND == 0 || KIND > 3
     { mat3 M = mat3(ca, cb, cc); gx = M * dFdx(vO); gy = M * dFdy(vO); Ng = normalize(cross(gx, gy) + 1e-20); if (dot(n0, Ng) < 0.0) Ng = -Ng; bool to = dot(Ng, V) > 0.0; front = to || dot(n0, V) > 0.05; if (!to) Ng = -Ng; if (!front) n0 = -n0; }      // 薄的東西（布、帆、花瓣）兩面都看得到

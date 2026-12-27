@@ -2,7 +2,7 @@
 #include "page.h"
 
 namespace i2m {
-int gCalls = 0;
+int gCalls = 0; u32 gMatBlocks = 1;
 namespace {
 struct Now { u32 prog = 0, vao = 0, fbo = ~0u, arr = 0, active = ~0u, unit[32] = {}, st = 0, src = 0, dst = 0; int vw = -1, vh = -1; } N; bool gFloat = true;
 struct FmtRow { u32 in, fmt, type; };
@@ -76,7 +76,7 @@ Prog& Prog::use() {
         if (s[0] == 't') { for (int k = 0; k < SMP_COUNT; k++) if (!strcmp(s, SMP[k].name)) { gl_uniform1i(gl_uniformLocation(id, s, len), SMP[k].n); break; } }
         else for (int k = 0; k < UNI_COUNT; k++) if (!strcmp(s, UNI[k].name)) { loc[k] = gl_uniformLocation(id, s, len); break; }
     }
-    gl_uniformBlock(id, "Frame", 5, 0); gl_uniformBlock(id, "Mats", 4, 1); gl_uniformBlock(id, "Lamps", 5, 2); return *this;
+    gl_uniformBlock(id, "Frame", 5, 0); gl_uniformBlock(id, "Mats", 4, matSlot(0)); gl_uniformBlock(id, "Lamps", 5, 2); for (u32 i = 1; i < gMatBlocks; i++) { const char n[] = {'M', 'a', 't', 's', (char)('0' + i)}; gl_uniformBlock(id, n, 5, matSlot(i)); } return *this;
 }
 Prog& Prog::set(Uni k, f64 x, f64 y, f64 z, f64 w) {
     const u32 l = loc[k]; const f32 v[4] = {(f32)x, (f32)y, (f32)z, (f32)w}; if (!l || !memcmp(v, val[k], 16)) return *this; memcpy(val[k], v, 16);

@@ -27,7 +27,7 @@ void main() {
 #else
     N = normalize(octDec(vec2(ivec2(int(r.z << 16) >> 16, int(r.z) >> 16)) / 32767.0) + vec3(0, 0.6, 0)); C = vec4(mix(toLin(vec3(float(r.y >> 24) / 255.0)), toLin(vec3(float(r.w & 255u), float(r.w >> 8 & 255u), float(r.w >> 16 & 255u)) / 255.0), vU), iCal); M = ivec2(int(base) + int(r.w >> 24), 0); U = vec4(0.0);
 #endif
-    Mat m = uMats[M.x]; int kind = int(m.k.x); vec3 V = normalize(uCam.xyz - vE); float dist = distance(uCam.xyz, vE), rn = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0));
+    Mat m = matOf(M.x); int kind = int(m.k.x); vec3 V = normalize(uCam.xyz - vE); float dist = distance(uCam.xyz, vE), rn = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0));
     Surf s; s.P = vE; s.front = gl_FrontFacing; s.kind = uint(kind); s.trans = vec3(0); s.sheen = 0.0; s.uv = U.xy; s.F0 = vec3(0.04) * m.b.y; s.rough = m.base.a; vec3 n = N;
     if (M.y >= 2) {                                                        // 莖：一條面向鏡頭的帶子，法線照圓柱彎
         vec3 T = n, S = normalize(cross(T, V)); float x = clamp(U.x, -1.0, 1.0); s.N = normalize(S * x + cross(S, T) * sqrt(1.0 - x * x)); s.front = true;
