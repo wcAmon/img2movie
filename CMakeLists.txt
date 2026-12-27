@@ -1,6 +1,6 @@
 # img2movie：看一張圖、把它做成立體場景、拍成影片的引擎。純 C++20，沒有第三方函式庫。
 #   cmake -S . -B build -G Ninja && cmake --build build
-# Linux 需要：g++ 或 clang（C++20）、Vulkan 標頭、glslc 或 glslang（把著色器編成 SPIR-V）。執行時：支援硬體光追的顯示卡
+# Linux 需要：g++ 或 clang（C++20）、Vulkan 標頭、glslc 或 glslang（把著色器編成 SPIR-V）。執行時：支援硬體光追的顯示卡最快；沒有的話自動改用引擎自己的包圍盒樹，慢很多
 # Mac 需要：macOS 15 以後、Xcode 的命令列工具、Vulkan 標頭（只用到型別）、glslang（或 glslc）、spirv-cross（把著色器轉成 Metal 的）
 #   brew install cmake ninja vulkan-headers glslang spirv-cross ffmpeg；放在別的地方就加 -DGLSLANG=… -DSPIRV_CROSS=… -DVULKAN_HEADERS=…
 #   執行時：Apple M3 以後的顯示卡有硬體光追；M1、M2 也能算，慢很多
@@ -44,21 +44,36 @@ set(GEN ${CMAKE_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN})
 file(GLOB SHDEPS CONFIGURE_DEPENDS ${SH}/*.glsl ${SH}/*.comp ${CMAKE_SOURCE_DIR}/engine/gfx/metal/*.metal)
 set(SPVS)
-if(APPLE)
+option(I2M_VULKAN "在 Mac 上改用 Vulkan（MoltenVK）畫圖：只給改引擎的人檢查 Linux 那一段用。執行時用環境變數 I2M_VULKAN_LIB 指到 libMoltenVK.dylib" OFF)
+if(APPLE AND NOT I2M_VULKAN)
+  set(METAL ON)
+endif()
+set(SHADERS pt pt_soft filter post hair refit bake bake_soft)      # _soft：給沒有光追電路的顯示卡，同一個檔案加 SOFT 再編一次
+if(METAL)
   find_program(SPIRV_CROSS spirv-cross)
   if(NOT SPIRV_CROSS)
     message(FATAL_ERROR "找不到 spirv-cross（把著色器轉成 Metal 的）：brew install spirv-cross，或加 -DSPIRV_CROSS=路徑")
   endif()
-  foreach(s pt filter post hair bake)
-    add_custom_command(OUTPUT ${GEN}/${s}.msl COMMAND ${CMAKE_COMMAND} -DIN=${SH}/${s}.comp -DOUT=${GEN}/${s}.msl -DGLSLC=${GLSLC} -DGLSLANG=${GLSLANG} -DCROSS=${SPIRV_CROSS} -P ${CMAKE_SOURCE_DIR}/tools/msl.cmake DEPENDS ${SHDEPS} tools/msl.cmake VERBATIM)
+  foreach(s ${SHADERS})
+    string(REPLACE "_soft" "" f ${s})
+    set(d)
+    if(NOT f STREQUAL s)
+      set(d -DSOFT=1)
+    endif()
+    add_custom_command(OUTPUT ${GEN}/${s}.msl COMMAND ${CMAKE_COMMAND} -DIN=${SH}/${f}.comp -DOUT=${GEN}/${s}.msl -DDEF=${d} -DGLSLC=${GLSLC} -DGLSLANG=${GLSLANG} -DCROSS=${SPIRV_CROSS} -P ${CMAKE_SOURCE_DIR}/tools/msl.cmake DEPENDS ${SHDEPS} tools/msl.cmake VERBATIM)
     list(APPEND SPVS ${GEN}/${s}.msl)
   endforeach()
 else()
-  foreach(s pt filter post hair bake)
+  foreach(s ${SHADERS})
+    string(REPLACE "_soft" "" f ${s})
+    set(d)
+    if(NOT f STREQUAL s)
+      set(d -DSOFT=1)
+    endif()
     if(GLSLC)
-      set(c ${GLSLC} --target-env=vulkan1.3 -O -fshader-stage=compute ${SH}/${s}.comp -o ${GEN}/${s}.spv)
+      set(c ${GLSLC} --target-env=vulkan1.3 -O -fshader-stage=compute ${d} ${SH}/${f}.comp -o ${GEN}/${s}.spv)
     else()
-      set(c ${GLSLANG} --quiet -V --target-env vulkan1.3 -S comp ${SH}/${s}.comp -o ${GEN}/${s}.spv)
+      set(c ${GLSLANG} --quiet -V --target-env vulkan1.3 -S comp ${d} ${SH}/${f}.comp -o ${GEN}/${s}.spv)
     endif()
     add_custom_command(OUTPUT ${GEN}/${s}.spv COMMAND ${c} DEPENDS ${SHDEPS} VERBATIM)
     list(APPEND SPVS ${GEN}/${s}.spv)
@@ -87,7 +102,7 @@ file(GLOB_RECURSE ENG CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/engine/*.cpp)
 list(FILTER ENG EXCLUDE REGEX "/engine/web/")             # 只給瀏覽器用的程式：由 web/live/build.sh 編成 WASM
 file(GLOB LIVE CONFIGURE_DEPENDS ${E}/live/*.cpp)          # 打包和瀏覽器裡解開的要逐位元相同：不准把乘和加合併成一個指令（WASM 沒有那個指令）
 set_source_files_properties(${LIVE} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-if(APPLE)
+if(METAL)
   list(APPEND ENG ${E}/gfx/metal/vk.mm)
 endif()
 add_library(i2m OBJECT ${ENG})                              # OBJECT：生成器靠靜態註冊，不能讓連結器丟掉
@@ -95,8 +110,10 @@ add_dependencies(i2m gen)
 target_include_directories(i2m PUBLIC ${CMAKE_SOURCE_DIR} ${GEN})
 target_include_directories(i2m SYSTEM PUBLIC ${VULKAN_HEADERS})
 target_link_libraries(i2m PUBLIC ${CMAKE_DL_LIBS} pthread)
-if(APPLE)
+if(METAL)
   target_link_libraries(i2m PUBLIC "-framework Metal" "-framework Foundation")
+elseif(APPLE)
+  target_compile_definitions(i2m PUBLIC I2M_VULKAN=1)
 endif()
 target_compile_definitions(i2m PUBLIC I2M_ROOT="${CMAKE_SOURCE_DIR}")      # 找內建的動作片段（assets/motion）用
 
