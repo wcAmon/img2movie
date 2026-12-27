@@ -19,7 +19,7 @@ struct HeadFine {                                                             //
 struct FaceData {
     std::string name, zh; f32 male = 0, age = 30;
     Vec3 skin, lips, brow, iris; bool tones = false;                          // 建議的膚色、唇色、眉色、虹膜（線性）；tones：有沒有
-    std::vector<f32> arch;                                                    // 眉毛：標準臉上六個點的 x、y，和五處的粗細（眉頭到眉尾）。空的＝用平常的弧
+    std::vector<f32> arch;                                                    // 眉毛（18 個數）：標準臉上六個點的 x、y，五處的粗細（眉頭到眉尾），濃淡 0–1。空的＝用平常的弧
     std::vector<Vec3> d;                                                      // 每個頭部頂點（BodyBase::head 的次序）離平均臉多遠，公尺
     std::vector<Vec3> tint; std::vector<f32> crease;                          // HeadFine 的每個點：膚色的幾倍、沿法線凸出多少公尺。空的＝沒有
 };
