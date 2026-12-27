@@ -10,7 +10,7 @@ namespace i2m {
 
 #define I2M_VK_GLOBAL(X) X(vkCreateInstance) X(vkEnumerateInstanceVersion)
 #define I2M_VK_INSTANCE(X) \
-    X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceMemoryProperties2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceMemoryProperties2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define I2M_VK_DEVICE(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkDeviceWaitIdle) X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateBuffer) X(vkDestroyBuffer) \
@@ -44,6 +44,7 @@ struct Vk {
     VkDeviceSize allocated = 0, budgetCap = 0;              // 已配置；上限（和別人共用顯示卡時要自制）
     u32 scratchAlign = 128;
     VkPipelineCache pcache = VK_NULL_HANDLE;
+    bool soft = false;                                      // 這張卡沒有光追電路（或環境變數 I2M_SOFT=1）：自己走包圍盒樹（soft.h），畫面一樣，慢很多
     f64 sliceMs = 0;                                        // 一次派工大約算幾毫秒就換氣（0：不切）。Mac 的桌面和我們用同一張顯示卡，派太久整個畫面會卡住
 
     bool init(std::string* err);                            // 環境變數 I2M_GPU＝編號可以指定用哪張卡

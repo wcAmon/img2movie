@@ -2,6 +2,9 @@
 #ifndef BAKE
 #define BAKE false
 #endif
+#ifdef SOFT
+#include "soft.glsl"
+#else
 HitI trace(vec3 o, vec3 d, float tmax, uint mask) {
     rayQueryEXT q;
     rayQueryInitializeEXT(q, tlas, gl_RayFlagsOpaqueEXT, mask, o, 0.0, d, tmax);
@@ -24,6 +27,7 @@ bool occluded(vec3 o, vec3 d, float tmax) {
     while (rayQueryProceedEXT(q)) {}
     return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
+#endif
 vec3 sunSample(vec2 u) { vec3 t, b; basis(F.sunDir.xyz, t, b); vec2 d = disk(u) * F.sunDir.w; return normalize(F.sunDir.xyz + t * d.x + b * d.y); }
 
 // ── 燈 ── 照「大約有多亮」挑一盞，再在燈球上取一點（軟影子）
