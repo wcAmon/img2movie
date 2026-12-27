@@ -21,7 +21,7 @@ p1, p2, p3 = (board_point(-.10, y, .085) for y in (.655, .600, .545))      # 手
 ghost("黑板點", keys=[{"t": 0, "at": p1}, {"t": 4.7, "at": p1}, {"t": 5.05, "at": p2}, {"t": 5.3, "at": p2}, {"t": 5.6, "at": p3}, {"t": 13, "at": p3}])
 ACT.append({"id": "爸爸", "name": "爸爸", "make": "human", "seed": 4, "body": {"age": 42, "sex": "male", "weight": .25}, "height": 1.75, "face": {"from": {"man-1": .74, "oldman-1": .26}}, **moves("dad"),
   "hairStyle": "short", "hairLength": .070, "hairVolume": 1.15, "hairPart": .035, "hairColor": "#1c1512",
-  "wear": [{"kind": "tshirt", "color": "#e8e4da", "sleeve": "none", "fit": "slim"}, {"kind": "trousers", "color": "#8b7a5e", "material": "cotton", "belt": True, "beltColor": "#3d2a1c"}, {"kind": "shirt", "color": "#5f86a6", "sleeve": "elbow", "open": True, "fit": "regular", "buttons": 0}, {"kind": "shoes", "color": "#5a3a26"}],
+  "wear": [{"kind": "trousers", "color": "#8b7a5e", "material": "cotton", "belt": True, "beltColor": "#3d2a1c"}, {"kind": "shirt", "color": "#5f86a6", "sleeve": "elbow", "fit": "regular"}, {"kind": "shoes", "color": "#5a3a26"}],
   "gaze": [{"t": 0, "at": "妹妹.head"}, {"t": 4.2, "at": "門.把手", "over": .7}, {"t": 6.2, "world": [0.15, 1.25, 0.0], "over": .6}, {"t": 7.7, "at": "門.把手", "over": .5}, {"t": 11.0, "at": "爺爺.head", "over": .7}],
   "expression": [{"t": 0, "smile": .3}, {"t": 5.6, "smile": .15}, {"t": 9.8, "smile": .4}, {"t": 10.4, "talk": .55}, {"t": 11.4, "talk": 0, "smile": .8}],
   "hands": {"right": {"near": "門.把手", "follow": 1, "grip": "fist", "weight": [[5.4, 0], [6.2, 1], [13, 1]]}, "left": {"at": [-.30, 1.12, .40], "grip": "open", "weight": [[9.9, 0], [10.6, 1], [11.9, 1], [12.7, 0]]}}})

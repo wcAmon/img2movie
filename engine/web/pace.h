@@ -23,7 +23,7 @@ struct Pacer {
         if ((lock_ > 0 && ms < stuck_ * 1.3) || (loading && ++late_ < 2)) return false; late_ = 0; rest_ = fmax(rest_, wait_);      // 還在收資料的時候慢一下是正常的（石頭、頭髮正在搬上去），連續兩次才算
         if (!way_) { way_ = own > ms * 0.6 ? LESS : SMALL; from_ = area; had_ = lean; was_ = last_ = ms; vain_ = 0; } else { vain_ = ms > last_ * 0.93 ? vain_ + 1 : 0; last_ = ms; }
         if (way_ == SMALL && vain_ >= 2) { way_ = LESS; if (lean < LEAN) return change(ms > was_ * 0.85 ? from_ : area, lean + 1); }
-        if (way_ == SMALL && area > least * 1.01) return change(fmax(least, area * mclamp(16.5 / ms, 0.4, 0.85)), lean);
+        if (way_ == SMALL && area > least * 1.01) return change(fmax(least, area * mclamp(15.5 / ms, 0.4, 0.8)), lean);
         if (lean < LEAN) return change(area, lean + 1); way_ = 0; stuck_ = ms; lock_ = long_; long_ = fmin(long_ * 2, 600e3); return ms > was_ * 0.93 ? change(from_, had_) : false;      // 都試過了
     }
 private:

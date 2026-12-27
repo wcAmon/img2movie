@@ -36,6 +36,10 @@ struct Plane { f64 p[4]; };
 inline void planes(const M4& m, Plane o[6]) { static const int A[6] = {0, 0, 1, 1, 2, 2}; for (int i = 0; i < 6; i++) { const f64 s = i & 1 ? -1 : 1; f64 p[4]; for (int k = 0; k < 4; k++) p[k] = (f64)m[k * 4 + 3] + s * m[k * 4 + A[i]]; const f64 l = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]); for (int k = 0; k < 4; k++) o[i].p[k] = p[k] / l; } }
 inline M4 to01(const M4& m) { M4 o = m; for (int c = 0; c < 4; c++) for (int r = 0; r < 3; r++) o[c * 4 + r] = (f32)(0.5 * ((f64)m[c * 4 + r] + m[c * 4 + 3])); return o; }      // 裁切空間 → 0..1
 inline f64 halton(int i, int b) { f64 f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
+// 停下來細修的第 n 次（從 0 起）：從光圈上哪一點看出去（光圈半徑當作 1）、自己先糊開多少（r）。這兩個無理數排出來的點，停在第幾次都撒得很勻；
+// 可是才疊幾十次的時候中間還是有縫，糊掉的窗框會變成幾條分開的線。所以每一次自己先糊開一點補滿：前四次整個糊開（就是播放時的樣子），之後越來越小；自己糊開越多，離中心就越近，合起來剛好是整個光圈
+struct LensPt { f64 x, y, r; };
+inline LensPt lensPt(int n) { const f64 a = 0.5 + (n + 1) * 0.7548776662466927, b = 0.5 + (n + 1) * 0.5698402909980532, r = fmin(1, 2 / sqrt(n + 1.0)), d = sqrt((a - floor(a)) * (1 - r * r)), t = 2 * 3.141592653589793 * (b - floor(b)); return {d * cos(t), d * sin(t), r}; }
 
 // 鏡頭。room：繞著誰看——看著哪裡、中間的枝葉讓開多寬（0：不用）；shot：影片的第幾個鏡頭（−1：不是影片的）
 struct Cam { D3 pos, R, U, F; f64 fov = 40, lens = 0, focus = 5, exposure = 1, room[4] = {0, 0, 0, 0}, fov0 = 40; int shot = 0; bool cut = false; };
