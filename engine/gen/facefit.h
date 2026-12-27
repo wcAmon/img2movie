@@ -35,7 +35,7 @@ struct FaceFitOpt {
     char up = 0; f32 turn = 0; int px = 900;                                  // 標特徵點那張圖的設定（faceView）
     struct Mark { std::string name; int view; std::vector<Vec2> at; }; std::vector<Mark> marks;      // 名字是底模的點（eye.in.R）或線（lidUp.R、lipOutUp…，給一串點）
     f32 hair = -1;                                                            // 頭髮或帽子有多厚（公尺）；負的＝不知道，頭頂的形狀照臉推算
-    f32 asym = 0.25f; bool shape = true, look = true; int steps = 36;         // asym：左右的差異留幾成；shape：要不要做非剛性貼合；look：要不要顏色和細紋
+    f32 asym = 0.25f; bool shape = true, look = true, fresh = false; int steps = 36;      // asym：左右的差異留幾成；shape：要不要做非剛性貼合；look：要不要顏色和細紋；fresh：不拿預設臉當參考（做預設臉自己的時候）
 };
 struct FaceFitResult {
     FaceData face; Xf x; std::vector<Vec3> head;                               // x：臉模 → 平均臉的座標；head：貼好的頭部頂點（平均臉的座標）
@@ -45,6 +45,7 @@ struct FaceFitResult {
 // 臉模會被搬到平均臉的座標。回 false：對不起來（err 說明怎麼辦）
 bool fitFace(FaceScan& s, const FaceFitOpt& o, FaceFitResult& r, std::string* err);
 std::vector<std::pair<std::string, f32>> faceSizes(const std::vector<Vec3>& head, f32 headHeight);      // 頭部頂點 → film.json 的 face 欄位（公尺）；headHeight：頭頂到下巴要當成多高
+bool saveHead(const std::string& path, const FaceData& f);                    // 一張臉存成帶顏色的 OBJ：拿去別的軟體改形狀，再用 fitFace 貼回來
 // 最接近的預設臉的組合：比例加起來是 1，最多 most 張
 std::vector<std::pair<const FaceData*, f32>> nearestFaces(const std::vector<Vec3>& d, int most, f32* left);
 

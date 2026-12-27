@@ -122,7 +122,7 @@ static const Cmd CMDS[] = {
     {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
     {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
-    {"face", cmdFace, "out up turn marks px plain hair asym steps sex age name zh sheet size lines tall", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
+    {"face", cmdFace, "out up turn marks px plain hair asym steps sex age name zh sheet size lines tall most fresh", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
     {"look", cmdLook, "t size spp slices shutter cam on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
     {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},

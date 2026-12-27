@@ -27,7 +27,7 @@ def main():
 
     def fit(f):
         name, zh, sex, age, tall = f; out = os.path.join(work, name + ".face")
-        r = subprocess.run([engine, "face", "fit", os.path.join(models, name + ".glb"), "--out", out, "--tall", str(tall), "--hair", CAP, "--name", name, "--zh", zh, "--sex", sex, "--age", str(age)], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([engine, "face", "fit", os.path.join(models, name + ".glb"), "--out", out, "--tall", str(tall), "--hair", CAP, "--fresh", "--name", name, "--zh", zh, "--sex", sex, "--age", str(age)], cwd=ROOT, capture_output=True, text=True)
         text = r.stdout + r.stderr; m = re.search(r"平均 ([\d.]+)、最大 ([\d.]+)", text); return name, r.returncode == 0 and bool(m), m.groups() if m else text.strip()[-400:]
 
     todo = [f for f in FACES if not a.names or f[0] in a.names]; bad = 0
