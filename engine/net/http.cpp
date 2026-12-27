@@ -8,6 +8,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
@@ -82,6 +83,12 @@ std::string httpDate() {
     strftime(buf, sizeof buf, "%a, %d %b %Y %H:%M:%S GMT", &g);
     return buf;
 }
+bool goodIp(const std::string& s) { u8 b[16]; return s.size() < 46 && (inet_pton(AF_INET, s.c_str(), b) == 1 || inet_pton(AF_INET6, s.c_str(), b) == 1); }
+std::string netOf(const std::string& ip, bool wide) {
+    u8 b[16]; const u8* p = b; size_t n = 0; char kind = '4'; static const u8 IN6[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+    if (inet_pton(AF_INET, ip.c_str(), b) == 1) n = wide ? 3 : 4; else if (inet_pton(AF_INET6, ip.c_str(), b) != 1) return ip; else if (!memcmp(b, IN6, 12)) { p = b + 12; n = wide ? 3 : 4; } else { kind = '6'; n = wide ? 6 : 8; }      // ::ffff:1.2.3.4 其實是 IPv4
+    std::string o(1, kind); for (size_t i = 0; i < n; i++) o += strf("%02x", p[i]); return o;
+}
 bool sameTag(const std::string& have, const std::string& tag) {
     for (size_t i = 0; i < have.size();) { size_t e = mmin(have.find(',', i), have.size()); std::string t = trim(have.substr(i, e - i)); if (t.rfind("W/", 0) == 0) t = t.substr(2); if (t == "*" || t == tag) return true; i = e + 1; }
     return false;
@@ -98,6 +105,17 @@ const char* mimeType(const std::string& path) {
     return "application/octet-stream";
 }
 
+size_t inKernel(int fd) {
+    int n = 0;
+#ifdef SO_NWRITE
+    socklen_t len = sizeof n; if (getsockopt(fd, SOL_SOCKET, SO_NWRITE, &n, &len) != 0) return 0;
+#elif defined(TIOCOUTQ)
+    if (ioctl(fd, TIOCOUTQ, &n) != 0) return 0;
+#else
+    (void)fd;
+#endif
+    return n > 0 ? (size_t)n : 0;
+}
 bool NetServer::listen(const std::string& host, int port, std::string* err) {
     signal(SIGPIPE, SIG_IGN);
     auto fail = [&](const std::string& why) { if (err) *err = why; if (lfd_ >= 0) ::close(lfd_); lfd_ = -1; return false; };
@@ -128,18 +146,42 @@ size_t NetServer::pending(int id) { Conn* c = find(id); return c ? c->waiting() 
 size_t NetServer::wsCount() const { size_t n = 0; for (auto& c : conns_) if (c.ws && !c.dead) n++; return n; }
 void NetServer::drop(Conn& c) {
     if (c.dead) return;
-    c.dead = true; c.data.reset();
+    c.dead = true; c.data.reset(); c.read = nullptr; c.have = 0; c.more = false; own(c, "");
     if (c.fd >= 0) { ::close(c.fd); c.fd = -1; }
     if (c.file >= 0) { ::close(c.file); c.file = -1; }
     if (c.ws && onWsClose) onWsClose(c.id);
 }
+void NetServer::end(Conn& c) {
+    if (c.dead) return; c.held = inKernel(c.fd); if (c.ws || c.waiting() || !c.held) return drop(c);
+    c.closing = true; c.drain = c.more = false; c.due = 0; ::shutdown(c.fd, SHUT_WR);      // 現在就 close() 的話，系統會自己留著那幾百 KB，我們數不到、也趕不走了
+}
+void NetServer::cut(Conn& c) { if (c.dead) return; const linger now{1, 0}; setsockopt(c.fd, SOL_SOCKET, SO_LINGER, &now, sizeof now); drop(c); }
+// 這條連線算誰的
+void NetServer::own(Conn& c, const std::string& who) {
+    if (c.who == who) return; const auto it = count_.find(c.who); if (it != count_.end() && !--it->second) count_.erase(it); c.who = who; if (!who.empty()) count_[who]++;
+}
+bool NetServer::evict(const std::string& who, f64 now) {
+    if (!who.empty() && tried_.count(who)) return false;                         // 這一秒找過了，他沒有可以請走的
+    struct Guest { size_t n; f64 active; Conn* c; }; std::vector<Guest> v;
+    for (auto& c : conns_) {
+        if (c.dead || c.ws || c.later || (!who.empty() && c.who != who)) continue; if (now - c.active < 2 && !(c.drain && !c.waiting() && !inKernel(c.fd))) continue;      // 剛剛還在動的不趕，在等我們算的也不趕；已經回絕、話也說完的，隨時可以
+        size_t n = 0; if (who.empty()) { const auto it = count_.find(c.who); n = it == count_.end() ? (size_t)-1 : it->second; } v.push_back({n, c.active, &c});
+    }
+    if (v.empty()) { if (!who.empty()) tried_.insert(who); return false; }
+    // 代理留著備用、沒在做事的最先，再來是佔最多的位址，一樣多就看誰最久沒動。找一遍要看過每一條連線，所以一次請走八分之一，不要每來一個人就找一遍
+    const size_t k = mmax<size_t>(1, v.size() / 8); std::nth_element(v.begin(), v.begin() + (long)(k - 1), v.end(), [](const Guest& a, const Guest& b) { return a.n != b.n ? a.n > b.n : a.active < b.active; }); for (size_t i = 0; i < k; i++) cut(*v[i].c); return true;
+}
 void NetServer::closeConn(int id) { if (Conn* c = find(id)) { c->closing = true; if (!c->waiting()) drop(*c); } }
 void NetServer::flush(Conn& c) {
-    while (!c.dead) {
+    for (size_t gave = 0; !c.dead && gave < 1 << 20;) {                  // 一輪最多送 1 MB 就換別人：收得很快的人也不能讓大家等
+        if (c.left && !c.have && c.read) {                               // 手上這一段送完了，去拿下一段
+            HttpPart p = c.read(c.next, c.left); if (!p.data || !p.n || p.n > c.left || p.at > p.data->size() || p.n > p.data->size() - p.at) { drop(c); return; }      // 內容不見了：長度已經說出去，只能斷線
+            c.data = std::move(p.data); c.at = p.at; c.have = p.n; c.next += p.n;
+        }
         iovec v[2]; int k = 0;                                           // 標頭和共用的內容一起送，少一個封包
         if (c.sent < c.out.size()) v[k++] = {&c.out[c.sent], c.out.size() - c.sent};
         else if (!c.out.empty()) { if (c.out.capacity() > 1 << 19) std::string().swap(c.out); else c.out.clear(); c.sent = 0; }
-        if (c.data && c.left) v[k++] = {const_cast<char*>(c.data->data()) + c.at, (size_t)c.left};
+        if (c.data && c.have) v[k++] = {const_cast<char*>(c.data->data()) + c.at, mmin(c.have, (size_t)1 << 18)};
         if (!k) {
             if (!c.left) break;                                          // 都送完了
             c.out.resize((size_t)mmin<u64>(c.left, 1 << 18)); ssize_t r = ::read(c.file, &c.out[0], c.out.size());      // 檔案還有：再讀一塊
@@ -147,14 +189,17 @@ void NetServer::flush(Conn& c) {
             c.out.resize((size_t)r); c.left -= (u64)r; if (!c.left) { ::close(c.file); c.file = -1; } continue;
         }
         msghdr m; memset(&m, 0, sizeof m); m.msg_iov = v; m.msg_iovlen = (decltype(m.msg_iovlen))k; ssize_t n = sendmsg(c.fd, &m, MSG_NOSIGNAL);
-        if (n > 0) { const size_t a = mmin((size_t)n, c.out.size() - c.sent), b = (size_t)n - a; c.sent += a; if (b) { c.at += b; c.left -= b; if (!c.left) c.data.reset(); } c.active = nowSec(); }
+        if (n > 0) { const size_t a = mmin((size_t)n, c.out.size() - c.sent), b = (size_t)n - a; c.sent += a; if (b) { c.at += b; c.have -= b; c.left -= b; if (!c.have) c.data.reset(); if (!c.left) c.read = nullptr; } c.active = nowSec(); c.held += (size_t)n; gave += (size_t)n; }
         else if (n < 0 && errno == EINTR) continue;
         else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-        else { drop(c); return; }
+        else if (n < 0 && (errno == ENOBUFS || errno == ENOMEM)) {       // 整台電腦的網路緩衝用完了：不是這個人的錯。請佔最多的離開，等一下再送
+            const f64 t = nowSec(); if (t >= dry_) { dry_ = t + 0.05; evict("", t); } break;
+        } else { drop(c); return; }
     }
     if (c.dead || c.waiting()) return;
     if (!c.ws) c.due = 0;
-    if (c.closing) { if (c.drain) { ::shutdown(c.fd, SHUT_WR); c.due = nowSec() + 2; } else drop(c); }
+    if (c.closing) { if (c.drain) { ::shutdown(c.fd, SHUT_WR); c.due = nowSec() + mmin(60.0, 2 + (f64)c.need / 65536); } else end(c); return; }      // 回絕的時候對方可能還在送一大包：照他說的長度多讀一會兒
+    if (c.via && !c.now && !c.later && !(c.held = inKernel(c.fd))) own(c, "");      // 這個要求做完了，這條連線接下來會替別人送。他還沒收完的，poll() 每秒再看
 }
 bool NetServer::wsSend(int id, const void* data, size_t n, bool text) {
     Conn* c = find(id);
@@ -204,15 +249,13 @@ int cutRange(const std::string& r, u64 size, u64* at, u64* n) {
 }
 }  // namespace
 
-void NetServer::refuse(Conn& c, int status) {
-    c.out += "HTTP/1.1 " + std::to_string(status) + " " + statusText(status) + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.in.clear(); c.now.reset(); c.closing = c.drain = true; flush(c);
-}
+void NetServer::refuse(Conn& c, HttpResponse& r) { c.in.clear(); c.now.reset(); c.range.clear(); c.last = c.closing = c.drain = true; respond(c, r); }
 void NetServer::respond(Conn& c, HttpResponse& rs) {
     int fd = -1; u64 at = 0, n = rs.body.size(), size = 0; bool part = false;
     if (!rs.file.empty()) {
         struct stat st; fd = ::open(rs.file.c_str(), O_RDONLY | O_CLOEXEC); rs.data.reset();
         if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { if (fd >= 0) ::close(fd); fd = -1; rs.status = 404; rs.body = "沒有這個檔案"; n = rs.body.size(); } else { size = (u64)st.st_size; part = true; }
-    } else if (rs.data) { size = rs.data->size(); part = true; }
+    } else if (rs.read) { size = rs.size; part = true; } else if (rs.data) { size = rs.data->size(); part = true; }
     std::string more;
     if (part) {                                                          // 檔案或共用的內容：看有沒有只要其中一段
         n = size; more = "Accept-Ranges: bytes\r\n"; std::string tag; for (auto& h : rs.headers) if (h.first == "ETag") tag = h.second;
@@ -225,48 +268,54 @@ void NetServer::respond(Conn& c, HttpResponse& rs) {
     head += "X-Content-Type-Options: nosniff\r\n" + more; for (auto& h : rs.headers) head += h.first + ": " + h.second + "\r\n";
     c.out += head + (c.last ? "Connection: close\r\n\r\n" : "Connection: keep-alive\r\n\r\n"); if (c.head) n = 0;
     if (fd >= 0) { if (n) { lseek(fd, (off_t)at, SEEK_SET); c.file = fd; c.left = n; } else ::close(fd); }
-    else if (rs.data) { if (n) { c.data = rs.data; c.at = (size_t)at; c.left = n; } }
+    else if (rs.read) { if (n) { c.read = std::move(rs.read); c.next = at; c.left = n; } }
+    else if (rs.data) { if (n) { c.data = rs.data; c.at = (size_t)at; c.left = n; c.have = (size_t)n; } }
     else if (n) c.out += rs.body;
     if (c.last) c.closing = true;
-    c.due = nowSec() + 120 + (f64)n / 1024;                               // 收得很慢的人：平均每秒不到 1 KB 就不等了
+    c.due = 0; c.room = slowRoom;                                         // 送出去沒有期限，但是收得太慢會一直扣餘裕（poll 裡面）
     flush(c);
 }
-void NetServer::reply(int id, HttpResponse& r) { Conn* c = find(id); if (!c || !c->later) return; c->later = false; respond(*c, r); if (!c->dead && !c->waiting() && !c->in.empty()) handleHttp(*c); }
-void NetServer::handleHttp(Conn& c) {
-    while (!c.dead && !c.closing && !c.later && !c.waiting()) {          // 上一個還沒送完就先不做下一個：一直要、又不收的人，只會塞住自己
-        if (!c.now) {
-            while (c.in.size() > 1 && c.in[0] == '\r' && c.in[1] == '\n') c.in.erase(0, 2);
-            if (c.in.empty()) { c.due = 0; return; }
-            if ((c.in[0] < 'A' || c.in[0] > 'Z') && c.in[0] != '\r') { drop(c); return; }      // 不是 HTTP：Safari 會先試 https，送來的是加密連線的開頭。馬上斷，它才會立刻改走 http；等標頭的話要空等十秒
-            if (!c.due) c.due = nowSec() + 15;                            // 標頭要在 15 秒內到齊（不管他是不是一次送一個字）
-            const size_t end = c.in.find("\r\n\r\n");
-            if (end == std::string::npos ? c.in.size() > 16384 : end > 16384) return refuse(c, 431);
-            if (end == std::string::npos) return;
-            auto q = std::make_shared<HttpRequest>(); q->conn = c.id; q->peer = c.peer;
-            if (const int bad = parseHead(c.in, end, *q, &c.need, &c.last)) return refuse(c, bad);
-            if (c.need > (bodyLimit ? bodyLimit(*q) : maxBody)) return refuse(c, 413);
-            c.in.erase(0, end + 4); c.now = q; c.head = q->method == "HEAD"; c.range = q->header("range"); c.ifRange = q->header("if-range"); c.due = nowSec() + 30 + (f64)c.need / 4096;
-            if (c.in.size() < c.need && lower(q->header("expect")) == "100-continue") { c.out += "HTTP/1.1 100 Continue\r\n\r\n"; const f64 due = c.due; flush(c); if (c.dead) return; c.due = due; }
+void NetServer::reply(int id, HttpResponse& r) { Conn* c = find(id); if (!c || !c->later) return; c->later = false; respond(*c, r); if (!c->dead && !c->closing && !c->in.empty()) c->more = true; }
+void NetServer::handleHttp(Conn& c) {                                    // 一輪最多做一個要求
+    c.more = false; if (c.dead || c.closing || c.later || c.waiting()) return;      // 上一個還沒送完就先不做下一個：一直要、又不收的人，只會塞住自己
+    if (c.did == round_) { c.more = !c.in.empty(); return; }             // 這一輪做過了：先輪別人，剩下的下一輪馬上接著做
+    if (!c.now) {
+        size_t k = 0; while (k + 1 < c.in.size() && c.in[k] == '\r' && c.in[k + 1] == '\n') k += 2;      // 兩個要求中間多出來的空行：幾行可以，一直送就不理他了
+        c.head = false; if (k) { c.in.erase(0, k); c.blank += k; if (c.blank > 16) return refuse(c, 400); }
+        if (c.in.empty()) { c.due = 0; return; }
+        if ((c.in[0] < 'A' || c.in[0] > 'Z') && c.in[0] != '\r') { drop(c); return; }      // 不是 HTTP：Safari 會先試 https，送來的是加密連線的開頭。馬上斷，它才會立刻改走 http；等標頭的話要空等十秒
+        if (!c.due) c.due = nowSec() + 15;                                // 標頭要在 15 秒內到齊（不管他是不是一次送一個字）
+        const size_t end = c.in.find("\r\n\r\n"); c.need = 0;
+        if (end == std::string::npos ? c.in.size() > 16384 : end > 16384) return refuse(c, 431);
+        if (end == std::string::npos) return;
+        auto q = std::make_shared<HttpRequest>(); q->conn = c.id; q->peer = q->client = c.peer;
+        if (const int bad = parseHead(c.in, end, *q, &c.need, &c.last)) return refuse(c, bad);
+        if (c.via) {                                                      // 自己的代理送來的：訪客是誰看它加的標頭。最後一段才是它寫的，前面的是訪客自己可以亂寫的
+            auto tail = [&](const char* n) { const std::string h = q->header(n); const size_t e = h.rfind(','); return trim(e == std::string::npos ? h : h.substr(e + 1)); }; const std::string ip = tail("x-forwarded-for"); const bool known = goodIp(ip); if (known) q->client = ip; q->https = lower(tail("x-forwarded-proto")) == "https";
+            const std::string w = netOf(q->client); const auto it = count_.find(w); if (maxEach && known && it != count_.end() && it->second >= maxEach && !evict(w, nowSec())) { HttpResponse r; r.status = 503; r.body = "這個位址同時要太多東西了，等一下再試"; r.headers.push_back({"Retry-After", "2"}); return refuse(c, r); } own(c, w);
         }
-        if (c.in.size() < c.need) return;                                 // 內容還沒到齊
-        const std::shared_ptr<HttpRequest> rq = c.now; c.now.reset(); rq->body = c.in.substr(0, c.need); c.in.erase(0, c.need); c.need = 0; c.due = 0;
-        // WebSocket 升級
-        if (lower(rq->header("upgrade")) == "websocket" && !rq->header("sec-websocket-key").empty()) {
-            if (!onWsAccept || !onWsAccept(*rq)) return refuse(c, 403);
-            const std::string acc = sha1(rq->header("sec-websocket-key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-            c.out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + base64((const u8*)acc.data(), acc.size()) + "\r\n\r\n";
-            c.ws = true; flush(c);
-            if (!c.dead && onWsOpen) onWsOpen(c.id, *rq);
-            if (!c.dead && !c.in.empty()) handleWs(c);
-            return;
-        }
-        HttpResponse rs;
-        if (rq->method != "GET" && rq->method != "HEAD" && rq->method != "POST" && rq->method != "OPTIONS") rs.status = 405;
-        else if (onHttp) onHttp(*rq, rs);
-        else rs.status = 404;
-        if (rs.later) { c.later = true; return; }
-        respond(c, rs);
+        c.head = q->method == "HEAD"; HttpResponse no; no.status = 413; if (admit ? !admit(*q, c.need, no) : c.need > maxBody) return refuse(c, no);
+        c.in.erase(0, end + 4); c.now = q; c.blank = 0; c.range = q->header("range"); c.ifRange = q->header("if-range"); c.due = nowSec() + 30 + (f64)c.need / 4096;
+        if (c.in.size() < c.need && lower(q->header("expect")) == "100-continue") { c.out += "HTTP/1.1 100 Continue\r\n\r\n"; const f64 due = c.due; flush(c); if (c.dead) return; c.due = due; }
     }
+    if (c.in.size() < c.need) return;                                     // 內容還沒到齊
+    const std::shared_ptr<HttpRequest> rq = c.now; c.now.reset(); rq->body = c.in.substr(0, c.need); c.in.erase(0, c.need); c.need = 0; c.due = 0; c.did = round_;
+    // WebSocket 升級
+    if (lower(rq->header("upgrade")) == "websocket" && !rq->header("sec-websocket-key").empty()) {
+        if (!onWsAccept || !onWsAccept(*rq)) return refuse(c, 403);
+        const std::string acc = sha1(rq->header("sec-websocket-key") + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+        c.out += "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + base64((const u8*)acc.data(), acc.size()) + "\r\n\r\n";
+        c.ws = true; flush(c);
+        if (!c.dead && onWsOpen) onWsOpen(c.id, *rq);
+        if (!c.dead && !c.in.empty()) handleWs(c);
+        return;
+    }
+    HttpResponse rs;
+    if (rq->method != "GET" && rq->method != "HEAD" && rq->method != "POST" && rq->method != "OPTIONS") rs.status = 405;
+    else if (onHttp) onHttp(*rq, rs);
+    else rs.status = 404;
+    if (rs.later) { c.later = true; return; }
+    respond(c, rs); if (!c.dead && !c.closing && !c.in.empty()) c.more = true;
 }
 void NetServer::handleWs(Conn& c) {
     for (;;) {
@@ -300,48 +349,72 @@ void NetServer::poll(int timeoutMs) {
     std::vector<pollfd> fds;
     std::vector<size_t> idx;          // fds[k+2] 是 conns_ 的第幾個（這一輪裡 conns_ 只會從後面加，不會刪）
     fds.push_back({full_ ? -1 : lfd_, POLLIN, 0});
-    fds.push_back({wake_[0], POLLIN, 0});
-    for (size_t i = 0; i < conns_.size(); i++) { const Conn& c = conns_[i]; if (c.dead) continue; const bool send = c.waiting() > 0, recv = c.ws || (!send && !c.later); fds.push_back({c.fd, (short)((recv ? POLLIN : 0) | (send ? POLLOUT : 0)), 0}); idx.push_back(i); }
-    int r = ::poll(fds.data(), (nfds_t)fds.size(), full_ ? mmin(timeoutMs, 50) : timeoutMs);
+    fds.push_back({wake_[0], POLLIN, 0}); bool again = false, half = false; const bool dry = dry_ > nowSec(); round_++;      // again：有人的下一個要求已經收進來了，不必等；half：有人在等他把系統裡的收完
+    auto cap = [&](const Conn& c) { return c.ws ? maxBody + 65536 : (c.now ? c.need : 0) + 20480; };      // 一條連線先收這麼多（標頭最多 16 KB），處理完再收後面的
+    for (size_t i = 0; i < conns_.size(); i++) { const Conn& c = conns_[i]; if (c.dead) continue; const bool send = c.waiting() > 0, recv = c.ws || (!send && !c.later && (c.closing || c.in.size() < cap(c))); again |= c.more && !send && !c.later; half |= c.half; fds.push_back({c.half ? -1 : c.fd, (short)((recv ? POLLIN : 0) | (send && !dry ? POLLOUT : 0)), 0}); idx.push_back(i); }
+    int r = ::poll(fds.data(), (nfds_t)fds.size(), again ? 0 : full_ || dry || half ? mmin(timeoutMs, 50) : timeoutMs);
     f64 now = nowSec(); full_ = false;
     if (r > 0) {
         if (fds[1].revents & POLLIN) { char v[256]; while (::read(wake_[0], v, sizeof v) == (ssize_t)sizeof v) {} }
-        if (fds[0].revents & POLLIN) for (;;) {
+        size_t live = 0; auto count = [&] { live = 0; for (auto& c : conns_) live += !c.dead; }; if (fds[0].revents & POLLIN) count();
+        if (fds[0].revents & POLLIN) for (int k = 0; k < 256; k++) {      // 一輪最多接這麼多個新的，不要讓已經在的人等
+            if (live >= maxConns) { if (!evict("", now)) { full_ = true; break; } count(); }      // 位子滿了：請沒在動的離開。現在沒有人可以請走，就讓新來的在系統的佇列裡等一下；接起來再關掉的話，他看到的是「連不上」
             sockaddr_in a; socklen_t len = sizeof a;
             int fd = accept(lfd_, (sockaddr*)&a, &len);
-            if (fd < 0) { if (errno == EINTR || errno == ECONNABORTED) continue; full_ = errno == EMFILE || errno == ENFILE; break; }
-            const bool local = (ntohl(a.sin_addr.s_addr) >> 24) == 127; char ip[64] = "?"; inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip);
-            size_t live = 0, same = 0; Conn* old = nullptr; for (auto& c : conns_) if (!c.dead) { live++; same += c.peer == ip; if (!c.ws && !c.later && !c.waiting() && c.in.empty() && !c.now && (!old || c.active < old->active)) old = &c; }
-            if (live >= maxConns && old) { drop(*old); live--; }           // 滿了：先請最久沒說話的人離開
-            if (live >= maxConns || (maxPerIp && !local && same >= maxPerIp) || (onAccept && !onAccept(ip))) { ::close(fd); continue; }
+            if (fd < 0) { if (errno == EINTR || errno == ECONNABORTED) continue; full_ = errno == EMFILE || errno == ENFILE; if (full_) evict("", now); break; }
+            const bool local = (ntohl(a.sin_addr.s_addr) >> 24) == 127; char ip[64] = "?"; inet_ntop(AF_INET, &a.sin_addr, ip, sizeof ip); const bool via = !proxy.empty() && proxy == ip; const std::string who = netOf(ip);
+            // 一個位址太多條：先請他自己沒在動的離開，沒有就不收。沒有說代理是誰的時候，本機來的不算：那可能是忘了設定的代理，整個網站的人看起來都是同一個
+            bool ok = !onAccept || onAccept(ip); if (ok && maxEach && !via && !(local && proxy.empty())) { const auto it = count_.find(who); ok = it == count_.end() || it->second < maxEach || evict(who, now); } if (!ok) { ::close(fd); continue; }
             prepare(fd);
             int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            // 不收的人也不能佔掉系統的記憶體：還沒上路的最多先塞 128 KB 給系統，連線多的時候更少。Mac 的 send() 不看這個上限（會一口氣收下好幾 MB），所以直接固定緩衝區
+            const int each = (int)mmin<size_t>(1 << 18, mmax<size_t>(1 << 15, pool / (conns_.size() + 1))), low = mmin(each, 1 << 17); (void)low;
+#ifdef TCP_NOTSENT_LOWAT
+            setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &low, sizeof low);
+#endif
+#ifdef __APPLE__
+            setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &each, sizeof each);
+#endif
+            if (each < 1 << 17) { const int in = each / 2; setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &in, sizeof in); }      // 一直送、我們還沒讀的也一樣
 #ifdef SO_NOSIGPIPE
             setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
+#ifdef SONPX_SETOPTSHUT
+            const so_np_extensions late{SONPX_SETOPTSHUT, SONPX_SETOPTSHUT}; setsockopt(fd, SOL_SOCKET, SO_NP_EXTENSIONS, &late, sizeof late);      // Mac：兩邊都說不送了以後，就不能再改設定；不先說好的話，cut() 會丟不掉
+#endif
             Conn c; c.fd = fd; c.id = nextId_++; c.born = c.active = now;
-            c.peer = ip;
-            conns_.push_back(std::move(c));
+            c.peer = ip; c.via = via;
+            conns_.push_back(std::move(c)); live++; if (!via) own(conns_.back(), who);
         }
         for (size_t k = 0; k < idx.size(); k++) {
             const pollfd f = fds[k + 2];
             if (!f.revents || conns_[idx[k]].dead) continue;          // 可能在這一輪稍早被別的回呼關掉
-            if ((f.revents & (POLLERR | POLLHUP | POLLNVAL)) && !(f.revents & POLLIN)) { drop(conns_[idx[k]]); continue; }
+            if ((f.revents & (POLLERR | POLLHUP | POLLNVAL)) && !(f.revents & POLLIN)) { Conn& c = conns_[idx[k]]; end(c); if (!c.dead) c.half = true; continue; }
             Conn& c = conns_[idx[k]];
             if (f.revents & POLLOUT) { flush(c); if (!c.dead && !c.ws && !c.waiting() && !c.in.empty()) handleHttp(c); }
             if (c.dead || !(f.revents & POLLIN)) continue;
-            char buf[65536]; const size_t most = c.ws ? maxBody + 65536 : c.need + 16384 + sizeof buf;      // 一般的要求：先收這麼多，處理完再收後面的
-            for (;;) {
-                ssize_t n = recv(c.fd, buf, sizeof buf, 0);
-                if (n > 0) { c.active = now; if (c.drain) { if ((size_t)n < sizeof buf) break; continue; } c.in.append(buf, (size_t)n); if (c.in.size() > most) { if (c.ws) drop(c); break; } if ((size_t)n < sizeof buf) break; }
-                else if (n == 0) { drop(c); break; }
+            char buf[65536]; const size_t most = cap(c);
+            for (int n1 = 0; n1 < 16; n1++) {                              // 一輪最多收 1 MB 就換別人，和送出去的一樣
+                const size_t want = c.ws || c.closing ? sizeof buf : mmin(sizeof buf, most - mmin(most, c.in.size())); if (!want) break; const ssize_t n = recv(c.fd, buf, want, 0);
+                if (n > 0) { if (!c.closing || c.drain) c.active = now; if (!c.closing) { c.in.append(buf, (size_t)n); if (c.ws && c.in.size() > most) { drop(c); break; } } if ((size_t)n < want) break; }      // 要關的連線：後面再說什麼都不聽了，讀掉就好
+                else if (n == 0) { end(c); if (!c.dead) c.half = true; break; }
                 else { if (errno == EINTR) continue; if (errno != EAGAIN && errno != EWOULDBLOCK) drop(c); break; }
             }
-            if (c.dead || c.drain) continue;
+            if (c.dead || c.closing) continue;
             if (c.ws) handleWs(c); else handleHttp(c);
         }
     }
-    for (auto& c : conns_) if (!c.dead && !c.ws && !c.later && (now - c.active > 30 || (c.due && now > c.due))) drop(c);      // 30 秒沒動靜，或超過這一步的期限
+    for (size_t i = 0, n = conns_.size(); i < n; i++) if (conns_[i].more) handleHttp(conns_[i]);
+    if (half && now - looked_ >= 0.05) { looked_ = now; for (auto& c : conns_) if (c.half && !c.dead && !inKernel(c.fd)) drop(c); }      // 他那一邊已經關了，poll() 不會再告訴我們什麼，要自己看
+    if (!ticked_) ticked_ = now; if (now - ticked_ >= 1) {                                            // 每秒算一次：收得太慢的扣餘裕，扣完就斷
+        const f64 dt = mmin(now - ticked_, 5.0); ticked_ = now; tried_.clear(); std::unordered_map<std::string, size_t> n; auto on = [](const Conn& c) { return !c.dead && !c.ws && c.owes(); };
+        for (auto& c : conns_) if (on(c)) {
+            const size_t left = inKernel(c.fd); if (left < c.held) { c.active = now; c.room = mmin(c.room + (f64)(c.held - left), slowRoom); } c.held = left; if (c.owes()) { n[c.who]++; continue; }      // 少掉的就是他真的收到的
+            if (c.closing && !c.drain) drop(c); else if (c.via && !c.now && !c.later) own(c, "");                // 都收完了
+        }
+        for (auto& c : conns_) if (on(c)) { c.room -= dt * mmax(slowEach, slowAll / (f64)n[c.who]); if (c.room < 0) cut(c); }
+    }
+    for (auto& c : conns_) if (!c.dead && !c.ws && !c.later && (now - c.active > (c.half ? 10 : c.via && c.who.empty() ? 150 : 30) || (c.due && now > c.due))) { if (c.owes()) cut(c); else drop(c); }      // 30 秒沒動靜，或超過這一步的期限。說過不再送、又 10 秒都沒收的，多半已經走了。代理留著備用的連線讓它自己先關（nginx 60 秒、Caddy 2 分鐘）：我們先關的話，它可能正好要用
     conns_.erase(std::remove_if(conns_.begin(), conns_.end(), [](const Conn& c) { return c.dead; }), conns_.end());
 }
 

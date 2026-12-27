@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Mac 登入後自動啟動。把下面兩個「/Users/你/img2movie-site」改成網站放的地方，然後：
+<!-- Mac 登入後自動啟動。把下面三個「/Users/你/img2movie-site」改成網站放的地方，然後在那個資料夾執行：
+       install -m 600 /dev/null site.log
        cp deploy/com.img2movie.site.plist ~/Library/LaunchAgents/
        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.img2movie.site.plist
-     停掉：launchctl bootout gui/$(id -u)/com.img2movie.site -->
+     （第一行先建好記錄檔：裡面有登入的位址，不要讓這台電腦的其他使用者看到）
+     停掉：launchctl bootout gui/$(id -u)/com.img2movie.site
+     proxy 那一行：前面有 https 的代理（tailscale serve、Caddy）才需要；沒有代理時留著也沒關係 -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.img2movie.site</string>
@@ -11,9 +14,12 @@
   <array>
     <string>/Users/你/img2movie-site/img2movie-site</string>
     <string>--port</string><string>8097</string>
+    <string>--proxy</string>
   </array>
+  <key>WorkingDirectory</key><string>/Users/你/img2movie-site</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>Umask</key><integer>63</integer>
   <key>StandardErrorPath</key><string>/Users/你/img2movie-site/site.log</string>
 </dict>
 </plist>

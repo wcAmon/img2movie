@@ -3,7 +3,9 @@
 //   4–7          目錄的長度 n（u32，小端）
 //   8 – 8+n      目錄（UTF-8 JSON）：{"v":1,"id":"ruins","title":"…","meta":{"about":"…","cover":"封面那一包的雜湊"},"list":{scene.json 的原文},"pieces":[["雜湊",位元組數],…]}
 //   之後         每一包的內容，照 pieces 的次序直接接在一起
-// 檔案是別人給的，所以讀的時候每一項都檢查：長度、雜湊、目錄裡提到的包有沒有都在。只用到 core 和 net，不需要顯示卡。
+// 檔案是別人給的，所以讀的時候每一項都檢查：長度、雜湊、目錄裡提到的包有沒有都在、數字在不在範圍裡。
+// 目錄只收照規定寫的 JSON，同一個鍵寫兩次、有註解的都不收：不然檢查的程式和之後用的程式會看到不一樣的東西。
+// meta 只認得 about 和 cover，其他欄位不會留下來。只用到 core 和 net，不需要顯示卡。
 #pragma once
 #include <functional>
 #include <string>
@@ -14,6 +16,7 @@
 namespace i2m {
 
 constexpr size_t PARCEL_HEAD = 2u << 20, PARCEL_PIECE = 4u << 20, PARCEL_COUNT = 8000;      // 目錄最大、一包最大、最多幾包（現在的場景大約 10 KB、0.5 MB、80 包）
+constexpr f64 PARCEL_SECONDS = 86400;                                         // 影片最長一天
 
 std::string pieceName(const std::string& data);                               // 用內容的雜湊命名（SHA-1 前 12 個位元組，24 個十六進位字）：內容一樣，名字就一樣
 bool goodPiece(const std::string& name);                                      // 看起來是不是那樣的名字
@@ -25,13 +28,12 @@ const char* pictureType(const std::string& d, int* w = nullptr, int* h = nullptr
 
 struct Parcel {
     std::string id, title, about, cover, list;                                // list：scene.json 的原文
-    std::string meta = "{}";                                                  // meta 的原文（裡面有 about、cover，也可能有以後加的欄位）
     std::vector<std::pair<std::string, u32>> pieces;                          // 雜湊、位元組數
     f64 seconds = 0;                                                          // 影片多長（從 list 讀出來的）
     u64 bytes() const { u64 n = 0; for (auto& p : pieces) n += p.second; return n; }
 };
 bool parseParcel(const std::string& dir, Parcel& p, std::string* err);        // 目錄的文字 → 檢查過的內容
-std::string parcelHead(const Parcel& p);                                      // → 檔案開頭（"I2M1"＋長度＋目錄）；meta 用 about 和 cover 重寫
+std::string parcelHead(const Parcel& p);                                      // → 檔案開頭（"I2M1"＋長度＋目錄）；meta 由 about 和 cover 組成
 bool writeParcel(const std::string& path, const Parcel& p, const std::function<bool(const std::string& name, std::string& data)>& piece, std::string* err);
 // 讀檔：先給目錄（回 false 就停），再一包一包給（雜湊對過了）
 bool readParcel(const std::string& path, Parcel& p, const std::function<bool(const std::string& name, const std::string& data)>& piece, std::string* err);

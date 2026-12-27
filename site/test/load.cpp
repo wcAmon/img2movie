@@ -1,5 +1,6 @@
 // 量網站可以同時服務多少人。本機量到的是伺服器自己的速度；真的放到網路上，通常是網路先滿。
 //   load 埠 場景代號 [同時幾個人，預設 300] [幾秒，預設 8] [收得很慢的人，預設 50]      場景代號寫 - 就只看首頁
+// 網站要用 --proxy 開：每個人（和每個收得很慢的人）都說自己是不同的位址，照真的情形一個人一個人算上限。
 // 每個人照瀏覽器的做法把一個場景看完：網頁、程式、引擎、場景的每一包，一個接一個拿；看完就換下一個人連進來。
 // 收得很慢的人：一次要二十份最大的那包，每秒只收 10 KB。量的是有他們在的時候，別人會不會變慢。
 #include <arpa/inet.h>
@@ -34,15 +35,15 @@ int dial(bool wait) {
 #endif
     if (!wait) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); if (connect(fd, (sockaddr*)&a, sizeof a) != 0 && errno != EINPROGRESS) { const int why = errno; close(fd); errno = why; return -1; } return fd;
 }
-std::string ask(const std::string& u, bool last = false) { return "GET " + u + " HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\n" + (last ? "Connection: close\r\n\r\n" : "\r\n"); }
+std::string ask(const std::string& u, int who, bool last = false) { return "GET " + u + " HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nX-Forwarded-For: " + strf("10.%d.%d.%d", who >> 16 & 255, who >> 8 & 255, who & 255) + "\r\n" + (last ? "Connection: close\r\n\r\n" : "\r\n"); }
 std::string fetch(const std::string& u) { const int fd = dial(true); if (fd < 0) return ""; std::string s = "GET " + u + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", o; if (send(fd, s.data(), s.size(), 0) <= 0) { close(fd); return ""; } char b[65536]; for (ssize_t n; (n = recv(fd, b, sizeof b, 0)) > 0;) o.append(b, (size_t)n); close(fd); return o; }
 
 struct Tally { std::vector<float> first, visit; u64 bytes = 0, asks = 0, full = 0, dead = 0, cut = 0, odd = 0; };      // full：這台電腦自己的連線埠暫時用完（不是網站的問題）；dead：連不上；cut：說到一半斷線；odd：回答不對
-struct Who { int fd = -1; size_t i = 0; std::string head; u64 left = 0; bool body = false; f64 asked = 0, came = 0; };
+struct Who { int fd = -1, me = 0; size_t i = 0; std::string head; u64 left = 0; bool body = false; f64 asked = 0, came = 0; };
 void people(int n, Tally& T) {
     std::vector<Who> w((size_t)n); std::vector<pollfd> P((size_t)n); std::vector<char> b(1 << 18);
-    auto next = [&](Who& c) { const std::string s = ask(urls[c.i], c.i + 1 == urls.size()); c.head.clear(); c.body = false; c.asked = nowSec(); if (send(c.fd, s.data(), s.size(), 0) != (ssize_t)s.size()) { T.cut++; close(c.fd); c.fd = -1; } };
-    auto come = [&](Who& c) { if (c.fd >= 0) close(c.fd); c = Who(); c.fd = dial(true); if (c.fd < 0) { (errno == EADDRNOTAVAIL ? T.full : T.dead)++; return; } fcntl(c.fd, F_SETFL, fcntl(c.fd, F_GETFL, 0) | O_NONBLOCK); c.came = nowSec(); next(c); };
+    auto next = [&](Who& c) { const std::string s = ask(urls[c.i], c.me, c.i + 1 == urls.size()); c.head.clear(); c.body = false; c.asked = nowSec(); if (send(c.fd, s.data(), s.size(), 0) != (ssize_t)s.size()) { T.cut++; close(c.fd); c.fd = -1; } };
+    auto come = [&](Who& c) { if (c.fd >= 0) close(c.fd); c = Who(); static std::atomic<int> people{0}; c.me = ++people; c.fd = dial(true); if (c.fd < 0) { (errno == EADDRNOTAVAIL ? T.full : T.dead)++; return; } fcntl(c.fd, F_SETFL, fcntl(c.fd, F_GETFL, 0) | O_NONBLOCK); c.came = nowSec(); next(c); };
     while (!stop) {
         for (size_t k = 0; k < w.size(); k++) { if (w[k].fd < 0) come(w[k]); P[k] = {w[k].fd, POLLIN, 0}; } if (poll(P.data(), (nfds_t)P.size(), 100) <= 0) continue;
         for (size_t k = 0; k < w.size(); k++) {
@@ -56,7 +57,7 @@ void people(int n, Tally& T) {
     }
     for (auto& c : w) if (c.fd >= 0) close(c.fd);
 }
-void slow(int n, const std::string& big) { std::vector<int> f; for (int i = 0; i < n; i++) { const int fd = dial(true); if (fd < 0) continue; const int tiny = 4096; setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &tiny, sizeof tiny); std::string s; for (int k = 0; k < 20; k++) s += ask(big); if (send(fd, s.data(), s.size(), 0) > 0) f.push_back(fd); } char b[1024]; while (!stop) { for (int fd : f) if (recv(fd, b, sizeof b, MSG_DONTWAIT) == 0) {} usleep(100000); } for (int fd : f) close(fd); }
+void slow(int n, const std::string& big) { std::vector<int> f; for (int i = 0; i < n; i++) { const int fd = dial(true); if (fd < 0) continue; const int tiny = 4096; setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &tiny, sizeof tiny); std::string s; for (int k = 0; k < 20; k++) s += ask(big, 200 << 16 | i); if (send(fd, s.data(), s.size(), 0) > 0) f.push_back(fd); } char b[1024]; while (!stop) { for (int fd : f) if (recv(fd, b, sizeof b, MSG_DONTWAIT) == 0) {} usleep(100000); } for (int fd : f) close(fd); }
 f64 at(std::vector<float>& v, f64 q) { if (v.empty()) return 0; const size_t k = mmin(v.size() - 1, (size_t)(q * (f64)v.size())); std::nth_element(v.begin(), v.begin() + (long)k, v.end()); return v[k] * 1000; }
 }  // namespace
 

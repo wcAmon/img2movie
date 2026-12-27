@@ -2,6 +2,8 @@
 
 #include <time.h>
 
+#include <algorithm>
+
 #include "files.h"
 
 namespace i2m {
@@ -9,6 +11,7 @@ namespace {
 
 constexpr i64 STAY = 30 * 86400;                                              // 登入一次可以用多久
 const char* COOKIE = "i2m_login";
+constexpr size_t LINE = 40;                                                   // 登入最多排幾個（一個大約算 0.15 秒，排到最後要等 6 秒）
 // 只跑自己的程式、只連自己；引擎要編 WASM、在背景執行緒解場景（blob:），縮圖是 data:
 const char* CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'%s; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
@@ -25,7 +28,7 @@ std::string esc(const std::string& s) { std::string o; for (char c : s) { if (c 
 std::string fillPage(const std::string& t, const std::map<std::string, std::string>& v) {
     std::string o; size_t i = 0; for (;;) { const size_t a = t.find("{{", i); if (a == std::string::npos) return o + t.substr(i); const bool raw = t.compare(a, 3, "{{{") == 0; const char* end = raw ? "}}}" : "}}"; const size_t n = raw ? 3 : 2, b = t.find(end, a); if (b == std::string::npos) return o + t.substr(i); o += t.substr(i, a - i); const auto it = v.find(t.substr(a + n, b - a - n)); if (it != v.end()) o += raw ? it->second : esc(it->second); i = b + n; }
 }
-std::string lengthText(f64 s) { const int n = (int)(s + 0.5); return strf("%d:%02d", n / 60, n % 60); }
+std::string lengthText(f64 s) { const int n = s > 0 && s < 1e6 ? (int)(s + 0.5) : 0; return strf("%d:%02d", n / 60, n % 60); }
 std::string sizeText(u64 b) { return b < 1000000 ? strf("%.0f KB", (f64)b / 1e3) : b < 1000000000 ? strf("%.1f MB", (f64)b / 1e6) : strf("%.2f GB", (f64)b / 1e9); }
 
 Site::~Site() { { std::lock_guard<std::mutex> l(mu); stop = true; } cv.notify_all(); if (worker.joinable()) worker.join(); }
@@ -38,44 +41,51 @@ bool Site::open(const SiteOpt& o, std::string* err) {
     // 播放頁開頭有一小段直接寫在網頁裡的程式（先去拿引擎）。用它的雜湊放行這一段，其他寫在網頁裡的程式一律不跑
     { const std::string t = tpl("scene.html"), a = "<script>"; const size_t i = t.find(a), j = t.find("</script>", i); if (i == std::string::npos || j == std::string::npos) { *err = "scene.html 開頭少了先去拿引擎的那一段"; return false; } const std::string h = sha256(t.substr(i + a.size(), j - i - a.size())); csp = strf(CSP, ""); cspPlay = strf(CSP, (" 'sha256-" + base64((const u8*)h.data(), h.size()) + "'").c_str()); }
     ver = pieceName(all).substr(0, 12); if (engineName.empty()) { *err = "執行檔裡沒有引擎：建置的時候漏了"; return false; } enginePath = "/engine/" + engineName + ".wasm"; u64 bytes = 0; for (int i = 0; i < 4; i++) bytes |= (u64)(u8)gz[gz.size() - 4 + (size_t)i] << (8 * i);      // gzip 的最後四個位元組是解開後的大小
-    if (!st.putEngine(engineName, gz, bytes)) { *err = "引擎存不進資料庫：" + st.db.err; return false; }
+    engineGz = std::make_shared<const std::string>(gz); if (!st.putEngine(engineName, gz, bytes)) LOG("提醒：這一版的引擎存不進資料庫（%s）。網站照開；以後換新版時，還開著舊頁面的人要重新載入", st.db.err.c_str());
     net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { try { handle(q, r); } catch (const std::exception& e) { LOG("✗ 沒料到的錯誤（%s %s）：%s", q.method.c_str(), q.path.c_str(), e.what()); r = HttpResponse(); r.status = 500; r.body = "網站出錯了"; } };      // 一個要求出錯，不要讓整個網站停掉
-    net.bodyLimit = [this](const HttpRequest& q) { return bodyLimit(q); }; net.maxConns = 4000; net.maxPerIp = 200;
+    net.admit = [this](const HttpRequest& q, size_t n, HttpResponse& no) { return admit(q, n, no); }; net.maxConns = 4000; net.maxEach = 400; net.proxy = o.proxy;      // 一個位址最多佔十分之一。一個人開網頁大約 6 條；整間教室、整個辦公室常常是同一個位址，所以不能太小
+    st.db.patience(100, 0);                                                   // 從這裡開始只有一條執行緒在服務所有人，不能停下來等
     worker = std::thread([this] { for (;;) { Try t; { std::unique_lock<std::mutex> l(mu); cv.wait(l, [this] { return stop || !todo.empty(); }); if (stop) return; t = todo.front(); todo.pop_front(); } t.ok = checkPass(t.pass, t.saved); t.pass.assign(t.pass.size(), 0); { std::lock_guard<std::mutex> l(mu); done.push_back(t); } net.wake(); } });
     return true;
 }
 bool Site::listen(std::string* err) { return net.listen(opt.host, opt.port, err); }
 void Site::step(int ms) {
-    net.poll(more ? mmin(ms, 20) : ms); std::deque<Try> d; { std::lock_guard<std::mutex> l(mu); d.swap(done); } for (auto& t : d) answer(t);
+    net.poll(more || !waits.empty() || !late.empty() ? mmin(ms, 20) : ms); std::vector<Try> d; d.swap(late); { std::lock_guard<std::mutex> l(mu); if (!done.empty()) busy = false; d.insert(d.end(), done.begin(), done.end()); done.clear(); } for (auto& t : d) if (!answer(t)) late.push_back(t); next(); again();
     const f64 now = nowSec(); if (now - tidied > 3600) { tidied = now; st.tidy((i64)time(nullptr)); } if (more || now - shrunk > 5) { shrunk = now; more = st.shrink(200); }      // 一次最多還 200 頁（3 MB）：大的場景刪掉也不會讓別人等
+}
+// 剛剛因為資料庫被別的程式占著（例如正在 add、restore）而沒做成的：過一會兒再做一次。別的訪客完全不用等
+void Site::again() {
+    const f64 now = nowSec(); for (size_t i = 0; i < waits.size();) {
+        Wait& w = waits[i]; if (now < w.next) { i++; continue; } HttpResponse r; st.db.busy = false; const Visit v = visit(w.q); head(r, "Referrer-Policy", "same-origin"); try { api(w.q, r, v); } catch (const std::exception& e) { LOG("✗ 沒料到的錯誤（%s）：%s", w.q.path.c_str(), e.what()); r = HttpResponse(); r.status = 500; r.body = "網站出錯了"; } if (st.db.busy && now < w.until && !r.later) { w.next = nowSec() + 0.1; i++; continue; } if (!r.later) net.reply(w.q.conn, r); waits.erase(waits.begin() + (long)i);
+    }
 }
 
 // ── 誰來的 ──
 std::string Site::cookie(const HttpRequest& q) { const std::string c = q.header("cookie"), k = std::string(COOKIE) + "="; for (size_t i = 0; i < c.size();) { while (i < c.size() && (c[i] == ' ' || c[i] == ';')) i++; const size_t e = mmin(c.find(';', i), c.size()); if (c.compare(i, k.size(), k) == 0) { const std::string v = c.substr(i + k.size(), e - i - k.size()); return v.size() == 64 ? v : ""; } i = e; } return ""; }
 Site::Visit Site::visit(const HttpRequest& q) {
-    Visit v; v.ip = q.peer; v.host = q.header("host"); if (starts(q.peer, "127.")) {      // 從這台機器連來的才相信這兩個標頭：那是我們自己的反向代理（Caddy、nginx、tailscale serve）加的，別人加的不算
-        const std::string f = q.header("x-forwarded-for"); const size_t c = f.rfind(','); std::string ip = f.substr(c == std::string::npos ? 0 : c + 1); while (!ip.empty() && ip[0] == ' ') ip.erase(0, 1); if (!ip.empty() && ip.size() < 64) v.ip = ip; v.https = q.header("x-forwarded-proto") == "https"; }
+    Visit v; v.ip = q.client; v.https = q.https; v.host = q.header("host");      // 訪客的位址、是不是 https：從自己的代理來的，http.cpp 已經照標頭看過；其他的一律看連線本身
+    if (!told && net.proxy.empty() && starts(q.peer, "127.") && !q.header("x-forwarded-for").empty()) { told = true; LOG("提醒：前面好像有反向代理，但是沒有加 --proxy，所以每個訪客看起來都是同一個位址：有人猜錯密碼，大家都會被擋。請照 README 加上 --proxy"); }
+    if (!told && !net.proxy.empty() && q.peer == net.proxy && q.header("x-forwarded-for").empty()) { told = true; LOG("提醒：代理送來的要求裡沒有 X-Forwarded-For，分不出誰是誰。請照 README 檢查代理的設定"); }
     if (starts(opt.url, "https://")) v.https = true; bool ok = !v.host.empty() && v.host.size() < 256; for (char c : v.host) ok &= isalnum((u8)c) || strchr(".-:[]_", c); if (!ok) v.host.clear(); v.base = !opt.url.empty() ? opt.url : v.host.empty() ? "" : (v.https ? "https://" : "http://") + v.host; v.admin = st.logged(cookie(q), (i64)time(nullptr)); return v;
 }
 // 修改的請求：要是自己的頁面送的。別的網站可以讓瀏覽器送出請求，但改不了 Origin，也加不了自訂的標頭
 bool Site::sameSite(const HttpRequest& q, const Visit& v) { const std::string o = q.header("origin"), f = q.header("sec-fetch-site"); const size_t k = o.find("://"); return q.header("x-i2m") == "1" && (f.empty() || f == "same-origin") && k != std::string::npos && !v.host.empty() && o.substr(k + 3) == v.host; }
-size_t Site::bodyLimit(const HttpRequest& q) {
-    if (q.method != "POST") return 0; const bool big = q.path == "/api/upload" || starts(q.path, "/api/piece/") || starts(q.path, "/api/cover/") || starts(q.path, "/api/cams/"); if (!big) return 32768; if (!st.logged(cookie(q), (i64)time(nullptr))) return 0;
-    return q.path == "/api/upload" ? PARCEL_HEAD : starts(q.path, "/api/piece/") ? PARCEL_PIECE : starts(q.path, "/api/cover/") ? 2u << 20 : 256u << 10;
+bool Site::admit(const HttpRequest& q, size_t n, HttpResponse& no) {
+    if (!n) return true; if (q.method != "POST") { say(no, 413, "這裡不收內容"); return false; }
+    const std::string& p = q.path; const bool up = p == "/api/upload", piece = starts(p, "/api/piece/"), cover = starts(p, "/api/cover/"), cams = starts(p, "/api/cams/"); if ((up || piece || cover || cams) && !st.logged(cookie(q), (i64)time(nullptr))) { say(no, st.db.busy ? 503 : 401, st.db.busy ? "資料庫正在忙，等一下再試" : "請先登入"); return false; }
+    const size_t most = up ? PARCEL_HEAD : piece ? PARCEL_PIECE : cover ? 2u << 20 : cams ? 256u << 10 : 32768; if (n <= most) return true; say(no, 413, up ? "這個檔案的目錄太大了" : piece ? "這一包太大了（一包最多 4 MB）" : cover ? "封面太大了（最多 2 MB）" : cams ? "鏡頭檔太大了（最多 256 KB）" : "送來的內容太大了"); return false;
 }
 
 // ── 網址 ──
 void Site::handle(const HttpRequest& q, HttpResponse& r) {
-    const std::string& p = q.path; const Visit v = visit(q); head(r, "Referrer-Policy", "same-origin"); if (v.host.empty() && !q.header("host").empty()) { r.status = 400; r.body = "網址不對"; return; } if (starts(p, "/api/")) return api(q, r, v); if (q.method != "GET" && q.method != "HEAD") { r.status = 405; head(r, "Allow", "GET, HEAD"); r.body = "這裡只能看"; return; }
-    auto fixed = [&](const std::string& tag) { head(r, "ETag", tag); head(r, "Cache-Control", "public, max-age=31536000, immutable"); if (sameTag(q.header("if-none-match"), tag)) { r.status = 304; r.data.reset(); r.body.clear(); } };      // 網址帶內容的雜湊：內容永遠不會變，瀏覽器不用再問
-    if (starts(p, "/p/")) {
-        const std::string h = p.substr(3); if (!goodPiece(h) || !(r.data = st.piece(h))) { r.status = 404; r.body = "沒有這一包"; head(r, "Cache-Control", "no-store"); return; } r.type = "application/octet-stream"; head(r, "Content-Security-Policy", "default-src 'none'; sandbox"); head(r, "Cross-Origin-Resource-Policy", "same-origin"); return fixed("\"" + h + "\"");
-    }
-    if (starts(p, "/cover/")) {                                              // 只當圖片送；內容真的是圖片才送
-        const std::string h = p.substr(7); const char* t = nullptr; if (!goodPiece(h) || !(r.data = st.piece(h)) || !(t = pictureType(*r.data))) { r.data.reset(); r.status = 404; r.body = "沒有這張圖"; head(r, "Cache-Control", "no-store"); return; } r.type = t; head(r, "Content-Security-Policy", "default-src 'none'; sandbox"); return fixed("\"" + h + "\"");
-    }
+    st.db.busy = false; const std::string& p = q.path; const Visit v = visit(q); head(r, "Referrer-Policy", "same-origin"); if (v.host.empty() && !q.header("host").empty()) { r.status = 400; r.body = "網址不對"; return; } if (starts(p, "/api/")) {
+        api(q, r, v); if (st.db.busy && !r.later && waits.size() < 64) { r = HttpResponse(); r.later = true; const f64 now = nowSec(); waits.push_back({q, now + 0.05, now + patience}); } return; }      // 資料庫正被別的程式占著：先放著，過一會兒再做
+    if (q.method != "GET" && q.method != "HEAD") { r.status = 405; head(r, "Allow", "GET, HEAD"); r.body = "這裡只能看"; return; }
+    if (starts(p, "/p/")) return file(q, r, v, p.substr(3), false); if (starts(p, "/cover/")) return file(q, r, v, p.substr(7), true);
+    auto fixed = [&](const std::string& tag) { head(r, "ETag", tag); head(r, "Cache-Control", "public, max-age=31536000, immutable"); if (sameTag(q.header("if-none-match"), tag)) { r.status = 304; r.data.reset(); r.read = nullptr; r.body.clear(); } };      // 網址帶內容的雜湊：內容永遠不會變，瀏覽器不用再問
     if (starts(p, "/engine/")) {
-        std::string h = p.substr(8); if (h.size() == 29 && h.compare(24, 5, ".wasm") == 0) h.resize(24); if (!goodPiece(h) || !(r.data = st.engine(h))) { r.status = 404; r.body = "沒有這一版的引擎，請重新載入網頁"; head(r, "Cache-Control", "no-store"); return; } r.type = "application/wasm"; head(r, "Content-Encoding", "gzip"); return fixed("\"" + h + "\"");      // 資料庫裡就是壓過的；瀏覽器邊收邊解、邊編譯
+        std::string h = p.substr(8); if (h.size() == 29 && h.compare(24, 5, ".wasm") == 0) h.resize(24); if (h == engineName) r.data = engineGz; else if (goodPiece(h) && (r.size = st.size(h, true))) r.read = [this, h](u64 at, u64 most) { return st.part(h, at, most, true); }; else { r.status = 404; r.body = "沒有這一版的引擎，請重新載入網頁"; head(r, "Cache-Control", "no-store"); return; }
+        r.type = "application/wasm"; head(r, "Content-Encoding", "gzip"); return fixed("\"" + h + "\"");      // 存的時候就壓過了；瀏覽器邊收邊解、邊編譯
     }
     if (starts(p, "/app/")) {
         const size_t k = p.find('/', 5); const auto it = files.find(k == std::string::npos ? "" : p.substr(k + 1)); if (it == files.end() || !it->second.gz) { r.status = 404; r.body = "沒有這個檔案"; return; } const Asset& a = it->second; const bool gz = q.header("accept-encoding").find("gzip") != std::string::npos; r.type = a.type; r.data = gz ? a.gz : a.raw; head(r, "Vary", "Accept-Encoding"); if (gz) head(r, "Content-Encoding", "gzip");
@@ -89,6 +99,14 @@ void Site::handle(const HttpRequest& q, HttpResponse& r) {
     if (p == "/robots.txt") { r.body = "User-agent: *\nDisallow: /admin\nDisallow: /api/\n"; return; } if (p == "/favicon.ico") { r.status = 204; head(r, "Cache-Control", "max-age=86400"); return; } return lost(r, "找不到這一頁");
 }
 
+// 場景的一包、封面。上架的場景有用到的，誰都可以拿，而且可以一直留著；只有下架的場景（或還沒傳完的）用到的，要登入才給，也不讓瀏覽器和中間的快取自己留著用
+void Site::file(const HttpRequest& q, HttpResponse& r, const Visit& v, const std::string& h, bool cover) {
+    const bool good = goodPiece(h), open = good && st.shown(h); const std::string tag = "\"" + h + "\""; const bool have = open && sameTag(q.header("if-none-match"), tag); Store::Look k; if (good && (open || v.admin) && !have) { r.size = st.size(h); if (r.size && cover) k = st.look(h); }
+    if (!have && (!r.size || (cover && !k.type))) { r.size = 0; r.status = st.db.busy ? 503 : 404; r.body = cover ? "沒有這張圖" : "沒有這一包"; head(r, "Cache-Control", "no-store"); return; }
+    r.type = cover ? k.type ? k.type : "image/jpeg" : "application/octet-stream"; head(r, "Content-Security-Policy", "default-src 'none'; sandbox"); if (!cover) head(r, "Cross-Origin-Resource-Policy", "same-origin"); head(r, "ETag", tag); head(r, "Cache-Control", open ? "public, max-age=31536000, immutable" : "private, no-cache"); if (!open) head(r, "Vary", "Cookie");
+    if (have || sameTag(q.header("if-none-match"), tag)) { r.status = 304; return; } r.read = [this, h](u64 at, u64 most) { return st.part(h, at, most); };      // 要送才去拿：HEAD 不拿，只要一段的只拿那一段
+}
+
 // ── 頁面 ──
 std::string Site::tpl(const char* name) { const auto it = files.find(name); return it == files.end() || !it->second.raw ? "" : *it->second.raw; }
 void Site::page(HttpResponse& r, const std::string& html, bool mine, bool play) {
@@ -97,11 +115,11 @@ void Site::page(HttpResponse& r, const std::string& html, bool mine, bool play) 
 std::string Site::meta(const Visit& v, const std::string& title, const std::string& about, const std::string& path, const std::string& cover, const char* css) {
     std::string h = "<meta charset=\"utf-8\">\n<title>" + esc(title) + "</title>\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"theme-color\" content=\"#171715\">\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"/app/" + ver + "/icon.svg\">\n<link rel=\"stylesheet\" href=\"/app/" + ver + "/" + css + "\">\n"; if (path.empty()) return h;
     auto m = [&](const char* k, const char* n, const std::string& x) { if (!x.empty()) h += std::string("<meta ") + k + "=\"" + n + "\" content=\"" + esc(x) + "\">\n"; }; std::string one = about; for (char& c : one) if (c == '\n') c = ' '; const std::string name = st.get("name"); m("name", "description", one); m("property", "og:type", "website"); m("property", "og:site_name", name.empty() ? "走進場景" : name); m("property", "og:title", title); m("property", "og:description", one);
-    if (!v.base.empty()) { m("property", "og:url", v.base + path); h += "<link rel=\"canonical\" href=\"" + esc(v.base + path) + "\">\n"; } if (!cover.empty() && !v.base.empty()) { int w = 0, t = 0; const auto d = st.piece(cover); if (d && pictureType(*d, &w, &t)) { m("property", "og:image", v.base + "/cover/" + cover); m("property", "og:image:width", std::to_string(w)); m("property", "og:image:height", std::to_string(t)); m("property", "og:image:alt", title); } } m("name", "twitter:card", cover.empty() ? "summary" : "summary_large_image"); return h;
+    if (!v.base.empty()) { m("property", "og:url", v.base + path); h += "<link rel=\"canonical\" href=\"" + esc(v.base + path) + "\">\n"; } if (!cover.empty() && !v.base.empty()) { const Store::Look k = st.look(cover); if (k.type) { m("property", "og:image", v.base + "/cover/" + cover); m("property", "og:image:width", std::to_string(k.w)); m("property", "og:image:height", std::to_string(k.h)); m("property", "og:image:alt", title); } } m("name", "twitter:card", cover.empty() ? "summary" : "summary_large_image"); return h;
 }
 void Site::home(HttpResponse& r, const Visit& v) {
-    std::string cards, cover; size_t n = 0; for (auto& s : st.scenes()) { if (s.hidden) continue; if (cover.empty()) cover = s.cover; const std::string pic = s.cover.empty() ? "<span class=\"blank h" + std::to_string(hue(s.id)) + "\" aria-hidden=\"true\"></span>" : "<img src=\"/cover/" + s.cover + "\" alt=\"\" width=\"1200\" height=\"675\"" + (n ? " loading=\"lazy\"" : " fetchpriority=\"high\" decoding=\"sync\"") + ">";
-        cards += "<li><a href=\"/s/" + s.id + "\"><span class=\"pic\">" + pic + "</span><span class=\"txt\"><strong>" + esc(s.title) + "</strong>" + (s.about.empty() ? "" : "<span class=\"about\">" + esc(s.about) + "</span>") + "<small>" + lengthText(s.seconds) + "<i></i>" + sizeText(s.bytes) + "</small></span></a></li>\n"; n++; }
+    std::string cards, cover; size_t n = 0; for (auto& s : st.scenes()) { if (s.hidden) continue; if (cover.empty()) cover = s.cover; const std::string pic = s.cover.empty() ? "<span class=\"blank h" + std::to_string(hue(s.id)) + "\" aria-hidden=\"true\"></span>" : "<img src=\"/cover/" + esc(s.cover) + "\" alt=\"\" width=\"1200\" height=\"675\"" + (n ? " loading=\"lazy\"" : " fetchpriority=\"high\" decoding=\"sync\"") + ">";
+        cards += "<li><a href=\"/s/" + esc(s.id) + "\"><span class=\"pic\">" + pic + "</span><span class=\"txt\"><strong>" + esc(s.title) + "</strong>" + (s.about.empty() ? "" : "<span class=\"about\">" + esc(s.about) + "</span>") + "<small>" + lengthText(s.seconds) + "<i></i>" + sizeText(s.bytes) + "</small></span></a></li>\n"; n++; }
     const std::string name = st.get("name"), about = st.get("about"); page(r, fillPage(tpl("home.html"), {{"head", meta(v, name.empty() ? "走進場景" : name, about, "/", cover, "home.css")}, {"name", name.empty() ? "走進場景" : name}, {"about", about}, {"cards", cards.empty() ? "" : "<ul class=\"scenes" + std::string(n == 1 ? " one" : "") + "\">\n" + cards + "</ul>"}, {"empty", n ? "" : tpl("empty.html")}}), false);
 }
 void Site::scene(HttpResponse& r, const Visit& v, const std::string& id) {
@@ -109,7 +127,7 @@ void Site::scene(HttpResponse& r, const Visit& v, const std::string& id) {
     // 一開始就全部去拿，不要一層一層才發現還缺哪個：程式用 modulepreload；引擎和第一眼要用的前幾包，由 scene.html 開頭那一段先去拿（WebKit 會把 <link rel=preload> 的東西再抓一次，所以不用）
     std::string pre; const std::string app = "/app/" + ver + "/"; for (auto& f : files) if (f.second.type == mimeType("a.mjs") && f.first != "admin.mjs" && f.first != "parcel.mjs") pre += "<link rel=\"modulepreload\" href=\"" + app + f.first + "\">\n";
     Json c = Json::obj(), first = Json::arr(); for (size_t i = 0; i < s->first.size() && i < 12; i++) first.push(Json(s->first[i])); c.set("id", Json(s->id)); c.set("title", Json(s->title)); c.set("engine", Json(enginePath)); c.set("first", first); c.set("admin", Json(v.admin)); c.set("hidden", Json(s->hidden));
-    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + s->cover + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin, true);
+    page(r, fillPage(tpl("scene.html"), {{"head", meta(v, s->title, s->about, "/s/" + s->id, s->cover, "walk.css")}, {"css", app + "site.css"}, {"preload", pre}, {"title", s->title}, {"poster", s->cover.empty() ? "" : "<img class=\"poster\" src=\"/cover/" + esc(s->cover) + "\" alt=\"\">"}, {"config", inScript(c.dump())}, {"list", inScript(s->list)}, {"player", app + "player.mjs"}}), v.admin, true);
 }
 void Site::admin(HttpResponse& r, const Visit& v) {
     const bool set = !st.get("pass").empty(), open = !v.https && !starts(v.host, "127.0.0.1") && !starts(v.host, "localhost"); const char* t = !set ? "setup.html" : v.admin ? "admin.html" : "login.html";
@@ -120,11 +138,20 @@ void Site::lost(HttpResponse& r, const std::string& what) { page(r, fillPage(tpl
 // ── 登入 ──
 void Site::login(const HttpRequest& q, HttpResponse& r, const Visit& v) {
     const std::string saved = st.get("pass"); if (saved.empty()) return say(r, 409, "還沒有設定密碼。請在伺服器上執行 img2movie-site passwd"); const f64 now = nowSec(), w = guard.wait(v.ip, now); if (w > 0) { head(r, "Retry-After", std::to_string((int)w + 1)); return say(r, 429, w > 90 ? "錯太多次了，請等 " + std::to_string((int)(w / 60) + 1) + " 分鐘再試" : "錯太多次了，請等 " + std::to_string((int)w + 1) + " 秒再試"); }
-    if (q.body.empty() || q.body.size() > 1024) return say(r, 401, "密碼不對"); { std::lock_guard<std::mutex> l(mu); if (todo.size() >= 4) { head(r, "Retry-After", "2"); return say(r, 503, "很多人同時在登入，等幾秒再試"); } guard.miss(v.ip, now); Try t; t.conn = q.conn; t.pass = q.body; t.saved = saved; t.ip = v.ip; t.https = v.https; todo.push_back(t); } cv.notify_one(); r.later = true;
+    if (q.body.empty() || q.body.size() > 1024) return say(r, 401, "密碼不對"); auto full = [&](HttpResponse& x) { head(x, "Retry-After", "2"); say(x, 503, "很多人同時在登入，等幾秒再試"); };
+    const std::string me = netOf(v.ip), ring = netOf(v.ip, true); size_t mine = 0; for (auto& t : line) mine += netOf(t.ip) == me; if (mine >= 2) return full(r); guard.miss(v.ip, now);      // 先記一次錯，對了才清掉
+    if (line.size() >= LINE) {                                                // 排滿了：錯最多次的那個先離開；最多的就是自己，或大家一樣，就是自己不排
+        auto worst = std::max_element(line.begin(), line.end(), [&](const Try& a, const Try& b) { return guard.rank(a.ip) < guard.rank(b.ip); }); const bool out = guard.rank(worst->ip) > guard.rank(v.ip); guard.undo(out ? worst->ip : v.ip); if (!out) return full(r); HttpResponse x; full(x); net.reply(worst->conn, x); line.erase(worst); }
+    Try t; t.conn = q.conn; t.pass = q.body; t.saved = saved; t.ip = v.ip; t.https = v.https; t.turn = turns[ring] = mmax(turn, turns[ring]) + 1; line.push_back(std::move(t)); if (turns.size() > 1000) for (auto it = turns.begin(); it != turns.end();) it = it->second <= turn ? turns.erase(it) : std::next(it); r.later = true; next();
 }
-void Site::answer(Try& t) {
-    HttpResponse r; if (!t.ok) { LOG("登入失敗（%s）", t.ip.c_str()); say(r, 401, "密碼不對"); net.reply(t.conn, r); return; } guard.good(t.ip); const std::string token = hexOf(randomBytes(32)); if (!st.login(token, (i64)time(nullptr) + STAY)) { say(r, 500, "登入存不進資料庫"); net.reply(t.conn, r); return; }
-    LOG("登入（%s）", t.ip.c_str()); say(r, 200, ""); head(r, "Set-Cookie", std::string(COOKIE) + "=" + token + "; Path=/; Max-Age=" + std::to_string(STAY) + "; HttpOnly; SameSite=Strict" + (t.https ? "; Secure" : "")); net.reply(t.conn, r);
+// 換下一個去算：輪數最小的先，一樣就先到的先。同一圈位址的人一輪只排一個，所以一個人送再多，別人最多等他一個
+void Site::next() {
+    line.erase(std::remove_if(line.begin(), line.end(), [this](const Try& t) { return !net.find(t.conn); }), line.end()); if (busy || line.empty()) return; const auto it = std::min_element(line.begin(), line.end(), [](const Try& a, const Try& b) { return a.turn < b.turn; }); turn = it->turn; busy = true; { std::lock_guard<std::mutex> l(mu); todo.push_back(std::move(*it)); } line.erase(it); cv.notify_one();
+}
+bool Site::answer(Try& t) {      // 算好了。回 false：資料庫正被占著，等一下再存一次
+    HttpResponse r; if (!t.ok) { LOG("登入失敗（%s）", t.ip.c_str()); say(r, 401, "密碼不對"); net.reply(t.conn, r); return true; } const std::string token = hexOf(randomBytes(32)); const int code = st.login(token, (i64)time(nullptr) + STAY, t.saved); if (code == 503) { const f64 now = nowSec(); if (!t.until) t.until = now + patience; if (now < t.until) return false; }
+    if (code != 401) guard.good(t.ip); if (code != 200) { say(r, code, code == 401 ? "密碼剛剛換過了，請用新的密碼登入" : code == 503 ? "資料庫正在忙，等一下再試" : "登入存不進資料庫"); net.reply(t.conn, r); return true; }
+    LOG("登入（%s）", t.ip.c_str()); say(r, 200, ""); head(r, "Set-Cookie", std::string(COOKIE) + "=" + token + "; Path=/; Max-Age=" + std::to_string(STAY) + "; HttpOnly; SameSite=Strict" + (t.https ? "; Secure" : "")); net.reply(t.conn, r); return true;
 }
 
 // ── 修改 ──
@@ -141,7 +168,7 @@ void Site::api(const HttpRequest& q, HttpResponse& r, const Visit& v) {
         return say(r, 404, "沒有這個功能");
     }
     if (q.method != "POST") { head(r, "Allow", "GET, POST"); return say(r, 405, "不能這樣用"); } if (!sameSite(q, v)) return say(r, 403, "這個請求不是從這個網站的頁面送出來的"); if (p == "login") return login(q, r, v); if (!v.admin) return say(r, 401, "請先登入");
-    if (p == "logout") { st.logout(cookie(q)); head(r, "Set-Cookie", std::string(COOKIE) + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"); return end(); }
+    if (p == "logout") { if (!st.logout(cookie(q))) return say(r, st.db.busy ? 503 : 500, "登出沒有成功（資料庫正在忙），你還是登入的狀態。等一下再按一次"); head(r, "Set-Cookie", std::string(COOKIE) + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"); return end(); }
     const size_t k = p.find('/'); const std::string what = p.substr(0, k), id = k == std::string::npos ? "" : p.substr(k + 1);
     if (what == "piece") { why = st.put(id, q.body, &code); return end(); } if (what == "cover") { why = st.cover(id, q.body, &code); return end(); }
     if (what == "upload" && id.empty()) {
