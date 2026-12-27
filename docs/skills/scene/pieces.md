@@ -121,7 +121,7 @@
 ## 現成的
 
 - **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
-- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（`kind`：clover、nettle、dock、buttercup、umbel）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`。
+- **植物**：`tree`（`height`、`spread`、`firstBranch`、`leafSize`、`droop`）、`bush`、`fern`、`grass`（一叢：`height`、`radius`、`blades`、`seedheads`）、`herb`（小草花，`kind`：clover 三葉、nettle 直立、dock 大葉、buttercup 黃花、umbel 小白花；花的顏色用 `"petal": "自己的材質"`）、`limb`（一根枝條，伸進畫面邊緣很好用）、`trunk`（近景的粗樹幹，`path` 是曲線）。葉子的顏色改材質 `leaf`、`grass`、`fern`，或用 `"leaf": "自己的材質"` 只改這一棵；`leafShape` 0 尖的、1 五裂、2 長的、3 圓的。
 - **長在別的東西上**：`ivy`（藤蔓）、`moss`（青苔絨毛）用 `on` 寫長在哪些 `id` 上；`paving` 沿 `paths` 的一條路鋪石板（要有 `ground`）；`litter` 撒落葉和細枝。這四種在 `place` 裡只寫 `{ "model": 名稱 }`，不寫 `at`。完整的例子都在 `films/ruins`。
 
 ## 材質
@@ -153,7 +153,7 @@
 ```
 
 - `floor: true`：台階、樓梯、平台、木板、橋、人行道。沒寫的話，走路線的人會從裡面穿過去。
-- 同一個模型擺很多個很省：一個模型擺 200 次，資料只有一份。所以窗戶、樹、石頭都做 2–3 種，用 `seed`、`scale`、`turn` 變化。
+- 同一個模型擺很多個很省：一個模型擺 200 次，資料只有一份。所以窗戶、樹、石頭都做 2–3 種，用 `seed`、`turn`、`scale`（可以寫三個數字 `[寬, 高, 深]`：一塊石板拉成各種大小）、`tint`（整件再乘一個顏色：`"#d8d0c0"`，同一種石頭有深有淺）變化。
 - `repeat` 排整齊的：一排 `{ "count", "step" }`，一片再加 `{ "rows", "rowStep" }`，一圈 `{ "ring": 8, "radius": 1.2 }`（正面朝外）；每一份多轉幾度寫 `turn`。`step` 是世界的方向和公尺，不會跟著 `turn`、`scale` 變。
 
 **大量撒**（草、樹、石頭、落葉）：
@@ -177,6 +177,9 @@
 | `minDist` | 彼此至少離多遠：樹、大石頭一定要寫 |
 | `avoid`、`avoidPath` | 不要長的地方：`[[x, z, 半徑]]`、`{ 路線: 公尺 }`。**鏡頭經過的地方一定要避開** |
 | `on`、`height` | 長在別的東西上（牆頭的草）：`"on": ["石牆"], "height": [2, 4]` |
+| `gaps` | 只長在這些東西的縫裡（石板縫的草）：`"gaps": ["石板路"]` |
+| `clear` | 上方 3 公尺內有這些東西的地方不長（椅子、屋簷底下）：`"clear": ["長椅"]` |
+| `scale`、`tint` | 隨機的大小、深淺，各寫一個範圍：`"scale": [0.7, 1.3], "tint": [0.8, 1]` |
 | `align`、`tilt`、`sink` | 跟著坡度歪多少（樹寫 0）、隨機歪幾度、埋進去多深 |
 | `seed` | 換一種排法 |
 

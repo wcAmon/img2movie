@@ -20,13 +20,16 @@
 
 ```sh
 img2movie new films/名字 --ref 圖.jpg                    # 開一部新片：建好資料夾和一份可以拍的 film.json
+img2movie camera 圖.jpg --tall "490,700,415,1.75; …"     # 對鏡頭：圖上量幾樣東西（x,腳底y,頂端y,公尺），算出鏡頭和每樣東西的位置
 img2movie palette 圖.jpg --at "0.2,0.6 0.7,0.3"          # 讀圖上的顏色
 img2movie check film.json                                # 哪裡寫錯；「沒有用到的欄位」多半是拼錯
-img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西
+img2movie check film.json --motion                       # 再量每個人的動作：打滑、突然跳一下、懸空、穿過東西；列出從哪裡走到哪裡
+img2movie check film.json --at "2 4.5"                   # 第幾秒每個角色在哪裡、面向哪裡、頭手腳在哪裡（不算圖，很快）
 img2movie look film.json --t 3 --compare                 # 算一格，和參考圖並排，印出 4×3 格的亮度和顏色
 img2movie look film.json --t 3 --quick                   # 只模擬那一刻附近（快；布料樣子和正式的略有不同）
 img2movie look film.json --t 3 --pick "0.5,0.4"          # 畫面這一點在世界哪裡、是什麼東西
-img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角
+img2movie look film.json --t "0 2 4 6" --sheet           # 好幾個時刻拼成一張（不寫 --sheet 就一個時刻一張）
+img2movie look film.json --t 3 --cam 3,2,5,0,1,0,40      # 換機位：位置、看哪裡、視角。--cam 可以寫好幾次，一次看好幾個地方
 img2movie look film.json --t 3 --on 阿明.hand.R --dist 0.7 --fov 25      # 鏡頭對準角色身上的一點（--turn、--pitch 繞著它轉）
 img2movie look film.json --set sky.elevation=20          # 試參數，不改檔案；陣列用 id 或第幾個："actors.阿明.height=1.7"
 img2movie look film.json --actors none                   # 不載入角色（快）；或 --actors id,id
@@ -68,7 +71,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 - `sky`：`azimuth`（太陽方位，0 是 −Z、90 是 +X）、`elevation`、`sunPower`、`skyPower`、`haze`、`sunTint`、`clouds`（0–1）、`puffy`（積雲）、`stars`。自訂顏色用 `zenith`、`horizon`、`ground`、`glow`。
 - `fog`：`density`（離 d 公尺剩 e^(−density×d) 的顏色）、`maxDist`（超過就不再變淡，預設 80）、`height`、`color`、`forward`（光束感）。
-- `grade`：`exposure`（倍數，預設 0.2；戶外多半 0.5–0.9）、`contrast`、`saturation`、`warmth`、`bloom`、`vignette`、`grain`。
+- `grade`：`exposure`（倍數，預設 0.2；戶外多半 0.5–0.9）、`contrast`（1 是電影底片的樣子，鮮豔的顏色會變淡；插畫 1.25 起）、`saturation`、`warmth`、`tint`、`lift`、`gain`（暗部加、亮部乘的 `[r, g, b]`）、`bloom`、`vignette`、`grain`。
 - `wind`：`dir`、`strength`、`gust`、`speed`。植物、頭髮、布都會動。
 
 夜景：`"sky": {"zenith":[0.010,0.016,0.040],"horizon":[0.030,0.038,0.070],"ground":[0.004,0.005,0.008],"stars":1,"azimuth":20,"elevation":26,"sunPower":0.012,"sunTint":[0.6,0.75,1.0]}`、`exposure` 1.0、燈的 `power` 7–9。見 `examples/night`。
@@ -96,7 +99,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 ### 擺放
 
-`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。`repeat: { "count": 6, "step": [0, 0, 5] }` 排成一排，加 `rows`、`rowStep` 是一片，`{ "ring": 8, "radius": 1.2 }` 是一圈。大量撒植物的寫法見 `films/ruins/film.json`。
+`place`：`{ "model": 名稱, "at": [x, y, z], "turn": 度, "scale": 1, "id": 名字 }`。`scale` 可以寫 `[寬, 高, 深]`，`"tint": "#d8d0c0"` 整件再乘一個顏色。`floor: true` 表示腳可以踩在上面（台階、樓梯、平台、木板都要寫，走路線的人才會走上去，不然會穿過去）。`repeat: { "count": 6, "step": [0, 0, 5] }` 排成一排，加 `rows`、`rowStep` 是一片，`{ "ring": 8, "radius": 1.2 }` 是一圈。大量撒植物的寫法見 `films/ruins/film.json`。
 藤蔓、苔蘚、鋪石是「世界模型」：直接用 `on` 指定長在哪些 `id` 上，不必擺。
 
 ### 角色
@@ -130,7 +133,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
 
 ### 燈
 
-`"lights": [{ "at": [0, 2.4, 0], "color": "#ffd9a0", "power": 8, "radius": 0.05 }]`，最多 16 盞。`at` 可以是 `{ "of": "角色", "offset": […] }`；`spot`＋`look` 是聚光燈；`flicker` 是火光。要看得見燈泡本身，另外放一個 `light` 材質的小球。
+`"lights": [{ "at": [0, 2.4, 0], "color": "#ffd9a0", "power": 8, "radius": 0.05 }]`，最多 16 盞。`at` 可以是 `{ "of": "角色", "offset": […] }`；`spot`＋`look` 是聚光燈；`flicker` 是火光。要看得見燈泡本身，另外放一個 `light` 材質的小球；它有多亮是材質的 `x1`（預設 8，夜景用；白天 2–3 就夠，再高整顆是白的）。
 
 ### 鏡頭
 
@@ -140,7 +143,7 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   { "t": 5, "at": { "of": "阿明", "offset": [1, 1.5, 3] }, "look": "阿明.head", "fov": 30 } ] } ]
 ```
 
-`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ "of": "阿明", "offset": [右, 高, 前] }` 就是跟拍；加 `"mark": "hand.R"` 是跟著身上的那一點。人臉用 15–30 度、離 2 公尺以上比較好看。
+`fov` 是垂直視角。`fstop` 越小背景越糊。位置寫成 `{ "of": "阿明", "offset": [右, 高, 前] }` 就是跟拍；加 `"mark": "hand.R"` 是跟著身上的那一點。每一格還可以寫 `roll`（鏡頭歪幾度）、`exposure`（乘上整部的曝光：從暗處走到亮處）。人臉用 15–30 度、離 2 公尺以上比較好看。
 
 播放器（`play`）和走得進去的頁面（`walk`）裡也能擺鏡頭：自由移動、加鏡頭點、存檔（在 `cameras/`），再用 `render --shots 檔案` 輸出，或把內容貼進 `shots`。
 
