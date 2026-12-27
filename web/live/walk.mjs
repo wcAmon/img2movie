@@ -111,7 +111,8 @@ export async function open({ early = {}, files = { engine: first(() => early.eng
     const m = E.me, dt = t - past, went = Math.hypot(m.footX - foot[0], m.footZ - foot[1]), want = Math.hypot(m.vx, m.vz) * dt / 1000; past = t; foot = [m.footX, m.footZ]; shove = P.mode === 1 && dt < 250 && want > dt / 1000 && went < want / 4 ? shove + dt : 0;
     if (shove > 900 && told < 2) { told++; shove = -8000; tell(touch ? "這裡走不過去。換成「自由飛」就可以飛過去" : "這裡走不過去。按 3 可以改成用飛的"); }
   };
-  const frame = (t) => { if (lost) return; requestAnimationFrame(frame); if (rejoin) rejoin(); const b = X.frame(t); began = true; if (b) paint(b); if (told < 2) blocked(t); };
+  let soon = 0; const more = () => { soon = lost || document.hidden || !X.more() ? 0 : setTimeout(more, 2); };      // 停下來慢慢變細的時候：兩格中間也去問上一張畫完了沒有
+  const frame = (t) => { if (lost) return; requestAnimationFrame(frame); if (rejoin) rejoin(); const b = X.frame(t); began = true; if (b) paint(b); if (P.fine && !soon) soon = setTimeout(more, 2); if (told < 2) blocked(t); };
   layout(); listing(); X.start(Math.min(back ? back.t : +opt.get("t") || at0, Math.max(0, M.seconds - 0.05)), +(opt.get("rest") ?? 10) * 60, back ? 0 : Math.max(0, ASK.indexOf(opt.get("m"))));      // ?rest=幾分鐘：沒有人碰就自己暫停；0：不停
   if (back) {                                                                  // 回到剛才的地方。繞著人看要等人物到了才行：先把鏡頭擺在一樣的位置，到了再接上去
     const go = () => { X.go(back.mode); X.pick(back.who); nums(X.me(), BODY).set(back.me); X.play(back.play); }; if (back.back) X.turnBack(); for (let i = [1, 0.5, 0.25, 0.1].indexOf(back.speed); i > 0; i--) X.nextSpeed(); X.play(back.play);
