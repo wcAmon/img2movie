@@ -213,6 +213,15 @@ TEST(w_folk, "引擎 跟著人走、繞著人看：剛開始那一眼不能被�
       r.pull(300); const D3 e = norm(D3(r.P.seen.pos.x, 0, r.P.seen.pos.z)); r.now.bone[1] = mtrs(Vec3((f32)e.x * 1.8f, 0.5f, (f32)e.z * 1.8f), Quat()); r.now.root[1].p = r.now.bone[1].col(3); const f64 mine = r.turned(); r.run(300); CHECK(fabs(r.turned() - mine) < 1, "自己拖的角度不要再換掉：%.0f → %.0f 度", mine, r.turned()); }
     { Stage r; r.person(Vec3(0, 0.5f, 0), 1.6f); r.beast(Vec3(0, 0.5f, 0), 0, r.size, true); r.P.first = lookAt(D3(0, 1.6, 4), D3(0, 1.4, 0), 40, 1); r.open(GO_ORBIT); CHECK(fabs(r.turned()) < 3 && len(r.P.seen.pos - r.head()) > 3, "傘底下是空的，不算擋住：%.0f 度、%.1f 公尺", r.turned(), len(r.P.seen.pos - r.head())); }
 }
+// 對焦點以外的一條細線，糊開以後應該是一片平滑的；疊得不夠多、每一次又只有一個點，看起來就是幾條分開的線
+TEST(w_lens, "引擎 停下來細修的景深：不管疊了幾次，糊掉的窗框都是一片，不是幾條分開的線") {
+    auto worst = [](int N, auto at) {                                         // 沿著 24 個方向看：最空的地方剩下該有的幾成（正中間八成寬的範圍；線寬是模糊圈的 6%）
+        f64 low = 1e9; for (int d = 0; d < 24; d++) { const f64 c = cos(d * PI / 24), s = sin(d * PI / 24); for (int k = -40; k <= 40; k++) { const f64 x = k / 50.0; f64 sum = 0; for (int i = 0; i < N; i++) { const LensPt p = at(i); const f64 r = fmax(p.r, 0.03), u = (x - p.x * c - p.y * s) / r; if (fabs(u) < 1) sum += 2 / (PI * r) * sqrt(1 - u * u) / N; } low = fmin(low, sum / (2 / PI * sqrt(1 - x * x))); } }
+        return low;
+    };
+    for (int n : {4, 8, 16, 32, 64, 128, 256}) { const f64 now = worst(n, lensPt), was = worst(n, [](int i) { const f64 r = sqrt(halton(i + 1, 5)), a = 2 * PI * halton(i + 1, 7); return LensPt{r * cos(a), r * sin(a), 0}; }); LOG("    疊 %d 次：最空的地方剩 %.2f（以前 %.2f）", n, now, was); CHECK(now > 0.5, "疊 %d 次還有縫：最空的地方只剩 %.2f", n, now); }
+}
+
 TEST(w_eyes, "引擎 在暗處、亮處來回換看法：調亮的曝光不會一次一次疊上去，存好的鏡頭也一樣") {
     Room r; Player& P = r.P; r.land.avg.assign(21 * 4 * 21 * 3, 1.0f); for (int k = 0; k < 21; k++) for (int y = 0; y < 4; y++) for (int i = 0; i < 9; i++) for (int e = 0; e < 3; e++) r.land.avg[(size_t)(((k * 4 + y) * 21 + i) * 3 + e)] = 0.02f;      // 左半邊是樹叢裡面，暗五十倍
     r.person(Vec3(5, 0.5f, 0), 1.6f); P.first.exposure = 2; r.open(GO_WALK); auto stand = [&](f64 x, int frames = 420) { P.me.foot = D3(x, 0.5, 0); P.me.p = D3(x, 0.5 + EYE, 0); P.me.yaw = P.me.pitch = 0; r.put(0, Vec3((f32)x, 0.5f, 0)); r.run(frames); return P.seen.exposure; };
