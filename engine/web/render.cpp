@@ -23,6 +23,7 @@ const Quality& quality(bool low) {
 
 // ── 程式：先編著色器（不必等場景），場景和人物到了再放進來 ──
 Renderer::Renderer(bool low, int debug, const Uses& u) : Q(quality(low)), uses_(u) {
+    noiseCode();
     Defs& N = defs_; if (debug) N.add("DBG", debug); if (u.gloss) N.add("GLOSS", 1).add("STEPS", Q.march).add("ENVN", Q.march > 12 ? 12 : 7); if (u.lamps) N.add("LAMPS", 1); gMatBlocks = matBlocks((size_t)u.mats); if (u.mats > 160) N.add("MATS", (int)(gMatBlocks * MATS_BLOCK));
     solidS_ = program("solid.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); for (Prog*& p : shadowKit_.solid) p = solidS_; for (int x : u.solid) if (x < 18) gbuf_.solid[x] = program("solid.vert.glsl", "solid.frag.glsl", Defs().add("KIND", x).with(N).s);
     if (u.plant) { const struct { LiveShape a, b, c; const char* d; } P[] = {{LS_LEAF7, LS_LEAF7, LS_LEAF7, "LEAF7"}, {LS_LEAF13, LS_LEAF13, LS_LEAF13, "LEAF13"}, {LS_LEAF2, LS_LEAF2, LS_LEAF2, "LEAF2"}, {LS_LEAF1, LS_LEAF1, LS_LEAF1, "LEAF1"}, {LS_PINNA, LS_PINNA, LS_PINNA, "PINNA"}, {LS_STEM, LS_STEM, LS_STEM, "STEM"}, {LS_BLADE4, LS_BLADE2, LS_BLADE1, "BLADE"}, {LS_FUZZ, LS_FUZZ, LS_FUZZ, "FUZZ"}}; for (auto& p : P) { gbuf_.plant[p.a] = gbuf_.plant[p.b] = gbuf_.plant[p.c] = program("plant.vert.glsl", "plant.frag.glsl", Defs().add(p.d, 1).with(N).s); shadowKit_.plant[p.a] = shadowKit_.plant[p.b] = shadowKit_.plant[p.c] = program("plant.vert.glsl", "none.frag.glsl", Defs().add(p.d, 1).add("SHADOW", 1).s); } }
@@ -42,9 +43,11 @@ void Renderer::people() {
     castS_ = program(vs, "none.frag.glsl", Defs().add("SHADOW", 1).s); slabP_ = program(vs, "slab.frag.glsl", Defs().add("SHADOW", 1).add("SLAB", 1).s); fillP_ = F("fill.frag.glsl"); const bool big = Q.under > 64; underP_ = F("under.frag.glsl", Defs().add("DIRS", big ? 32 : 20).add("STEPS", big ? 24 : 16)); glowP_ = F("glow.frag.glsl"); if (!uses_.hair) return;
     hairPt_ = F("hairpt.frag.glsl"); hair_ = program("hair.vert.glsl", "hair.frag.glsl", N.s); hairS_ = program("hair.vert.glsl", "none.frag.glsl", Defs().add("SHADOW", 1).s); veilP_ = program("hair.vert.glsl", "veil.frag.glsl", Defs().add("SHADOW", 1).add("VEIL", 1).s); who_ = program("hair.vert.glsl", "who.frag.glsl", Defs().add("SHADOW", 1).add("WHO", 1).s);
 }
-std::vector<Prog*> Renderer::programs(bool castToo) const {
-    std::vector<Prog*> v; auto add = [&](Prog* p) { if (p && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p); }; if (castToo) { for (Prog* p : castK_) add(p); for (Prog* p : castZ_) add(p); for (Prog* p : {lining_, moving_.tint, moving_.add, moving_.solid, moving_.back, castS_, slabP_, fillP_, underP_, glowP_, hairPt_, hair_, hairS_, veilP_, who_}) add(p); return v; }
-    add(solidS_); for (Prog* p : gbuf_.solid) add(p); for (Prog* p : {still_.tint, still_.add, still_.solid, still_.back, env_}) add(p); for (Prog* p : gbuf_.plant) add(p); for (Prog* p : shadowKit_.plant) add(p); for (Prog* p : {far_, ao_, fog_, light_, taa_, acc_, dofa_, doft_, dofg_, dofu_, down_, up_, post_, probe_}) add(p); return v;
+std::vector<Prog*> Renderer::programs(Want w, const Stage* s) const {
+    std::vector<Prog*> v; auto add = [&](Prog* p) { if (p && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p); }; if (w == CAST) { for (Prog* p : castK_) add(p); for (Prog* p : castZ_) add(p); for (Prog* p : {lining_, moving_.tint, moving_.add, moving_.solid, moving_.back, castS_, slabP_, fillP_, underP_, glowP_, hairPt_, hair_, hairS_, veilP_, who_}) add(p); return v; }
+    u32 has = s ? 0 : ~0u; if (s) for (auto& m : s->S.models) { const u8* c = m.classes; auto on = [&](LiveKind k, std::initializer_list<LiveShape> l) { if (c[k]) for (LiveShape x : l) has |= 1u << x; }; on(LK_LEAF, {LS_LEAF7, LS_LEAF2, LS_LEAF1}); on(LK_IVY, {LS_LEAF13, LS_LEAF7, LS_LEAF2, LS_LEAF1}); on(LK_PINNA, {LS_PINNA, LS_LEAF2, LS_LEAF1}); on(LK_STEM, {LS_STEM}); on(LK_BLADE, {LS_BLADE4}); on(LK_FUZZ, {LS_FUZZ}); }
+    auto plants = [&](const Kit& k) { for (int i = 1; i < LS_COUNT; i++) if (has >> i & 1) add(k.plant[i]); }; if (w != FIRST) { add(solidS_); plants(shadowKit_); } if (w == DARK) return v;
+    plants(gbuf_); if (w == REST) { add(acc_); add(probe_); return v; } for (Prog* p : gbuf_.solid) add(p); for (Prog* p : {still_.tint, still_.add, still_.solid, still_.back, env_, far_, ao_, fog_, light_, taa_, dofa_, doft_, dofg_, dofu_, down_, up_, post_}) add(p); return v;
 }
 
 // ── 太陽的影子圖 ── 太陽不動，所以只畫一次；三角形很多，每一格畫一小份（一口氣送太多，手機會以為顯示卡當了）。框子蓋住走得到的範圍，再往外十六公尺
@@ -137,7 +140,7 @@ void Renderer::envDraw(int e, int i) {
     Fbo L = layerOf(envX_, e, false); to(L); state(ST_COLOR); auto v = [&](Uni u, D3 a) { env_->set(u, a.x, a.y, a.z, 0); }; env_->use(); v(uR, c.R); v(uUp, c.U); v(uF, c.F); env_->set(uSize, N); bind(tHdr, T_.hdr); bind(tDepth, T_.Z); bind(tNr, T_.N); full(); drop(L);
     if (e == n - 1 && i == 5) { mips(envX_); envT_ = envX_; envN_ = n; for (int j = 0; j < n; j++) put(&D_.env[j * 4], W.env[(size_t)j], 0); hasPrev_ = false; if (envOld_[0]) resize(envOld_[0], envOld_[1]); }
 }
-f64 Renderer::prepStep() { all_ = mmax(all_, todo_.size()); if (todo_.empty()) { all_ = 0; return 1; } const Todo q = todo_.front(); todo_.erase(todo_.begin()); if (q.env) envDraw(q.a, q.b); else lampDraw(LP_[(size_t)q.a], q.b, q.v); return todo_.empty() ? 1 : 1 - (f64)todo_.size() / (f64)all_; }
+f64 Renderer::prepStep(bool env) { all_ = mmax(all_, todo_.size()); if (todo_.empty()) { all_ = 0; return 1; } if (todo_.front().env && !env) return 1; const Todo q = todo_.front(); todo_.erase(todo_.begin()); if (q.env) envDraw(q.a, q.b); else lampDraw(LP_[(size_t)q.a], q.b, q.v); return todo_.empty() ? 1 : 1 - (f64)todo_.size() / (f64)all_; }
 
 // ── 跟著解析度的畫布 ──
 void Renderer::resize(int w, int h) {
