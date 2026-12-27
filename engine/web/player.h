@@ -3,6 +3,7 @@
 #include "../live/cast.h"
 #include "../live/walk.h"
 #include "crate.h"
+#include "pace.h"
 
 namespace i2m {
 
@@ -49,7 +50,7 @@ struct Player {
     void recall(const Key& k); void run(std::vector<Key> k); Key here() const;
 
     // 畫多大：畫布跟著螢幕；裡面算多大看跑不跑得動，停下來的時候算到最大
-    void layout(f64 w, f64 h, f64 dpr, f64 barWidth); int cw = 1280, ch = 720, rw = 0, rh = 0;
+    void layout(f64 w, f64 h, f64 dpr, f64 barWidth); int cw = 1280, ch = 720, rw = 0, rh = 0; Pacer pacer; f64 busy = 0; bool loading = false;      // busy：上一格主執行緒算了幾毫秒；loading：背後還在收資料
     // 每一格：算好鏡頭；回傳要畫幾次（0：停著而且已經修到最細）。fineDone：細修過幾次了
     void begin(f64 now) { at_ = last_ = woke_ = now; } int tick(f64 now, int fineDone); u32 paint();      // paint：從上一次以來，哪些東西要網頁重畫
     bool ask(f64* u, f64* v, int* who); void far(int who, f64 z);              // 想知道畫面上某一點有多遠；有答案了（z < 0：天空）
@@ -61,9 +62,9 @@ private:
     f64 aside_ = 0;                                                           // 繞著人看、跟著人走：要去的角度是牆，現在讓開多少（弧度）
     struct Near { D3 at, ax[3], lo; f64 w[3]; u64 has; f64 r; }; std::vector<Lump> lump_; std::vector<Near> near_; const LiveCast* lumped_ = nullptr; bool folk_ = false, mine_ = false; f64 hid_ = 0;      // near_：這一刻在他附近的別人、馬、車；folk_：挑角度的時候也不能被他們擋住；mine_：角度是自己拖的，不要再幫忙換；hid_：被擋住幾秒了
     void crowd(const Target& g); bool masked(const Target& g, D3 p) const;
-    f64 area_ = 1.2e6, calm_ = 0, spent_ = 0, count_ = 0, since_ = 0, hold_ = 0, ms_ = 0;
+    f64 calm_ = 0;
     Target target() const; Target where(int i, D3* head) const; f64 lit(const Cam& c) const; f64 eyes(const Cam& c) const; void adapt(); f64 fit(f64 fov, f64 want) const; D3 spot(const Target& g, f64 turn, f64 x) const; bool sees(const Target& g, D3 p) const; f64 reach(const Target& g, f64 turn, f64 least) const; f64 dodge(const Target& g, f64 x) const; D3 aimed(f64 yaw, f64 pitch) const; Dials& dials() { return mode == GO_FILM ? own : free; } void span(f64* a, f64* b) const;
-    void push(f64 x, f64 y); void tap(f64 x, f64 y, bool finger, f64 u, f64 v); void move(f64 dt); void pass(f64 dt); void focusing(f64 dt); void size(f64 a); void pace(f64 dt); f64 most() const { return touch ? 1.3e6 : 3.7e6; }
+    void push(f64 x, f64 y); void tap(f64 x, f64 y, bool finger, f64 u, f64 v); void move(f64 dt); void pass(f64 dt); void focusing(f64 dt); void size(f64 a); f64 most() const { return touch ? 1.3e6 : 3.7e6; }
 };
 
 }  // namespace i2m

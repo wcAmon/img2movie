@@ -59,6 +59,7 @@ Fbo fbo(std::initializer_list<const Tex*> cs, const Tex* dep = nullptr);
 Fbo layerOf(const Tex& t, int k, bool deep);                                  // 一疊貼圖裡的一張
 void to(const Fbo& f); void toScreen(int w, int h); void viewAt(int x, int y, int w, int h);      // viewAt：只畫這一塊（下一次 to 會畫回整張）
 void copy(const Fbo& from, const Fbo& to, bool deep = false);                 // 顏色（deep：深度）照抄一份（一樣大）
+void stretch(const Fbo& from, const Fbo& to);                                 // 縮放成另一個大小
 void full();                                                                  // 一個蓋滿畫面的三角形
 
 // 畫法：每一道寫出自己要的全部設定，只有和現在不一樣的才送
