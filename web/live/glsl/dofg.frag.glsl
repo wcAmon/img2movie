@@ -1,4 +1,5 @@
-// 播放時的景深三：在模糊圈裡撒點，分成「對焦點後面」和「前面」兩層。前面的那層會糊到輪廓外面去，所以另外記它蓋住幾成
+// 播放時的景深三：在模糊圈裡撒點，分成「對焦點後面」和「前面」兩層。前面的那層會糊到輪廓外面去，所以另外記它蓋住幾成；
+// 顏色先乘上蓋住幾成才存：放大時會和隔壁混在一起，隔壁什麼都沒有（黑的、0 成）的話，沒先乘就混進黑色，格子的交界會多出兩條深色的細線
 #include "frame.glsl"
 #include "lens.glsl"
 uniform highp sampler2D tC, tTile; layout(location = 0) out vec4 oF; layout(location = 1) out vec4 oN;
@@ -10,5 +11,5 @@ void main() {
         float r = sqrt((float(i) + 0.5) / float(N)) * R, a = a0 + float(i) * 2.39996323; vec4 s = textureLod(tC, uv + vec2(cos(a), sin(a)) * r * e, lod);
         float f = clamp(min(s.a, Rf) - r + 1.0, 0.0, 1.0); F += vec4(s.rgb, 1.0) * f; float q = max(-s.a, 0.0), n = clamp(q - r + 1.0, 0.0, 1.0) * step(0.3, q) * sq(R / max(q, 1.0)); S += vec4(s.rgb, 1.0) * n;
     }
-    oF = vec4(F.rgb / F.a, 1.0); oN = vec4(S.rgb / max(S.a, 1e-4), clamp(S.a / float(N), 0.0, 1.0));
+    oF = vec4(F.rgb / F.a, 1.0); oN = S / max(S.a, float(N));
 }
