@@ -45,7 +45,7 @@ struct LiveSrcModel {
     std::vector<u32> kinds; std::vector<Vec4> limbs; u32 mat = 0;             // 每個材質槽的種類；枝的支點與風（[0] 是本體）；材質在總表裡從第幾個開始
     bool lit = false;                                                         // 固定網格的每個頂點有自己的光
     f32 back = 1;                                                             // 葉子有自己的亮度時：背面大約是正面的幾成
-    std::vector<f32> imp; std::vector<u8> hid; bool sparse = false, clear = false;      // 只在打包時用：每個頂點有多看得到、是不是埋著；sparse：大片的平面，頂點太少，要切細了才存得下光；clear：玻璃、水、發光體
+    std::vector<f32> imp; std::vector<u8> hid; u32 copies = 1; bool sparse = false, clear = false;      // 只在打包時用：每個頂點有多看得到、是不是埋著；copies：全場景擺了幾份（自己記光的）；sparse：大片的平面，頂點太少，要切細了才存得下光；clear：玻璃、水、發光體
 };
 // 燈。會動、會閃的有軌：每秒 fps 格
 struct LiveLamp { Vec3 at, dir{0, -1, 0}, power; f32 radius = 0.05f, cosIn = -1, cosOut = -1, from = 0, to = 1e9f, fps = 0; std::vector<f32> k, move; std::vector<u8> open; };      // k：每一格亮幾成；move：每一格六個數（位置、朝向）；open：貼著燈的東西（燈罩的鐵圈、燈桿頭）讓每個方向剩幾成，16×16 個方向（八面體攤平）；空的＝沒擋到

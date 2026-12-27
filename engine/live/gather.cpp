@@ -25,14 +25,16 @@ void LiveGrid::sample(Vec3 p, Vec3 o[4]) const {
 void gatherLive(Film& F, LiveSrc& S, const LiveGather& o) {
     std::map<const Model*, u32> id; std::map<const Model*, std::pair<std::string, Model*>> nm; for (auto& q : F.models) nm[q.second.get()] = {q.first, q.second.get()}; std::vector<const Model*> L;
     for (auto& i : F.items) if (!id.count(i.model)) { id[i.model] = (u32)L.size(); L.push_back(i.model); }
-    S.models.resize(L.size()); std::vector<u32> cnt(L.size(), 0); for (auto& i : F.items) cnt[id[i.model]]++;
+    S.models.resize(L.size()); std::vector<u32> cnt(L.size(), 0); std::vector<f32> grow(L.size(), 0); for (auto& i : F.items) { const u32 n = id[i.model]; cnt[n]++; grow[n] = mmax(grow[n], len(i.xf.col(0))); }
+    // 放超過八次的東西查空間裡的光點，資料只要一份。房子那種又大又少的例外，自己記光：光點半公尺、兩公尺一個，牆角、兩棟之間的窄縫分不出來，走到面前就看得出不對
+    auto own = [&](size_t n, const Mesh& m) { if (cnt[n] <= 8) return true; Box3 b; for (auto& p : m.p) b.add(p); const Vec3 e = (b.hi - b.lo) * grow[n]; return cnt[n] <= 24 && mmax(e.x, mmax(e.y, e.z)) >= 3; };
     std::vector<Mesh> glass(L.size()), raw(L.size()), rawG(L.size()); std::vector<u8> cut(L.size(), 0);                                        // 玻璃、水、發光體：不擋光、不必烘光、最後才畫，所以從本體拆出來，另外放一份
     parallelFor(L.size(), [&](size_t n) {
         const Model& M = *L[n]; LiveSrcModel& m = S.models[n]; m.name = nm.count(L[n]) ? nm[L[n]].first : strf("#%zu", n); m.f = findFoliage(M); m.limbs.push_back(Vec4()); for (auto& p : M.parts) if (!p.clear) m.limbs.push_back(Vec4(p.pivot, p.wind)); for (auto& q : M.mats) m.kinds.push_back(q.kind);
         for (size_t k = 0; k < m.f.rest.size(); k++) if (!m.f.rest[k].idx.empty()) { Mesh r = std::move(m.f.rest[k]); if (r.uv.size() != r.p.size()) r.uv.resize(r.p.size()); for (size_t v = 0; v < r.p.size(); v++) if (m.kinds[r.aux[v] & 255] == K_EYE) { const Vec2 q = r.uv[v]; const f32 l = sinf(mclamp(q.x, 0.0f, PI / 2)); r.uv[v] = Vec2(cosf(q.y * TAU) * l, sinf(q.y * TAU) * l); }      // 眼睛：（離瞳孔幾度、繞一圈的哪裡）換成平面座標，繞回來的那條接縫才不會壞（和 castbake.cpp 一樣）
             if (k && M.parts[k - 1].clear) { if (glass[n].idx.empty()) glass[n] = std::move(r); else glass[n].append(r); continue; } if (k || !m.limb.empty()) { m.limb.resize(m.solid.p.size(), 0); m.limb.resize(m.solid.p.size() + r.p.size(), (u8)k); } if (m.solid.idx.empty()) m.solid = std::move(r); else m.solid.append(r); }
         m.f.rest.clear(); cut[n] = !m.solid.idx.empty() && m.f.count() == 0 && m.limbs.size() < 2; if (cut[n]) raw[n] = m.solid; rawG[n] = glass[n];
-        m.clear = !m.solid.idx.empty(); for (u32 a : m.solid.aux) m.clear &= liveClear(m.kinds[a & 255]); m.lit = m.f.count() == 0 && !m.solid.idx.empty() && cnt[n] <= 8 && !m.clear;
+        m.clear = !m.solid.idx.empty(); for (u32 a : m.solid.aux) m.clear &= liveClear(m.kinds[a & 255]); m.lit = m.f.count() == 0 && !m.solid.idx.empty() && !m.clear && own(n, m.solid);
     });
     // 減面的交換率看場景多大：大場景（遺跡）照原本的；小場景不必省，球和輪子才會是圓的。擺了很多份的（鋪地的石板）資料只有一份，畫的時候每一份都要算：交換率乘上份數，最多到大場景的那一個
     { auto tris = [&](const Mesh& a, size_t n) { return (f64)a.tris() * (S.models[n].lit ? (1 + cnt[n]) * 0.5 : 1.0); }; auto many = [&](size_t n, f32 k) { return S.models[n].lit ? S.rate : mmin(o.rate, S.rate * (f32)mmax(1u, cnt[n]) * k); }; f64 n0 = 0; for (size_t n = 0; n < L.size(); n++) n0 += tris(raw[n], n) + (f64)rawG[n].tris();
@@ -146,7 +148,8 @@ static const int VERT = 6;
 // 有燈的場景：一條光線碰巧打中燈旁邊極亮的一小塊，那個點就會突然亮好幾倍，牆上變成一粒一粒的亮斑。一個點比同一組第二亮的還亮三倍以上就壓下來
 // 燈泡直接照到的另外算過了，不會有亮斑；反彈來的那份才會
 static f32 bounced(const BakeLight& b) { return mmax(0.0f, lum(b.c[0] - b.glow)); }
-static void calm(BakeLight* b, int n) { int m = 0; f32 a = -1, s = 0; for (int i = 0; i < n; i++) { const f32 e = b[i].inside < 0.5f ? bounced(b[i]) : 0; if (e > a) { s = mmax(s, a); a = e; m = i; } else s = mmax(s, e); } if (a > s * 3 && a > 0) b[m].c[0] = b[m].glow + (b[m].c[0] - b[m].glow) * (s * 3 / a); }
+// 只和量得到的比：起點在別的東西裡、貼著別的東西的（open 不到 need），量到的 0 是「沒量到」，不是暗。以前一起比，牆上貼著窗板的地方，唯一露在外面的那個樣本反而被當成亮斑壓成全黑，窗子旁邊就一塊一塊的黑。剩不到三個能比的就不動
+static void calm(BakeLight* b, int n, f32 need) { int m = 0, k = 0; f32 a = -1, s = 0; for (int i = 0; i < n; i++) if (b[i].inside < 0.5f && b[i].open >= need) { const f32 e = bounced(b[i]); k++; if (e > a) { s = mmax(s, a); a = e; m = i; } else s = mmax(s, e); } if (k > 2 && a > s * 3 && a > 0) b[m].c[0] = b[m].glow + (b[m].c[0] - b[m].glow) * (s * 3 / a); }
 // 從一個點往外看一圈，別的東西圍得多近。solid：實心的（沒有葉子、草、玻璃）；clear：玻璃、水、發光的板子
 struct Around {
     static constexpr int K = 32; static constexpr f32 FAR = 3, NEAR = 0.08f; Bvh solid, clear; std::vector<Vec3> dir;
@@ -198,11 +201,14 @@ static void foldLight(LiveSrc& S, f32 expo, const LiveGather& o) {
             for (size_t k = 0; k < K; k++) { const Vec3 e = S.vert[(rgb ? I[k / 3] : I[k])->light + v] * al; a[v * K + k] = rgb ? sqrtf(mmax(0.0f, e[(int)(k % 3)])) * (k % 3 == 1 ? 1.0f : 0.5f) : sqrtf(mmax(0.0f, lum(e))); }
         }
         for (size_t v = 0; v < n; v++) if (const u32 x = M.solid.aux[v]; fineRate(x, M.kinds[x & 255]) > 0) for (size_t k = 0; k < K; k++) a[v * K + k] *= sqrtf(mmin(1.0f, fineRate(x, M.kinds[x & 255]) / S.rate));      // 印刷品、小字的顏色收得很細，光不必跟著那麼細
-        const Mesh fine = M.solid; if (S.fine) { const f32 q = sqrtf(S.rate / mmax(S.rate, o.rate * 0.1f)); for (f32& x : a) x *= q; } lookReduce(M.solid, S.rate, M.kinds, M.imp, 1, M.hid, a);      /* 小場景：形狀照細的那個交換率，光照原本的 */ const MeshOnto on(fine, M.solid); before += fine.tris(); after += M.solid.tris(); for (auto* t : I) { const std::vector<Vec3> e = on.light(&S.vert[t->light]); t->light = (u32)out.size(); out.insert(out.end(), e.begin(), e.end()); }
+        const f32 many = M.copies > 8 ? (f32)M.copies : 1.0f, rate = mmin(o.rate, S.rate * many);      // 一整排的房子：多一個三角形，每一棟都要多存一份光、多畫一次
+        const Mesh fine = M.solid; if (S.fine) { const f32 q = sqrtf(rate / mmax(rate, o.rate * 0.1f * many)); for (f32& x : a) x *= q; } lookReduce(M.solid, rate, M.kinds, M.imp, 1, M.hid, a);      /* 小場景：形狀照細的那個交換率，光照原本的 */ const MeshOnto on(fine, M.solid); before += fine.tris(); after += M.solid.tris(); for (auto* t : I) { const std::vector<Vec3> e = on.light(&S.vert[t->light]); t->light = (u32)out.size(); out.insert(out.end(), e.begin(), e.end()); }
     }
     S.vert = std::move(out); if (o.verbose && before) printf("照光的變化收回來：%zu → %zu 個三角形\n", before, after);
 }
 bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
+    // 一份網格最多帶 8 份光（檔案裡每個頂點的通道數有上限）：放更多次的拆成幾份一樣的，各帶 8 份以內
+    for (u32 m = 0, n = (u32)S.models.size(); m < n; m++) if (S.models[m].lit) { std::vector<LiveSrcItem*> I; for (auto& t : S.items) if (t.model == m) I.push_back(&t); S.models[m].copies = (u32)I.size(); for (size_t k = 8; k < I.size(); k++) { if (k % 8 == 0) { LiveSrcModel c = S.models[m]; S.models.push_back(std::move(c)); } I[k]->model = (u32)S.models.size() - 1; } }
     setGrids(F, S); std::vector<BakePoint> pts, vp; std::vector<f32> vw; Rng rng(7); const f64 t0 = nowSec();
     Around A; splitNear(S, o, A);
     // 一、固定網格的每個頂點
@@ -245,7 +251,7 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
           if (w <= 0) { B[who[i]].inside = 1; continue; } for (Vec3& c : s.c) c = c / w; s.glow = s.glow / w; s.sky /= w; s.near /= w; s.open /= w; s.inside /= n; B[who[i]] = s; }
       if (o.verbose) printf("碰到牆的光點重量一次：%zu 個，起點 %zu 個裡有 %zu 個埋著\n", who.size(), all.size(), all.size() - sub.size()); }
     const bool lamps = !F.lamps.empty() || St.glowing(); if (lamps) {
-        parallelFor((nv + 255) / 256, [&](size_t bl) { for (size_t i = bl * 256; i < mmin(nv, bl * 256 + 256); i++) calm(&C[i * VERT], VERT); }); for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) calm(&B[w.at + i * OWN + 1], OWN - 1);
+        parallelFor((nv + 255) / 256, [&](size_t bl) { for (size_t i = bl * 256; i < mmin(nv, bl * 256 + 256); i++) calm(&C[i * VERT], VERT, 0.1f); }); for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) calm(&B[w.at + i * OWN + 1], OWN - 1, -1);
         size_t at = 0; for (auto& g : S.grid) {                               // 光點：和上下左右前後的比
             const size_t N = (size_t)g.nx * g.ny * g.nz; std::vector<f32> e(N); for (size_t i = 0; i < N; i++) e[i] = B[at + i].inside < 0.3f ? bounced(B[at + i]) : -1;
             for (int k = 0; k < g.nz; k++) for (int j = 0; j < g.ny; j++) for (int i = 0; i < g.nx; i++) { const size_t a = g.id(i, j, k); if (e[a] <= 0) continue; std::vector<f32> v; for (int q = 0; q < 6; q++) { const int s = q & 1 ? 1 : -1, x = i + (q / 2 == 0 ? s : 0), y = j + (q / 2 == 1 ? s : 0), z = k + (q / 2 == 2 ? s : 0); if (x < 0 || y < 0 || z < 0 || x >= g.nx || y >= g.ny || z >= g.nz) continue; const f32 f = e[g.id(x, y, z)]; if (f >= 0) v.push_back(f); } if (v.size() < 3) continue; std::nth_element(v.begin(), v.begin() + (std::ptrdiff_t)(v.size() / 2), v.end()); const f32 m = v[v.size() / 2] * 3; if (e[a] > m) { const f32 g = lum(B[at + a].glow), q = (g + m) / (g + e[a]); for (Vec3& c : B[at + a].c) c = c * q; } }

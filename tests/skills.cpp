@@ -288,10 +288,38 @@ TEST(bake_paving, "顯示卡 擺很多份的鋪面：看得到的那一面在瀏
     const std::vector<f32> q = gridVsFilm(F, S, p, cal); f32 a = 0; for (f32 v : q) a += v / (f32)q.size(); CHECK(q.size() > 200, "只找到 %zu 個點", q.size()); if (q.empty()) return;
     CHECK(a > 0.93f && a < 1.07f, "石頭朝上的那一面，瀏覽器平均是影片的 %.2f（校正 %.2f）", a, cal[0]); CHECK(q[0] > 0.82f && q.back() < 1.18f, "石頭朝上的那一面，最暗是影片的 %.2f、最亮 %.2f：有一塊一塊的污漬", q[0], q.back());
 }
-TEST(bake_gaps, "顯示卡 一整排一樣的房子：兩棟之間窄縫裡看不到的牆，不會把正面一起拖暗") {
+// 又大又少的東西（房子）自己記光。瀏覽器在這一點會畫多亮：找出這一點在哪個三角形上，內插三個頂點；查光點的就查光點
+static f32 drawn(const LiveSrc& S, const LiveSrcItem& t, Vec3 p, Vec3 n) {
+    auto lum = [](Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }; const LiveSrcModel& M = S.models[t.model]; if (!M.lit) { Vec3 l[4]; S.sample(p, l); return lum(liveIrr(l, n)) * t.cal; }
+    const Mesh& m = M.solid; f32 best = 1e9f, out = 0; for (size_t i = 0; i < m.idx.size(); i += 3) {
+        const u32* I = &m.idx[i]; const Vec3 a = t.xf.pt(m.p[I[0]]), b = t.xf.pt(m.p[I[1]]), c = t.xf.pt(m.p[I[2]]), g = cross(b - a, c - a); const f32 A = dot(g, g); if (A <= 0 || dot(g, n) * (dot(t.xf.nrm(m.n[I[0]]), g) < 0 ? -1.0f : 1.0f) < 0.9f * sqrtf(A)) continue;
+        const f32 v = dot(cross(p - a, c - a), g) / A, w = dot(cross(b - a, p - a), g) / A, u = 1 - v - w; if (mmin(u, mmin(v, w)) < -1e-3f) continue; const f32 d = fabsf(dot(p - a, g)) / sqrtf(A); if (d < best) { best = d; const Vec3* L = &S.vert[t.light]; out = lum(L[I[0]] * u + L[I[1]] * v + L[I[2]] * w); } }
+    return best < 0.02f ? out : -1;
+}
+// 每一點：瀏覽器的亮度、影片的亮度（只算反射光和天空光）
+static std::vector<std::pair<f32, f32>> housesVsFilm(Film& F, const LiveSrc& S, const std::vector<std::pair<const LiveSrcItem*, BakePoint>>& P) {
+    Renderer R; Stage St; std::string e; if (!R.init(&e) || !St.attach(R, F, &e)) return {}; R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = 3; std::vector<BakePoint> p; for (auto& q : P) p.push_back(q.second); std::vector<BakeLight> b; R.bake(p, 256, b, ro);
+    std::vector<std::pair<f32, f32>> o; for (size_t i = 0; i < p.size(); i++) { const Vec3 c = b[i].c[0]; const f32 d = drawn(S, *P[i].first, p[i].p, p[i].n); if (d >= 0) o.push_back({d, c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f}); } return o;
+}
+static f32 ratio(const std::vector<std::pair<f32, f32>>& q) { f64 a = 0, b = 0; for (auto& e : q) a += e.first, b += e.second; return b > 0 ? (f32)(a / b) : 0; }
+TEST(bake_gaps, "顯示卡 一整排一樣的房子：正面和影片一樣亮，兩棟之間的窄縫也一樣暗") {
     Film F; LiveSrc S; if (!bakeScene(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":120,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
-        "models":{"房子":{"make":"shape","material":"灰","parts":[{"box":[6,6,9],"at":[0,3,0]}]}},"place":[{"model":"房子","at":[-28.8,0,-10],"repeat":{"count":11,"step":[6.3,0,0]}}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,2,-6],"fov":50}]})", F, S)) return;
-    std::vector<BakePoint> p; std::vector<f32> cal; Rng r(5); for (auto& i : S.items) if (const Vec3 c = i.xf.col(3); S.models[i.model].name == "房子" && fabsf(c.x) < 14) for (int k = 0; k < 60; k++) { BakePoint b; b.p = c + Vec3(r.range(-2.7f, 2.7f), r.range(0.3f, 5.6f), 4.502f); b.n = Vec3(0, 0, 1); p.push_back(b); cal.push_back(i.cal); }
-    const std::vector<f32> q = gridVsFilm(F, S, p, cal); f32 a = 0; for (f32 v : q) a += v / (f32)q.size(); CHECK(q.size() > 200, "只找到 %zu 個點", q.size()); if (q.empty()) return;
-    CHECK(a > 0.88f && a < 1.12f, "房子的正面，瀏覽器平均是影片的 %.2f（校正 %.2f）", a, cal[0]); CHECK(q[q.size() / 20] > 0.75f, "房子的正面，最暗的二十分之一只有影片的 %.2f", q[q.size() / 20]);
+        "models":{"房子":{"make":"shape","material":"灰","parts":[{"box":[6,6,9],"at":[0,3,0]}]}},"place":[{"model":"房子","at":[-32.5,0,-10],"repeat":{"count":11,"step":[6.5,0,0]}}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,2,-6],"fov":50}]})", F, S)) return;
+    std::vector<std::pair<const LiveSrcItem*, BakePoint>> f, g; Rng r(5); for (auto& i : S.items) if (const Vec3 c = i.xf.col(3); S.models[i.model].name == "房子" && fabsf(c.x) < 14) {
+        for (int k = 0; k < 60; k++) { BakePoint b; b.p = c + Vec3(r.range(-2.7f, 2.7f), r.range(0.3f, 5.6f), 4.502f); b.n = Vec3(0, 0, 1); f.push_back({&i, b}); }
+        for (int k = 0; k < 60; k++) { const f32 s = k & 1 ? 1.0f : -1.0f; BakePoint b; b.p = c + Vec3(3.002f * s, r.range(0.5f, 4.0f), r.range(2.0f, 4.2f)); b.n = Vec3(s, 0, 0); g.push_back({&i, b}); } }
+    const auto a = housesVsFilm(F, S, f), b = housesVsFilm(F, S, g); CHECK(a.size() > 200 && b.size() > 200, "只找到 %zu、%zu 個點", a.size(), b.size()); if (a.empty() || b.empty()) return;
+    CHECK(ratio(a) > 0.92f && ratio(a) < 1.08f, "房子的正面，瀏覽器平均是影片的 %.2f", ratio(a)); CHECK(ratio(b) > 0.7f && ratio(b) < 1.4f, "兩棟之間的窄縫，瀏覽器平均是影片的 %.2f：看起來沒有深度", ratio(b));
+}
+TEST(bake_corner, "顯示卡 兩排房子的轉角：屋後曬著夕陽，看得到的這一面牆角不會漏光") {
+    Film F; LiveSrc S; if (!bakeScene(R"({"duration":1,"sky":{"azimuth":20,"elevation":5,"skyPower":1,"clouds":0},"ground":{"size":120,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"房子":{"make":"shape","material":"灰","parts":[{"box":[6,6,6],"at":[0,3,3]}]}},"place":[{"model":"房子","at":[7.5,0,0],"turn":180},{"model":"房子","at":[1.5,0,0],"turn":180},{"model":"房子","at":[-4.5,0,0],"turn":180},{"model":"房子","at":[-12,0,12],"repeat":{"count":5,"step":[6,0,0]}},{"model":"房子","at":[10.5,0,3],"turn":90,"repeat":{"count":2,"step":[0,0,6]}}],"shots":[{"from":0,"to":1,"at":[0,1.6,7],"look":[10,1.6,0],"fov":60}]})", F, S)) return;
+    std::vector<std::pair<const LiveSrcItem*, BakePoint>> P; Rng r(5); for (auto& i : S.items) if (const Vec3 c = i.xf.col(3); S.models[i.model].name == "房子" && fabsf(c.x - 7.5f) < 0.1f && fabsf(c.z) < 0.1f) for (int k = 0; k < 400; k++) { BakePoint b; b.p = Vec3(r.range(9.0f, 10.3f), r.range(0.4f, 4.0f), 0.002f); b.n = Vec3(0, 0, 1); P.push_back({&i, b}); }
+    const auto q = housesVsFilm(F, S, P); CHECK(q.size() > 200, "只找到 %zu 個點", q.size()); if (q.empty()) return; CHECK(ratio(q) > 0.75f && ratio(q) < 1.3f, "牆角一公尺半以內，瀏覽器平均是影片的 %.2f", ratio(q));
+}
+TEST(bake_panels, "顯示卡 有燈的場景：牆上貼著一塊一塊的窗板，中間露出來的牆和影片一樣亮，不會一段一段全黑") {
+    Film F; LiveSrc S; if (!bakeScene(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":120,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},
+        "models":{"店面":{"make":"shape","material":"灰","parts":[{"box":[34,4.8,6],"at":[0,2.4,-3],"round":0},{"box":[2.0,3.4,0.2],"at":[-15.6,1.9,0.05],"round":0,"repeat":{"count":13,"step":[2.6,0,0]}},{"box":[0.03,0.95,0.03],"at":[-16.9,5.3,-0.5],"round":0,"repeat":{"count":212,"step":[0.16,0,0],"rows":2,"rowStep":[0,1.2,0]}}]}},"place":[{"model":"店面"}],"lights":[{"at":[0,3,30],"color":"#ffffff","power":0.01,"radius":0.05}],"shots":[{"from":0,"to":1,"at":[0,1.6,20],"look":[0,1.6,0],"fov":60}]})", F, S)) return;      // 欄杆讓三角形超過四千個，這棟就不會先切成一公尺一格：牆上的頂點多半在窗板後面（《老街》的咖啡館）
+    std::vector<std::pair<const LiveSrcItem*, BakePoint>> P; Rng r(5); for (auto& i : S.items) if (S.models[i.model].name == "店面") for (int k = 0; k < 720; k++) { BakePoint b; b.p = Vec3(-14.3f + 2.6f * (f32)(k % 12) + r.range(-0.22f, 0.22f), r.range(0.5f, 3.3f), 0.002f); b.n = Vec3(0, 0, 1); P.push_back({&i, b}); }
+    const auto q = housesVsFilm(F, S, P); CHECK(q.size() > 500, "只找到 %zu 個點", q.size()); if (q.empty()) return; int dark = 0; for (auto& e : q) dark += e.first < e.second * 0.6f; CHECK(ratio(q) > 0.85f && ratio(q) < 1.25f, "窗板中間的牆，瀏覽器平均是影片的 %.2f", ratio(q)); CHECK(dark * 50 < (int)q.size(), "%zu 個點裡有 %d 個不到影片的六成亮", q.size(), dark);
 }

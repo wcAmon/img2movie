@@ -26,14 +26,15 @@ vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    /
 vec3 envDim = vec3(1e9);                                                      // 這裡四面八方照過來的光平均多亮（知道的人先填好）。環境圖看不到的多半就在旁邊，不會比它亮很多：屋簷底下照出來的是自己家的牆，不是遠處那扇亮窗
 float envJit = 0.0;                                                           // 查環境圖時，出發點左右晃多寬（公尺）。門開著，門外的環境圖只看得到門廳的一塊，那一塊的邊沿著圖上一格一格的輪廓走，像鋸齒；晃一晃再平均就是柔的。只是平移，遠處的倒影不會糊
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
-    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
+    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, q0 = l0 * envInv(k, x / max(l0, 1e-3)), sure = q0 > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true, beg = sure == 1.0;      // was：在什麼東西後面，或是還沒離開出發的那個表面（beg）
+    float e0 = max(q0 - 1.0, 0.0) * l0;                                       // 出發的地方和圖上差多少（公尺）：貼著它走的時候，要比它再深才算撞到東西
     for (int i = 1; i <= ENVN; i++) {
-        float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r);      // q > 1：比圖上記的遠
-        if (in1 && !was) {
-            float lo = a, hi = t; for (int j = 0; j < 6; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if (r * envInv(k, X / r) > 1.02 + 0.015 / r) hi = m; else lo = m; }
-            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
+        float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r), thru = beg && (q - 1.0) * r > e0 + 0.02 * r + 0.015;      // q > 1：比圖上記的遠。thru：還貼著出發的表面就到了別的東西後面（牆角：貼著這面牆照出去，馬上碰到另一面）。中間也撞到了，不然會一路穿過去，照出牆後面的天空
+        if (in1 && (thru || !was)) { float g = thru ? e0 : 0.0;      // 斜斜地看過去的牆，位置差一點深度就差很多：折半要夠多次，不然撞到了也會當成接不起來
+            float lo = a, hi = t; for (int j = 0; j < 8; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r > g + 0.02 * r + 0.015) hi = m; else lo = m; }
+            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < g + 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
         }
-        was = in1; a = t;
+        beg = beg && in1 && !thru; was = in1; a = t;
     }
     return vec4(envCol(k, normalize(x + R * 200.0), lod), was ? 0.0 : sure);
 }
