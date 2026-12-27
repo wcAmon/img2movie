@@ -37,7 +37,8 @@ bool Site::open(const SiteOpt& o, std::string* err) {
     }
     ver = pieceName(all).substr(0, 12); if (engineName.empty()) { *err = "執行檔裡沒有引擎：建置的時候漏了"; return false; } enginePath = "/engine/" + engineName + ".wasm"; u64 bytes = 0; for (int i = 0; i < 4; i++) bytes |= (u64)(u8)gz[gz.size() - 4 + (size_t)i] << (8 * i);      // gzip 的最後四個位元組是解開後的大小
     if (!st.putEngine(engineName, gz, bytes)) { *err = "引擎存不進資料庫：" + st.db.err; return false; }
-    net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { handle(q, r); }; net.bodyLimit = [this](const HttpRequest& q) { return bodyLimit(q); }; net.maxConns = 4000; net.maxPerIp = 200;
+    net.onHttp = [this](const HttpRequest& q, HttpResponse& r) { try { handle(q, r); } catch (const std::exception& e) { LOG("✗ 沒料到的錯誤（%s %s）：%s", q.method.c_str(), q.path.c_str(), e.what()); r = HttpResponse(); r.status = 500; r.body = "網站出錯了"; } };      // 一個要求出錯，不要讓整個網站停掉
+    net.bodyLimit = [this](const HttpRequest& q) { return bodyLimit(q); }; net.maxConns = 4000; net.maxPerIp = 200;
     worker = std::thread([this] { for (;;) { Try t; { std::unique_lock<std::mutex> l(mu); cv.wait(l, [this] { return stop || !todo.empty(); }); if (stop) return; t = todo.front(); todo.pop_front(); } t.ok = checkPass(t.pass, t.saved); t.pass.assign(t.pass.size(), 0); { std::lock_guard<std::mutex> l(mu); done.push_back(t); } net.wake(); } });
     return true;
 }
