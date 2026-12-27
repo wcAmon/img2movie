@@ -123,6 +123,15 @@ TEST(l_walk, "走進去 走路 會踩地、上台階、沿著牆滑、鑽過橋�
     const std::string s = packWalk(w); WalkMap u; CHECK(unpackWalk(s.data(), s.size(), u) && u.at == w.at && u.h.size() == w.h.size() && u.nx == w.nx && u.step == w.step); f32 e = 0; for (size_t i = 0; i < mmin(u.h.size(), w.h.size()); i++) e = mmax(e, fabsf(u.h[i] - w.h[i])); CHECK(e < 0.006f, "高度差 %.3f", e); LOG("    %zu 格 → %zu 個位元組", w.h.size(), s.size());
 }
 
+TEST(l_paving, "走進去 走路 鋪石的邊剛好落在格線上，平地中間也不會多一道看不見的牆") {
+    Mesh m = mkGrid(12, 12, 24, 24); for (int k = -7; k < 7; k++) for (int i = -7; i < 7; i++) { Mesh b = mkBox(Vec3(0.6f, 0.12f, 0.6f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.9333f; v.z *= 0.9333f; }      // 側面很陡：十二公分高、往內兩公分
+        Mat34 x; x.m[0][3] = 0.085f + 0.625f * (f32)i; x.m[1][3] = 0.06f; x.m[2][3] = 0.085f + 0.625f * (f32)k; m.append(b, x); }
+    { Mesh b = mkBox(Vec3(3, 0.12f, 1.5f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.99f; v.z *= 0.98f; } Mat34 x; x.m[0][3] = -3; x.m[1][3] = 0.18f; x.m[2][3] = -1.625f - 0.7425f; m.append(b, x); }      // 人行道：十幾公分高，邊也剛好在格線上
+    Bvh B; B.build(m); const WalkMap w = walkMap(B, Box3{Vec3(-5, -1, -5), Vec3(5, 4, 5)}, {Vec3(0, 0.2f, 0)}); CHECK(!w.empty()); if (w.empty()) return;
+    int holes = 0; for (int k = 8; k < w.nz - 8; k++) for (int i = 8; i < w.nx - 8; i++) holes += w.level(i, k, 0.05f, 0.34f, 0.34f) > 1e8f; CHECK(holes == 0, "平地中間有 %d 格站不住", holes);
+    int stuck = 0; for (int q = 0; q < 64; q++) { const f32 a = 6.2831853f * (f32)q / 64, r = 3.2f; const Vec3 e = w.move(Vec3(0.3f, 0.05f, 0.2f), r * cosf(a), r * sinf(a)); stuck += sqrtf(sq(e.x - 0.3f) + sq(e.z - 0.2f)) < r * 0.98f; } CHECK(stuck == 0, "往 64 個方向走，%d 個方向被看不見的東西卡住", stuck);
+}
+
 TEST(l_area, "走進去 走路 沒寫範圍的時候，鏡頭跟著的人、站在鏡頭外面的角色腳下都走得到；太遠的不算") {
     const std::string film = R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":{"of":"b","offset":[0,1.5,-4]},"look":{"of":"b","offset":[0,1,0]},"fov":30}],"models":{"盒":{"make":"shape","parts":[{"box":[0.3,0.3,0.3]}]}},"actors":[{"id":"a","make":"prop","model":"盒","at":[14,0,0]},{"id":"b","make":"prop","model":"盒","keys":[{"t":0,"at":[-7,0,1]},{"t":1,"at":[-6,0,1]}]},{"id":"c","make":"prop","model":"盒","on":"a","at":[0,0.3,2]},{"id":"d","make":"prop","model":"盒","at":[0,0,60]}]})";
     std::string e; const Json d = Json::parse(film, &e); CHECK(e.empty(), "%s", e.c_str()); LiveSrc S; { Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; } viewLive(F, S); } CHECK(S.eye.size() == 5 && dist(S.eye[0], Vec3(-7, 1.5f, 5)) < 0.05f, "跟著人走的鏡頭算錯位置：%.2f, %.2f, %.2f", S.eye[0].x, S.eye[0].y, S.eye[0].z);
