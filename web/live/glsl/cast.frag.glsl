@@ -4,10 +4,10 @@
 #include "material.glsl"
 #include "volume.glsl"
 #define CAST
+#define VEIL
 #include "shadow.glsl"
 #include "shade.glsl"
-in vec3 vO, vP, vN, vA, vB, vE, vF; in vec4 vC, vQ; in vec3 vX; in vec2 vU; in float vH; flat in ivec2 vM;
-#define THIN (s.kind == K_SKIN ? vH : 0.0)
+in vec3 vO, vP, vN, vA, vB, vE, vF; in vec4 vC, vQ; in vec3 vX; in vec2 vU; flat in ivec2 vM;
 #include "castlit.glsl"
 #include "surf.glsl"
 void main() {

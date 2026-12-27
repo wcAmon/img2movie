@@ -13,10 +13,10 @@ struct Renderer {
     Knobs k; const Quality& Q; World W; People* K = nullptr; View* view = nullptr;
     Renderer(bool low, int debug, const Uses& u);
     void people();                                                            // 目錄裡有人物才編他們的程式
-    std::vector<Prog*> programs(bool castToo) const;
+    enum Want { DARK, FIRST, CAST, REST }; std::vector<Prog*> programs(Want w, const Stage* s = nullptr) const;      // 畫影子的、第一眼的、人物的、其餘的。s：只要這份場景用得到的（一般的場景只有幾種植物的形狀）
     void scene(Stage* s);                                                     // 換上一份場景：先把它的太陽影子圖畫在背後，畫完才整份換過去
     f64 shadowStep(f64 most);                                                 // 畫這麼多個三角形；回傳完成幾成，1 就是已經換過去了
-    f64 prepStep();                                                           // 燈的影子、環境圖：每叫一次畫一張；回傳完成幾成
+    f64 prepStep(bool env = true);                                            // 燈的影子、環境圖：每叫一次畫一張；回傳完成幾成。env：環境圖也要（要等全部的程式編好）
     bool comb(People& p);                                                      // 人物搬上去之後、cast 之前：挑出看得到的髮絲。做一點，還有就回 true
     void cast(People* p);
     void resize(int w, int h); int w() const { return W_; } int h() const { return H_; }
@@ -28,12 +28,13 @@ private:
     struct Frame { f32 VP[16], prev[16], inv[16], sunVP[16], cam[4], eye[4], sun[4], sunE[4], avg[4], fogA[4], fogB[4], fogC[4], res[4], misc[4], jit[4], shadow[4], sh[36], vol[28], castVP[16], cast[4], room[4], env[16], skyX[4]; } D_ = {}; Ubo U_;
     struct LampRow { f32 at[4], power[4], dir[4], map[4]; }; struct Lights { LampRow lamp[16]; f32 cast[2][16], n[4], range[2][4]; u32 open[16][64]; } L_ = {}; Ubo LU_;
     static_assert(sizeof(Frame) == (16 * 4 + 4 * 28 + 24 + 20) * 4 && sizeof(Lights) == 1200 + 16 * 256);
-    Uses uses_; Kit gbuf_, shadowKit_; Prog *solidS_ = nullptr, *castK_[32] = {}, *castZ_[32] = {}, *lining_ = nullptr, *castS_ = nullptr, *slabP_ = nullptr, *fillP_ = nullptr, *underP_ = nullptr, *glowP_ = nullptr, *hairPt_ = nullptr, *hair_ = nullptr, *hairS_ = nullptr, *who_ = nullptr; struct Comb { Fbo f; Tex x, z; struct { u32 b = 0, sync = 0; } ring[3]; std::vector<u32> hit; std::vector<u8> px; int at = 0, got = 0; } comb_;
+    Uses uses_; Kit gbuf_, shadowKit_; Prog *solidS_ = nullptr, *castK_[32] = {}, *castZ_[32] = {}, *lining_ = nullptr, *castS_ = nullptr, *slabP_ = nullptr, *fillP_ = nullptr, *underP_ = nullptr, *glowP_ = nullptr, *hairPt_ = nullptr, *hair_ = nullptr, *hairS_ = nullptr, *veilP_ = nullptr, *who_ = nullptr; struct Comb { Fbo f; Tex x, z; struct { u32 b = 0, sync = 0; } ring[3]; std::vector<u32> hit; std::vector<u8> px; int at = 0, got = 0; } comb_;
     Prog *ao_, *far_, *fog_, *light_, *taa_, *acc_, *dofa_, *doft_, *dofg_, *dofu_, *down_, *up_, *post_, *probe_, *env_ = nullptr; struct Glass { Prog *tint = nullptr, *add = nullptr, *solid = nullptr, *back = nullptr; } still_, moving_; Defs defs_;
     // 太陽和場景
     struct Box { D3 c; f64 h, z, uv[2]; }; struct Job { Stage* s; Box box; Tex x; Fbo f; View* view; size_t at = 0; std::vector<f64> tri; bool cut = false; }; Job* job_ = nullptr; Stage* S_ = nullptr; View* side_ = nullptr; Tex shadow_; D3 sun_, sx_, sy_;
     // 會動的東西自己的影子圖、腳下擋住多少天空光
-    Tex castD_, slab_, body_, under_, blankD_, blankR_, blankA_; Fbo castF_, slabF_, bodyF_, underF_; f64 half_ = 0, zr_ = 0, wide_ = 0, low_[4] = {};
+    Tex castD_, castH_, veil_, slab_, body_, under_, blankD_, blankR_, blankA_; Fbo castF_, castHF_, veilF_, slabF_, bodyF_, underF_;      // castD_：只有身體和衣服；castH_：再加頭髮；veil_：頭髮擋掉多少
+    f64 half_ = 0, zr_ = 0, wide_ = 0, low_[4] = {};
     // 燈、環境圖
     struct Light { const Lamp* l; f64 e, half, near, far; bool wide; int n, layer; }; struct On { const Light* l; D3 pos; f64 e; }; std::vector<Light> LP_; std::vector<On> on_; Tex lampT_, envT_, envX_; std::vector<Fbo> lampZ_; int envN_ = 0, envOld_[2] = {}; struct Todo { bool env; int a, b; View* v; }; std::vector<Todo> todo_; size_t all_ = 0;
     // 跟著解析度的畫布
