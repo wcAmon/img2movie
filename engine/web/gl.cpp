@@ -70,7 +70,7 @@ std::string source(const char* n, const std::string& defs) { std::string o = HEA
 }  // namespace
 Prog* program(const char* vs, const char* fs, const std::string& defs) { Prog* p = new Prog; const std::string a = source(vs, defs), b = source(fs, defs); p->name = std::string(vs) + " " + fs; p->id = gl_createProgram(a.data(), (int)a.size(), b.data(), (int)b.size()); return p; }
 Prog& Prog::use() {
-    if (N.prog != id) { if (!open) gl_programCheck(id); gl_useProgram(N.prog = id); } if (open) return *this; open = true;
+    if (N.prog != id) { if (!id) fail("場景的目錄和內容對不起來"); if (!open) gl_programCheck(id); gl_useProgram(N.prog = id); } if (open) return *this; open = true;
     char s[64]; for (int i = 0, n; (n = gl_activeUniform(id, i, s, 64)) >= 0; i++) {
         s[mmin(n, 63)] = 0; if (char* c = strchr(s, '[')) *c = 0; const int len = (int)strlen(s);
         if (s[0] == 't') { for (int k = 0; k < SMP_COUNT; k++) if (!strcmp(s, SMP[k].name)) { gl_uniform1i(gl_uniformLocation(id, s, len), SMP[k].n); break; } }
