@@ -4,24 +4,26 @@
 // 所以這裡用 --jitless（也是一步一步解讀），再照量過的比例換算（2026-12-27 在 Apple M4 Pro 上，同一份 server.js、同樣的訊息，和平台的引擎各跑一次，十五種訊息都差不多；
 // 只有一長串整數運算會低估三倍，例如在 server.js 裡算雜湊）：
 //   程式本身：平台的引擎是這裡的 LIKE 倍；資料庫差不多；每送出一個字另外要 COUNT 毫秒（平台的核心每送一則，都用三次正規表示式數裡面有幾個多位元組的字）。
+//   平台的 JSON.stringify 每深一層，都要把上面每一層再看一遍（怕有繞回來的）：一千九百層的陣列在平台上要 70 毫秒，當成訊息送出去要 150。Node 沒有這一步，照層數的平方另外加（DEEP）。
 //   平台的機器再慢 SCALE 倍：同一則訊息在那台電腦的平台引擎上 32 毫秒，在平台上是 100 毫秒上下。
 //   每個 callback 之前先跑一小段固定的程式，看這台電腦現在多快（那時候是 REF 毫秒）：電腦忙、換到省電的核心、或換一台電腦，量到的都換算成同一把尺。
 // 回答的 us 已經換算成「平台的引擎在那台電腦上要多久」；程式看到的 Date.now 和 100 毫秒的上限，再乘上倍數。
 import vm from "node:vm"; import readline from "node:readline"; import { openD1, cpuNow } from "./d1.mjs";
-export const SCALE = 3.1; const LIKE = 13, COUNT = 0.45e-3, REF = 0.085;
+export const SCALE = 3.1; const LIKE = 13, COUNT = 0.45e-3, DEEP = 6e-6, REF = 0.085;
 const LIMIT = { work: 100, queries: 50, out: 288, bytes: 65536, log: 4096 }, NAMES = ["onStart", "onPlayerJoin", "onPlayerLeave", "onMessage", "onPlayerPage", "onPlayerAway", "onPlayerBack"];
 const KERNEL = `(() => {
-  const { parse, stringify } = JSON, exec = RegExp.prototype.exec, S = { live: false, out: [], bytes: 2, chars: 0, bad: "", logs: [], size: 0 };
+  const { parse, stringify } = JSON, exec = RegExp.prototype.exec, S = { live: false, out: [], bytes: 2, chars: 0, deep: 0, bad: "", logs: [], size: 0 };
+  const steep = (v, k) => { let n = 0; for (; v && typeof v === "object" && n < 5000; n++) v = Object.values(v).pop(); S.deep += k * n * n; }; JSON.stringify = (v, ...a) => { steep(v, 1); return stringify(v, ...a); };
   const count = (s) => { if (RegExp.prototype.exec === exec) S.chars += s.length; return S.wide(s); };      // 程式換掉 exec 的話，平台那一步就不花時間（數錯了主機還會再數一次）
-  const post = (head, msg) => { if (!S.live) throw new Error("room: not available here"); const m = stringify(msg === undefined ? null : msg, (k, v) => v); if (typeof m !== "string") { S.bad = "the message is not JSON"; return; } S.bytes += count("{" + head + ',"msg":' + m + "}") + 1; S.out.push([head, m]); if (S.out.length > ${LIMIT.out}) S.bad = "more than ${LIMIT.out} commands in one callback"; if (S.bytes > ${LIMIT.bytes}) S.bad = "the commands are more than ${LIMIT.bytes} bytes of JSON"; };
+  const post = (head, msg) => { if (!S.live) throw new Error("room: not available here"); steep(msg, 2.2); const m = stringify(msg === undefined ? null : msg, (k, v) => v); if (typeof m !== "string") { S.bad = "the message is not JSON"; return; } S.bytes += count("{" + head + ',"msg":' + m + "}") + 1; S.out.push([head, m]); if (S.out.length > ${LIMIT.out}) S.bad = "more than ${LIMIT.out} commands in one callback"; if (S.bytes > ${LIMIT.bytes}) S.bad = "the commands are more than ${LIMIT.bytes} bytes of JSON"; };
   const room = Object.freeze({ sendTo(id, msg) { if (typeof id !== "string" || !id) throw new TypeError("room.sendTo: the player id must be a non-empty string"); post('"op":"sendTo","to":' + stringify(id), msg); }, broadcast(msg) { post('"op":"broadcast"', msg); } });
   const console = Object.freeze({ log(...a) { const line = a.map((x) => typeof x === "string" ? x : (() => { try { return stringify(x); } catch { return String(x); } })()).join(" "); if ((S.size += line.length + 1) <= ${LIMIT.log}) S.logs.push(line); } });
   Date.now = () => S.now(); return { S, room, console, parse };
 })()`;
 const gc = globalThis.gc || (() => {}); let t0 = 0, wall = 0, scale = SCALE, pace = 1, cut = 0, stopped = null;      // cut：測試用，下一個 callback 做完第幾次 batch 就停在那裡（平台中途停掉就是這樣：資料庫已經寫了，程式沒有下文）
-const spent = () => { const ms = cpuNow() - t0, db = d1.use.ms; return ((Math.max(0, ms - db) * LIKE + db) * REF) / pace + (K ? K.S.chars * COUNT : 0); };      // 這個 callback 到現在，平台的引擎在這台電腦上要多久
+const spent = () => { const ms = cpuNow() - t0, db = d1.use.ms; return ((Math.max(0, ms - db) * LIKE + db) * REF) / pace + (K ? K.S.chars * COUNT + K.S.deep * DEEP : 0); };      // 這個 callback 到現在，平台的引擎在這台電腦上要多久
 const words = Array.from({ length: 40 }, (_, i) => `word-${i}`), probe = () => { const t = cpuNow(); let n = 0; for (let k = 0; k < 12; k++) for (const w of words) { const o = { w, k, s: w + k }; n += o.s.charCodeAt(o.s.length - 1) + JSON.stringify(o).length; } return n > 0 ? cpuNow() - t : 0; };
-const begin = () => { pace = Math.max(0.02, Math.min(probe(), probe())); d1.reset(); K.S.chars = 0; wall = Date.now(); t0 = cpuNow(); };
+const begin = () => { pace = Math.max(0.02, Math.min(probe(), probe())); d1.reset(); K.S.chars = K.S.deep = 0; wall = Date.now(); t0 = cpuNow(); };
 let program = null, K = null, d1 = null;
 function load(src) {
   program = K = null; if (/^\s*import[\s{*"']/m.test(src)) return { err: "server.js 不能 import", kind: "COMPILE" };
@@ -38,5 +40,5 @@ async function call(name, player, msg) {
 }
 if (process.argv[1] && process.argv[1].endsWith("engine.mjs")) {
   scale = Number(process.argv[3]) || SCALE; d1 = openD1(process.argv[2], { over: () => K !== null && K.S.live && spent() * scale > LIMIT.work });
-  for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) { const q = JSON.parse(line); let a; if (q.op === "load") a = load(q.src); else if (q.op === "call") a = await call(q.cb, JSON.stringify(q.player), JSON.stringify(q.msg)); else { if (q.op === "stop") program = null; if (q.op === "scale") scale = q.scale; if (q.op === "cut") cut = q.n; a = {}; } process.stdout.write(JSON.stringify(a) + "\n"); gc({ type: "minor" }); }      // 垃圾回收在兩則之間做：不要算到哪一則頭上
+  for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) { const q = JSON.parse(line); let a; if (q.op === "load") a = load(q.src); else if (q.op === "call") a = await call(q.cb, JSON.stringify(q.player), q.text || JSON.stringify(q.msg)); else { if (q.op === "stop") program = null; if (q.op === "scale") scale = q.scale; if (q.op === "cut") cut = q.n; a = {}; } process.stdout.write(JSON.stringify(a) + "\n"); gc({ type: "minor" }); }      // 垃圾回收在兩則之間做：不要算到哪一則頭上
 }
