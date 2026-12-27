@@ -327,7 +327,7 @@ TEST(l_lamppost, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫
     // 從那盞燈看出去，桿子不畫、板子要畫；別的燈和太陽照過來，桿子照常有影子
     LiveScene L; liveBuild(S, L); auto drawn = [&](Vec3 eye, u32 ortho) { LiveView V; memset((void*)V.pl, 0, sizeof V.pl); for (auto& q : V.pl) q[3] = 1e9f; V.eye = eye; V.bit = 2; V.ortho = ortho; LiveCull K; K.run(L, V); int post = 0, rest = 0; for (auto& i : K.inst) (L.items[i.item].mask & LIVE_POST ? post : rest)++; return std::make_pair(post > 0, rest > 0); };
     CHECK(drawn(S.more.lamps[0].at, 0) == std::make_pair(false, true), "自己的燈"); CHECK(drawn(S.more.lamps[1].at, 0) == std::make_pair(true, true), "別的燈"); CHECK(drawn(S.more.lamps[0].at, 1) == std::make_pair(true, true), "太陽");
-    LiveSrc U; U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); int m = 0; for (auto& t : U.items) m += (t.mask & LIVE_POST) != 0; CHECK(m == 1, "存進資料再讀回來，%d 件是燈桿", m);
+    LiveSrc U; U.models.resize(S.models.size()); U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); int m = 0; for (auto& t : U.items) m += (t.mask & LIVE_POST) != 0; CHECK(m == 1, "存進資料再讀回來，%d 件是燈桿", m);
 }
 
 // 才剛開始做的影片：什麼都還沒有，也要打得開
