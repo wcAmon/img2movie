@@ -13,13 +13,17 @@ export const forget = (rank, but) => { for (const w of [...want.values()]) if (w
 
 // rank：1 第一眼、2 封面、3 其餘。照這個順序裝，前面的裝不滿就拿後面的補
 let load = ALL;                                                                // 一次要多少：等不到回答就少要一點，順了再加回來
+// 只為了封面問的，5 秒內最多 3 則：一次能用 19 則，《遺跡》的第一眼就要 16 則。這樣一進大廳就點下去的人，才不必等名額還回來
+const COVERS = 3, AGAIN = 5500, shown = []; let wake = 0;
 source(1, () => {
+  const now = performance.now(); while (shown.length && now - shown[0] > AGAIN) shown.shift(); let L = [...want.values()].sort((a, b) => a.rank - b.rank);
+  if (shown.length >= COVERS && (L = L.filter((w) => w.rank !== 2)).length < want.size && !L.length) { clearTimeout(wake); wake = setTimeout(poke, shown[0] + AGAIN - now + 20); return null; }
   let n = 0, full = false; const r = [], mine = [], into = crate(load);
-  for (const w of [...want.values()].sort((a, b) => a.rank - b.rank)) {
+  for (const w of L) {
     while (w.at < w.rows && w.got[w.at]) w.at++;      // got：0 還沒問、1 問了、2 收到
     for (let s = w.at; s < w.rows && !full;) { if (w.got[s]) { s++; continue; } const a = s; while (s < w.rows && !w.got[s]) { if (n >= 40 || !into(wideOf(sizeOf(w.bytes, s)))) { full = true; break; } n++; w.got[s] = 1; mine.push([w, s]); s++; } if (s > a) r.push([w.h, a, s - a]); if (r.length >= 16) full = true; } if (full) break;
   }
-  if (!r.length) return null; got.asked++; const undo = () => { for (const [w, s] of mine) if (w.got[s] === 1) { w.got[s] = 0; w.at = 0; } };
+  if (!r.length) return null; got.asked++; if (mine[0][0].rank === 2) shown.push(now); const undo = () => { for (const [w, s] of mine) if (w.got[s] === 1) { w.got[s] = 0; w.at = 0; } };
   return { msg: { op: "get", r }, each: take, ok: (a) => { const lost = new Set(); if (a.c) load = Math.max(LEAST, load * 0.75); else { load = Math.min(ALL, load * 1.5); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); } undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { load = Math.max(LEAST, load / 2); undo(); poke(); } };      // a.c：伺服器時間不夠，只送了前面的，後面的還有
 }, 8);
 
