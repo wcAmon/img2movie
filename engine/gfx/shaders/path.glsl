@@ -27,9 +27,11 @@ bool occluded(vec3 o, vec3 d, float tmax) {
 vec3 sunSample(vec2 u) { vec3 t, b; basis(F.sunDir.xyz, t, b); vec2 d = disk(u) * F.sunDir.w; return normalize(F.sunDir.xyz + t * d.x + b * d.y); }
 
 // ── 燈 ── 照「大約有多亮」挑一盞，再在燈球上取一點（軟影子）
-bool lampPick(vec3 P, out vec3 L, out float dist, out vec3 E) {
-    uint n = min(F.nLamps, 16u), k = 0u; float w[16], tot = 0.0;
-    for (uint i = 0u; i < n; i++) { Lamp l = F.lamps.v[i]; vec3 d = P - l.p.xyz; float d2 = max(dot(d, d), 1e-8), c = dot(d, l.d.xyz) / sqrt(d2); w[i] = luma(l.e.rgb) / max(d2, l.p.w * l.p.w) * (l.d.w <= -1.0 ? 1.0 : smoothstep(l.d.w, max(l.e.w, l.d.w + 1e-3), c)); tot += w[i]; }
+const uint LMAX = BAKE ? 40u : 16u;
+bool lampPick(vec3 P, uint first, out vec3 L, out float dist, out vec3 E) {
+    // 烘光時燈旁邊十幾公分以內不算那麼亮：那一小塊亮得不得了，被光線碰巧打中就是一粒亮斑
+    uint n = min(F.nLamps, LMAX), k = first; float w[LMAX], tot = 0.0;
+    for (uint i = first; i < n; i++) { Lamp l = F.lamps.v[i]; vec3 d = P - l.p.xyz; float d2 = max(dot(d, d), 1e-8), c = dot(d, l.d.xyz) / sqrt(d2); w[i] = luma(l.e.rgb) / max(d2, BAKE && i < F.glow0 ? max(l.p.w * l.p.w * 4.0, 0.0225) : l.p.w * l.p.w) * (l.d.w <= -1.0 ? 1.0 : smoothstep(l.d.w, max(l.e.w, l.d.w + 1e-3), c)); tot += w[i]; }
     if (tot <= 1e-7) return false;
     float r = rnd1() * tot; for (; k + 1u < n; k++) { if (r < w[k]) break; r -= w[k]; }
     if (w[k] <= 0.0) return false;
@@ -55,7 +57,7 @@ vec3 fogIn(vec3 o, vec3 d, float tmax) {
     if (!occluded(p, L, 1e4)) r += F.sunE.rgb * (0.8 * phase(dot(d, L), F.fogA.w) + 0.2 / (4.0 * PI));
     if ((F.opt.z & OPT_FOG_SKY) != 0u) { vec3 a = uniSphere(rnd2()); if (a.y > -0.1 && !occluded(p, a, 1e4)) r += skyL(a) * F.fogC.x; else r += F.skyAvg.rgb * 0.06 * F.fogC.x; }
     else r += F.skyAvg.rgb * 0.30 * F.fogC.x;
-    if (F.nLamps > 0u) { vec3 L2, E2; float dl; if (lampPick(p, L2, dl, E2) && !occluded(p, L2, dl - 0.002)) r += min(E2, vec3(60.0)) * (0.8 * phase(dot(d, L2), F.fogA.w) + 0.2 / (4.0 * PI)); }
+    if (F.nLamps > 0u) { vec3 L2, E2; float dl; if (lampPick(p, 0u, L2, dl, E2) && !occluded(p, L2, dl - 0.002)) r += min(E2, vec3(60.0)) * (0.8 * phase(dot(d, L2), F.fogA.w) + 0.2 / (4.0 * PI)); }
     return r * F.fogB.rgb * w;
 }
 
@@ -112,9 +114,11 @@ Out path(vec3 ro, vec3 rd, float cone) {
         }
         Surf s = evalSurf(h, ro, rd, b == 0u ? cone : max(cone, 0.12));
         if (BAKE && b == 0u && !h.front && (s.kind == K_STONE || s.kind == K_GROUND || s.kind == K_BARK || s.kind == K_PLAIN || s.kind == K_WOOD || s.kind == K_TILE || s.kind == K_SKIN || s.kind == K_COAT)) { o.back = true; o.z = h.t; o.P = ro + rd * h.t; return o; }
+        if (BAKE && !s.front && med == vec3(0) && (s.kind == K_GLASS || s.kind == K_WATER) && s.T.y <= 0.5) thr *= exp(log(clamp(s.sheenCol, vec3(0.004), vec3(0.996))) / s.T.z * h.t);      // 從水底出發的：出水面以前也被水吸收
         vec3 V = -rd;
         if (b == 0u) { o.hit = true; o.A = max(s.diff + s.trans, vec3(0.012)); if (s.kind == K_METAL) o.A = vec3(1); o.N = s.N; o.z = h.t; o.P = s.P; o.inst = h.inst; o.prim = h.prim; o.bc = h.bc; }
         if (s.kind == K_LIGHT) {
+            if (BAKE && F.glow0 < F.nLamps) break;                    // 已經當成光球直接取樣過了
             vec3 e = thr * s.sheenCol; float m = max(e.r, max(e.g, e.b)), k = b == 0u && !BAKE ? 12.0 / F.post0.x : F.misc.y; if (m > k) e *= k / m;
             if (toC) o.C += e; else o.S += e;
             if (b == 0u) o.A = vec3(1);
@@ -139,7 +143,7 @@ Out path(vec3 ro, vec3 rd, float cone) {
         // 燈
         if (F.nLamps > 0u) {
             vec3 L2, E2, D2, S2; float dl;
-            if (lampPick(s.P, L2, dl, E2)) {
+            if (lampPick(s.P, 0u, L2, dl, E2)) {
                 directEval(s, V, L2, D2, S2); vec3 e = D2 + S2;
                 if (max(e.r, max(e.g, e.b)) > 1e-6) {
                     vec3 so = offsetRay(s.P, s.Ng * (dot(s.Ng, L2) >= 0.0 ? 1.0 : -1.0)); if (s.kind == K_SKIN) so += s.Ng * 0.001 + L2 * 0.004; else if (s.kind == K_HAIR || s.kind == K_COAT) so += L2 * 0.003;

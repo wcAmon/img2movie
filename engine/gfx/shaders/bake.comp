@@ -7,22 +7,26 @@
 // 烘光：從一個點往外追很多條光線，記下「四面八方來的光」平均多亮、偏哪一邊。太陽直射在這一點上的不算（瀏覽器用影子圖即時算）
 layout(local_size_x = 64) in;
 struct BP { vec3 p; uint mode; vec3 n; float r; };                   // mode 的低 8 位 0：表面上的點，只看 n 這一側；1：空間裡的點，看整個球（高位：換一組亂數）。r：起點在這個半徑裡隨機挪動
-struct BO { vec4 c0, cx, cy, cz; };                                  // 亮度 ≈ c0 + cx·x + cy·y + cz·z；c0.w 幾條光線一開始就在實心的東西裡、cx.w 有效的條數、cy.w 到最近東西的距離（倒數的總和）、cz.w 幾條跑得出八公分
+struct BO { vec4 c0, cx, cy, cz, g; };                                  // 亮度 ≈ c0 + cx·x + cy·y + cz·z；c0.w 幾條光線一開始就在實心的東西裡、cx.w 有效的條數、cy.w 到最近東西的距離（倒數的總和）、cz.w 幾條跑得出八公分；g 發光的東西直接照過來的（c0 裡已經有了），g.w 空間裡的點看得到多少天空（和 path.glsl 的 fogIn 同一個算法）
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer BPs { BP v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 8) buffer BOs { BO v[]; };
 layout(push_constant, scalar) uniform PC { BPs pts; BOs dst; uint first, count, s0, ns; } pc;
 void main() {
     uint i = gl_GlobalInvocationID.x; if (i >= pc.count) return; i += pc.first;
-    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = vec4(0); gSeed = hash(i * 7919u + 13u + (q.mode >> 8) * 0x9E3779B9u); vec3 t, b; basis(q.n, t, b);
+    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = o.g = vec4(0); gSeed = hash(i * 7919u + 13u + (q.mode >> 8) * 0x9E3779B9u); vec3 t, b; basis(q.n, t, b);
     for (uint k = 0u; k < pc.ns; k++) {
         gIdx = pc.s0 + k; gDim = 0u; vec2 u = rnd2(); vec3 p = q.p, d;
         if ((q.mode & 255u) == 0u) { vec2 e = disk(rnd2()) * q.r; p += t * e.x + b * e.y; d = cosHemi(q.n, u); p = offsetRay(p, q.n); } else { d = uniSphere(u); p += uniSphere(rnd2()) * q.r; }
+        // 發亮的東西（燈泡、燈籠、招牌）直接照過來的，另外挑一個去看：等光線剛好打中小燈泡的話，牆上會一塊亮一塊暗
+        vec3 G = vec3(0), gL = vec3(0);
+        if (F.glow0 < F.nLamps) { vec3 E; float dl, c; if (lampPick(p, F.glow0, gL, dl, E)) { c = (q.mode & 255u) == 0u ? max(0.0, dot(q.n, gL)) : 0.25; if (c > 0.0 && !occluded(p, gL, dl - 0.002)) G = min(E * (c / PI), vec3(F.misc.y)); } }
         Out r = path(p, d, 0.12);
         if (r.back && r.z < 0.08) { p = r.P + d * 0.001; r = path(p, d, 0.12); }      // 起點淺淺埋在石頭裡：從另一面出來再看
         if (r.back) { o.c0.w += 1.0; continue; }
         vec3 L = r.C + r.S; if (any(isnan(L)) || any(isinf(L))) L = vec3(0); L = min(L, vec3(F.misc.y));
-        o.c0.rgb += L; o.cx += vec4(L * d.x, 1.0); o.cy += vec4(L * d.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z, r.z > 0.08 ? 1.0 : 0.0);
+        if ((q.mode & 255u) != 0u) o.g.w += d.y > -0.1 && !occluded(p, d, 1e4) ? luma(skyL(d)) / max(1e-6, luma(F.skyAvg.rgb)) : 0.06;
+        o.c0.rgb += L + G; o.g.rgb += G; o.cx += vec4(L * d.x + G * gL.x, 1.0); o.cy += vec4(L * d.y + G * gL.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z + G * gL.z, r.z > 0.08 ? 1.0 : 0.0);
     }
-    if (pc.s0 > 0u) { BO a = pc.dst.v[i]; o.c0 += a.c0; o.cx += a.cx; o.cy += a.cy; o.cz += a.cz; }
+    if (pc.s0 > 0u) { BO a = pc.dst.v[i]; o.c0 += a.c0; o.cx += a.cx; o.cy += a.cy; o.cz += a.cz; o.g += a.g; }
     pc.dst.v[i] = o;
 }

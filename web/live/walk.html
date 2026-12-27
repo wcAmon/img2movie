@@ -67,12 +67,13 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
 @media (max-width: 820px), (max-width: 980px) and (max-height: 480px) {
   #cuts span { font-size: 12px; padding: 0 5px }
 }
-@media (max-width: 820px) {
+@media (max-width: 820px) and (min-height: 481px) {
+  .sheeted #who, .sheeted #stick, .sheeted #lift { visibility: hidden }
   #dock { grid-template-columns: minmax(0, 1fr) auto } #modes, #tools { grid-column: 1 / -1 } #modes button { padding: 0 11px }
   #row { grid-template-columns: auto 1fr } #time { grid-column: 1 / -1; grid-row: 2 } #clock { text-align: right }
-  .sheet { bottom: calc(204px + env(safe-area-inset-bottom)); max-height: calc(100vh - 280px) } #stick, #lift { bottom: calc(218px + env(safe-area-inset-bottom)) } .wide { display: none }
+  .sheet { bottom: calc(224px + env(safe-area-inset-bottom)); max-height: calc(100vh - 290px) } #stick, #lift { bottom: calc(218px + env(safe-area-inset-bottom)) } .wide { display: none }
 }
-@media (max-height: 480px) { .sheet { bottom: calc(120px + env(safe-area-inset-bottom)); max-height: calc(100vh - 140px) } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 44px } }
+@media (max-height: 480px) { .wide { display: none } #modes button, #tools button { padding: 0 9px } .sheeted #lift { visibility: hidden } .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 140px) } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 44px } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: .01s !important } #ring { animation: none; opacity: 1 } }
 </style></head><body class="busy">
 <canvas tabindex="0" role="application" aria-label="場景畫面。拖曳可以轉頭，空白鍵播放或暫停"></canvas>
@@ -114,7 +115,7 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
   </div>
 </footer>
 
-<div id="load"><h1 id="big">走進場景</h1><div class="bar"><i></i></div><p id="say" role="status">準備中</p></div>
+<div id="load"><h1 id="big">走進場景</h1><div class="bar"><i></i></div><p id="say" role="status">準備中</p><p id="slow" hidden>這個網址沒有加密（http）。iPhone、iPad 和新版 Safari 在這種網頁上會慢十幾倍，換成 https 的網址就正常。</p></div>
 <div id="fail" hidden><h1 id="why"></h1><p id="more"></p><div><button id="again" class="do">重新載入</button></div></div>
 <script type="module">import { open } from "./app/walk.mjs"; window.scene = await open();</script>
 </body></html>

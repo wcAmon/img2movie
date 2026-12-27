@@ -2,6 +2,8 @@
 // 每個頂點記著「原本那一片的形狀、法線、顏色、苔、光怎麼變化」，收合一條邊之後會差多少 × 面積，就是畫面上會錯多少。
 // 全場景用同一個交換率（一個三角形值多少誤差），位元組自然花在看得見的地方；石縫雖然細，明暗差很多，所以留得住。
 #pragma once
+#include <functional>
+
 #include "../geo/mesh.h"
 
 namespace i2m {
@@ -16,7 +18,19 @@ struct ReduceOpt {
 // hid：埋在土裡、石頭底下，從哪裡都看不到的頂點：那裡的破碎邊緣不必保護
 void reduceMesh(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& at, int K, std::vector<u32>& tag, const std::vector<f32>& imp, const ReduceOpt& o, const std::vector<u8>& hid = {});
 
-void lookReduce(Mesh& m, f32 rate, const std::vector<f32>& imp = {}, f32 paint = 1, const std::vector<u8>& hid = {});      // 一般網格：法線、顏色、苔、髒、縫都算進去。imp：每個頂點的重要性；paint：顏色和法線的細節有多要緊（粗的那一份先求形狀對）
+void lookReduce(Mesh& m, f32 rate, const std::vector<u32>& kinds = {}, const std::vector<f32>& imp = {}, f32 paint = 1, const std::vector<u8>& hid = {}, const std::vector<f32>& more = {});      // more：每個頂點另外幾個要顧到的數（烘好的光，已經乘上重要性；最多 13 個）。一般網格：法線、顏色、苔、髒、縫都算進去。kinds：每個材質槽的種類（木頭的紋路、布的平面座標要另外照顧）。imp：每個頂點的重要性；paint：顏色和法線的細節有多要緊（粗的那一份先求形狀對）
+
+// 太長的邊對半切，切到每條邊都不超過兩端 lim 的平均：大片的平面才存得下光的變化。imp、hid、lim 跟著長（可以是空的）
+// lim 是 COVER 的頂點埋在別的東西裡：只看另一端。more(n)：第 n 個以後是新切出來的，重新量它們的 lim
+constexpr f32 COVER = 1e6f;
+void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most = 400000, const std::function<void(u32)>& more = nullptr);
+// 細的網格上的數搬到粗的：細的每個頂點照它管的面積，分給它落在的那個粗三角形的三個角（只抄最近的一點，會抄到石縫裡的黑）
+struct MeshOnto {
+    MeshOnto(const Mesh& fine, const Mesh& rough);
+    std::vector<Vec3> light(const Vec3* e) const;
+private:
+    const Mesh &a, &b; std::vector<u32> tri, alone, near; std::vector<Vec3> bar; std::vector<f32> w;
+};
 
 // 把整圈都看不到的小破洞補起來（石縫底下、土裡）：洞補了，那一帶才收得掉。新加的頂點接在 hid、imp 後面。回傳補了幾個
 size_t closeHoles(Mesh& m, std::vector<u8>& hid, std::vector<f32>& imp, f32 most = 1.5f);

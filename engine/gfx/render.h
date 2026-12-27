@@ -16,7 +16,7 @@ struct Material {                                           // 和 common.glsl �
     f32 bump = 1, scale = 1, moss = 0, trans = 0;
     f32 sheen = 0, spec = 1, x1 = 0, x2 = 0;
     Vec3 c3{0.05f, 0.08f, 0.02f}; f32 x3 = 0;
-    u32 kind = K_PLAIN, flags = 0, pad[2] = {0, 0};
+    u32 kind = K_PLAIN, flags = 0, pad[2] = {0, 0};         // flags 1：只用在封閉的殼上，背面永遠看不到（只有瀏覽器版用，打包時才填）
 };
 struct Lamp { Vec3 at; f32 radius = 0.05f; Vec3 power{1, 1, 1}; f32 cosIn = -1; Vec3 dir{0, -1, 0}; f32 cosOut = -1; };      // 和 common.glsl 的 Lamp 同一個排法。照度＝power / 距離²；cosOut = -1：四面八方
 struct Camera {
@@ -46,8 +46,10 @@ struct RenderOpt {
     int debug = 0;                                          // 1 顏色 2 法線 3 深度 4 漫射光 5 鏡面 6 霧
     f32 denoise = 1;                                        // 0＝不去噪
 };
+// 起點可以挪一挪的材質：path.glsl 裡「第一下打到背面＝起點在實心東西裡」的那幾種。布、皮件、金屬是薄片或細皺，挪了會跑到背面，量到的是自己擋自己的暗
+constexpr bool bakeRoams(u32 k) { return k == K_STONE || k == K_GROUND || k == K_BARK || k == K_PLAIN || k == K_WOOD || k == K_TILE || k == K_SKIN || k == K_COAT; }
 struct BakePoint { Vec3 p; u32 mode = 0; Vec3 n{0, 1, 0}; f32 r = 0; };      // 和 bake.comp 的 BP 同一個排法。mode 0：表面上的點（只收 n 這一側的光）；1：空間裡的點
-struct BakeLight { Vec3 c[4]; f32 inside = 0, near = 0, open = 1; };      // 亮度 ≈ c[0] + c[1]·x + c[2]·y + c[3]·z（表面的點只看 c[0]：cos 加權的平均）；inside：幾成的光線一開始就在實心的東西裡；near：大約離最近的東西多遠；open：幾成的光線跑得出八公分
+struct BakeLight { Vec3 c[4]; f32 inside = 0, near = 0, open = 1; Vec3 glow; f32 sky = 0; };      // 亮度 ≈ c[0] + c[1]·x + c[2]·y + c[3]·z（表面的點只看 c[0]：cos 加權的平均）；inside：幾成的光線一開始就在實心的東西裡；near：大約離最近的東西多遠；open：幾成的光線跑得出八公分；glow：c[0] 裡面，發光的東西直接照過來的那份；sky：空間裡的點四面八方平均看得到多亮的天空（1＝整片天空的平均；被擋住的方向算 0.06）
 struct RenderStats { f64 msUpload = 0, msBuild = 0, msTrace = 0, msFilter = 0, msTotal = 0; size_t tris = 0, insts = 0; };
 
 // 髮絲：靜態資料（每條跟哪幾根引導髮）只傳一次，之後每格只傳引導髮，由 hair.comp 展開
@@ -82,6 +84,7 @@ public:
     void setAir(const FogDesc& f, f32 time);
     void setGrade(const GradeDesc& g) { grade_ = g; }
     void setLamps(const std::vector<Lamp>& l) { lamps_ = l; if (lamps_.size() > 16) lamps_.resize(16); }      // 最多 16 盞；每格都可以換
+    void setGlows(const std::vector<Lamp>& l) { glows_ = l; if (glows_.size() > 24) glows_.resize(24); }      // 發亮的東西（燈泡、燈籠、招牌）收成的光球：只有烘光用得到
 
     void frameScene(const std::vector<RInst>& insts, bool changed = true, bool still = false);     // 送出：上傳＋重建加速結構（不等）。still：這一格沒有東西在動
     void trace(int firstSample, int count, bool clear, const RenderOpt& o, u32 seed = 1);
@@ -130,13 +133,13 @@ private:
     int slot_ = 0;                                          // 兩格輪流用的資源
     bool recording_ = false, inflight_[2] = {false, false};
     int w_ = 0, h_ = 0, outW_ = 0, outH_ = 0;
-    std::vector<Lamp> lamps_; Buf lampB_[2];
+    std::vector<Lamp> lamps_, glows_; Buf lampB_[2];
     Camera cam_, prevCam_; FogDesc fog_; GradeDesc grade_; SkyMap skyInfo_; f32 time_ = 0, sunSize_ = 0.6f;
     bool ready_ = false, dsDirty_ = true;
     void uploadStatic(GMesh& g);
     void createImages();
     void makeNoise();
-    void writeFrame(int samples0, int count, const RenderOpt& o, u32 seed);
+    void writeFrame(int samples0, int count, const RenderOpt& o, u32 seed, bool glow = false);
     void updateDescriptors();
     VkPipeline pipeline(const u32* code, size_t bytes);
     VkCommandBuffer cmd();                                  // 目前這一格的指令緩衝（需要時開始錄）

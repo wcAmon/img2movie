@@ -13,7 +13,7 @@ const u32 LIVE_PACK = 128;                                                    //
 struct LiveCluster {                                                          // 小叢：空間上靠在一起的一群，一起決定要不要畫
     Vec3 c; f32 r = 0;                                                        // 外接球（模型座標）
     Vec3 o; f32 size = 0;                                                     // 紀錄裡的位置從這裡算起；葉：平均長、莖：最粗的半徑、草：平均寬
-    u32 first[3] = {0, 0, 0}; u16 n[3] = {0, 0, 0}; u8 kind = 0, cls = 0;     // 從第幾筆開始、幾筆（莖有三種精細度）。cls：葉和草是第幾層、固定網格是材質種類
+    u32 first[3] = {0, 0, 0}; u16 n[3] = {0, 0, 0}; u8 kind = 0, cls = 0;     // 從第幾筆開始、幾筆（莖有三種精細度）。cls：葉和草是第幾層、固定網格是用哪一個程式畫（liveGroup）
     f32 h = 0; u32 cnt = 0, pad = 0;                                          // 草的平均高；固定網格的索引個數
 };
 static_assert(sizeof(LiveCluster) == 64);
@@ -33,8 +33,8 @@ struct LiveScene {
     std::vector<u32> vtx, idx;                                                // 固定網格：每個頂點 LIVE_VTX 個 u32
     std::vector<Vec4> limb; std::vector<f32> style;                           // 枝的支點與風；葉子的樣式（一筆 8 個數）
     std::vector<LiveCluster> cl; std::vector<LiveModel> models; std::vector<LiveItem> items; std::vector<LiveGroup> groups;
-    // 加一個模型：植物的紀錄＋其餘的網格（mesh.uv.x＝第幾塊枝）。matKind：每個材質槽的種類
-    u32 add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
+    // 加一個模型：植物的紀錄＋其餘的網格（limb：每個頂點是第幾塊枝；flat：布的平面座標一格多大）。matKind：每個材質槽的種類；group：用哪一個程式畫
+    u32 add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
     void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
     void finish();                                                            // 全部放好之後：照位置排、分組
     std::vector<LiveItemRec> itemRecs() const;

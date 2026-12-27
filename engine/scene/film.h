@@ -41,6 +41,7 @@ struct Actor {
     virtual void writeGuides(int part, HairMap out) { (void)part; (void)out; }
     virtual void skinBones(std::vector<Mat34>& M) const { (void)M; }              // 有蒙皮的那一塊，現在這一刻每根骨頭「靜止 → 世界」的矩陣（打包給瀏覽器用）
     virtual std::vector<Rigid> rigids() const { return {}; }
+    virtual bool given() const { return false; }                              // 形狀是檔案給的（不是引擎長出來的人和馬）：硬邊、一面一面的樣子都要照原樣
     virtual Mat34 rigid(int i) const { (void)i; return Mat34(); }             // 現在這一刻在哪裡
     virtual bool mark(const std::string& name, Vec3* p) const = 0;            // 具名的點（head、hand.R、bit…）
     virtual bool frame(const std::string& name, Xf* x) const { (void)name; (void)x; return false; }                // 同一個點，連方向（拿東西用）
@@ -96,16 +97,19 @@ private:
 };
 
 // 把影片接到算圖器：上傳網格、每格準備實例
+struct GlowPt { Vec3 p, n, e; f32 a; };                                       // 發亮的一小片：位置、方向、亮度 × 面積、面積
 struct Stage {
     Renderer* r = nullptr; Film* f = nullptr;
     bool attach(Renderer& r, Film& f, std::string* err);
     void frame(f32 t);                                                        // 動態網格＋實例都就緒，送給算圖器
     std::vector<RInst> insts;
+    bool glowing() const { return !glow_.empty() || !glowRig_.empty(); }       // 有沒有發亮的東西
 private:
     struct Static { Mat34 xf; Vec3 pivot; f32 wind; u8 kind; u32 seed; };     // kind 0 不動、1 錯切（草）、2 繞支點轉（樹枝）
     std::vector<Static> st_; size_t nStatic_ = 0;
     struct RigidI { size_t actor; int k; size_t inst; Vec3 pivot; bool first; }; std::vector<RigidI> rig_;
     std::vector<std::vector<int>> dyn_; std::vector<std::vector<u8>> hair_;     // 每個角色每一塊的網格編號、是不是髮絲
+    std::vector<GlowPt> glow_; struct GlowRig { size_t rig; std::vector<GlowPt> v; }; std::vector<GlowRig> glowRig_;      // 不動的、跟著角色走的
     f32 last_ = -1e9f; bool moved_ = false;                                   // moved_：上一次送出時東西有動過（停下來的第一格要把「上一格的位置」改成現在）
 };
 struct RenderJob { int w = 1920, h = 1080, spp = 64, slices = 1; f32 shutter = 0.5f; int batch = 8; int debug = 0; };

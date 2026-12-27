@@ -1,5 +1,11 @@
 #include "reduce.h"
 
+#include <array>
+#include <map>
+#include <unordered_map>
+
+#include "../gfx/render.h"
+
 namespace i2m {
 namespace {
 struct D3 { f64 x = 0, y = 0, z = 0; D3() {} D3(f64 a, f64 b, f64 c) : x(a), y(b), z(c) {} explicit D3(Vec3 v) : x(v.x), y(v.y), z(v.z) {} };
@@ -100,12 +106,43 @@ size_t closeHoles(Mesh& m, std::vector<u8>& hid, std::vector<f32>& imp, f32 most
 }
 
 // 每一項的重要性：法線、顏色、髒、苔、縫
-void lookReduce(Mesh& m, f32 rate, const std::vector<f32>& imp, f32 paint, const std::vector<u8>& hid) {
-    const f32 wn = 1.2f * paint, wc = 1.0f * paint, wa = 0.45f * paint, wm = 0.7f * paint, wj = 0.4f * paint; const int K = 9; std::vector<f32> at; at.reserve(m.p.size() * K); std::vector<u32> tag; auto S = [](u32 v, int s) { return ((v >> s) & 255) / 255.0f; };
-    for (size_t i = 0; i < m.p.size(); i++) { const u32 c = m.c[i], a = m.aux[i]; const f32 v[K] = {m.n[i].x * wn, m.n[i].y * wn, m.n[i].z * wn, S(c, 0) * wc * 0.4f, S(c, 8) * wc, S(c, 16) * wc * 0.4f, S(c, 24) * wa, S(a, 8) * wm, S(a, 16) * wj}; at.insert(at.end(), v, v + K); tag.push_back(a & 255); }
+void lookReduce(Mesh& m, f32 rate, const std::vector<u32>& kinds, const std::vector<f32>& imp, f32 paint, const std::vector<u8>& hid, const std::vector<f32>& more) {
+    auto kind = [&](u32 slot) { return slot < kinds.size() ? kinds[slot] : 0u; }; bool flat = false, grain = false; for (u32 a : m.aux) { const u32 k = kind(a & 255); flat |= k == K_CLOTH || k == K_LEAF || k == K_GRASS || k == K_EYE; grain |= k == K_WOOD; } if (m.uv.size() != m.p.size()) flat = grain = false;
+    const f32 wn = 1.2f * paint, wc = 1.0f * paint, wa = 0.45f * paint, wm = 0.7f * paint, wj = 0.4f * paint, wu = 4.0f * paint; const int KB = flat ? 11 : 9, KM = m.p.empty() ? 0 : mmin(13, (int)(more.size() / m.p.size())), K = KB + KM; std::vector<std::array<u32, 4>> piece; std::map<std::array<u32, 4>, u32> which; std::vector<f32> at; at.reserve(m.p.size() * (size_t)K); std::vector<u32> tag; auto S = [](u32 v, int s) { return ((v >> s) & 255) / 255.0f; };
+    for (size_t i = 0; i < m.p.size(); i++) { const u32 c = m.c[i], a = m.aux[i], k = kind(a & 255); const bool w = grain && k == K_WOOD; const f32 v[11] = {m.n[i].x * wn, m.n[i].y * wn, m.n[i].z * wn, S(c, 0) * wc * 0.4f, S(c, 8) * wc, S(c, 16) * wc * 0.4f, S(c, 24) * wa, w ? 0 : S(a, 8) * wm, w ? 0 : S(a, 16) * wj, flat ? m.uv[i].x * wu : 0, flat ? m.uv[i].y * wu : 0}; at.insert(at.end(), v, v + KB); for (int e = 0; e < KM; e++) at.push_back(more[i * (size_t)KM + (size_t)e]);
+        if (!grain) { tag.push_back(a & 255); continue; } std::array<u32, 4> q{a & 255, 0, 0, 0}; if (w) { q[1] = a; memcpy(&q[2], &m.uv[i].x, 4); memcpy(&q[3], &m.uv[i].y, 4); } const auto it = which.emplace(q, (u32)piece.size()); if (it.second) piece.push_back(q); tag.push_back(it.first->second); }      // 不同的木料不能收在一起：紋路的方向不一樣
     ReduceOpt o; o.rate = rate; o.nrm = 0; std::vector<Vec3> p = m.p; std::vector<u32> idx = m.idx; reduceMesh(p, idx, at, K, tag, imp, o, hid); Mesh r; r.p = p; r.idx = idx; auto B = [](f32 x) { return (u32)(msat(x) * 255 + 0.5f); };
-    for (size_t i = 0; i < p.size(); i++) { const f32* v = &at[i * K]; r.n.push_back(norm(Vec3(v[0], v[1], v[2]))); r.c.push_back(B(v[3] / wc / 0.4f) | B(v[4] / wc) << 8 | B(v[5] / wc / 0.4f) << 16 | B(v[6] / wa) << 24); r.aux.push_back(tag[i] | B(v[7] / wm) << 8 | B(v[8] / wj) << 16); r.uv.push_back(Vec2()); }
+    for (size_t i = 0; i < p.size(); i++) { const f32* v = &at[i * (size_t)K]; const u32 slot = grain ? piece[tag[i]][0] : tag[i]; r.n.push_back(norm(Vec3(v[0], v[1], v[2]))); r.c.push_back(B(v[3] / wc / 0.4f) | B(v[4] / wc) << 8 | B(v[5] / wc / 0.4f) << 16 | B(v[6] / wa) << 24); Vec2 uv; u32 aux = slot | B(v[7] / wm) << 8 | B(v[8] / wj) << 16; if (flat) uv = Vec2(v[9], v[10]) * (1 / wu); if (grain && kind(slot) == K_WOOD) { aux = piece[tag[i]][1]; memcpy(&uv.x, &piece[tag[i]][2], 4); memcpy(&uv.y, &piece[tag[i]][3], 4); } r.aux.push_back(aux); r.uv.push_back(uv); }
     m = std::move(r);
 }
+
+void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most, const std::function<void(u32)>& more) {
+    auto mix4 = [](u32 a, u32 b) { u32 o = 0; for (int s = 0; s < 32; s += 8) o |= (((a >> s & 255) + (b >> s & 255) + 1) >> 1) << s; return o; };
+    for (int pass = 0; pass < 16 && m.p.size() < most; pass++) {
+        std::unordered_map<u64, u32> mid; std::vector<u32> idx; idx.reserve(m.idx.size() * 2); const u32 no = ~0u, first = (u32)m.p.size(); bool any = false;
+        auto cut = [&](u32 a, u32 b) {
+            if (len(m.p[a] - m.p[b]) <= (lim[a] >= COVER ? lim[b] : lim[b] >= COVER ? lim[a] : (lim[a] + lim[b]) * 0.5f)) return no; const u64 k = (u64)mmin(a, b) << 32 | mmax(a, b); const auto it = mid.find(k); if (it != mid.end()) return it->second; const u32 v = (u32)m.p.size(); mid[k] = v; any = true;
+            m.p.push_back((m.p[a] + m.p[b]) * 0.5f); m.n.push_back(norm(m.n[a] + m.n[b])); m.c.push_back(mix4(m.c[a], m.c[b])); m.aux.push_back((m.aux[a] & 255) | (mix4(m.aux[a], m.aux[b]) & ~255u)); if (!m.uv.empty()) m.uv.push_back((m.uv[a] + m.uv[b]) * 0.5f); lim.push_back((lim[a] + lim[b]) * 0.5f); if (!imp.empty()) imp.push_back((imp[a] + imp[b]) * 0.5f); if (!hid.empty()) hid.push_back(hid[a] && hid[b]); return v;
+        };
+        for (size_t t = 0; t < m.idx.size(); t += 3) {
+            const u32 v[3] = {m.idx[t], m.idx[t + 1], m.idx[t + 2]}, e[3] = {cut(v[0], v[1]), cut(v[1], v[2]), cut(v[2], v[0])}; const int n = (e[0] != no) + (e[1] != no) + (e[2] != no); auto T = [&](u32 a, u32 b, u32 c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); };
+            if (!n) { T(v[0], v[1], v[2]); continue; } if (n == 3) { T(v[0], e[0], e[2]); T(e[0], v[1], e[1]); T(e[2], e[1], v[2]); T(e[0], e[1], e[2]); continue; }
+            for (u32 k = 0; k < 3; k++) { const u32 a = v[k], b = v[(k + 1) % 3], c = v[(k + 2) % 3], ab = e[k], bc = e[(k + 1) % 3], ca = e[(k + 2) % 3]; if (n == 1 && ab != no) { T(a, ab, c); T(ab, b, c); break; } if (n == 2 && ca == no) { T(ab, b, bc); if (len2(m.p[a] - m.p[bc]) < len2(m.p[ab] - m.p[c])) { T(a, ab, bc); T(a, bc, c); } else { T(a, ab, c); T(ab, bc, c); } break; } }
+        }
+        m.idx = std::move(idx); if (!any) break; if (more) more(first);
+    }
+}
+
+// 每個頂點往自己那幾個三角形的中間挪一點（最多五公釐）：兩面相接的邊上，兩邊的頂點在同一個位置，不挪就分不出是哪一面的
+static std::vector<Vec3> inward(const Mesh& m) {
+    std::vector<Vec3> c(m.verts()); std::vector<f32> w(m.verts(), 0); for (size_t i = 0; i < m.idx.size(); i += 3) { const Vec3 A = m.p[m.idx[i]], B = m.p[m.idx[i + 1]], C = m.p[m.idx[i + 2]]; const f32 s = len(cross(B - A, C - A)) + 1e-12f; for (size_t e = 0; e < 3; e++) { c[m.idx[i + e]] += (A + B + C) * (s / 3); w[m.idx[i + e]] += s; } }
+    for (size_t v = 0; v < c.size(); v++) { const Vec3 d = w[v] > 0 ? c[v] / w[v] - m.p[v] : Vec3(); c[v] = m.p[v] + d * mmin(0.1f, 0.005f / mmax(len(d), 1e-6f)); } return c;
+}
+MeshOnto::MeshOnto(const Mesh& fine, const Mesh& rough) : a(fine), b(rough), tri(fine.verts()), bar(fine.verts()), w(fine.verts(), 0) {
+    for (size_t i = 0; i < a.idx.size(); i += 3) { const f32 s = len(cross(a.p[a.idx[i + 1]] - a.p[a.idx[i]], a.p[a.idx[i + 2]] - a.p[a.idx[i]])); for (size_t e = 0; e < 3; e++) w[a.idx[i + e]] += s; }
+    const std::vector<Vec3> at = inward(a), to = inward(b); Bvh B; B.build(b.p, b.idx); parallelFor(a.verts(), [&](size_t v) { Vec3 q, n; u32 t = 0; if (B.closest(at[v], 1e9f, &q, &n, &t) > 1e8f) { w[v] = 0; return; } if (dot(n, a.n[v]) < 0.2f) w[v] *= 0.02f; const u32* T = &b.idx[B.order[t] * 3]; tri[v] = B.order[t]; const Vec3 A = b.p[T[0]], e1 = b.p[T[1]] - A, e2 = b.p[T[2]] - A, e = q - A; const f32 d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2), d1 = dot(e, e1), d2 = dot(e, e2), D = d11 * d22 - d12 * d12; const f32 u = D > 1e-14f ? msat((d22 * d1 - d12 * d2) / D) : 0, z = D > 1e-14f ? msat((d11 * d2 - d12 * d1) / D) : 0; bar[v] = Vec3(mmax(0.0f, 1 - u - z), u, z); }, 256);
+    std::vector<f32> s(b.verts(), 0); for (size_t v = 0; v < a.verts(); v++) for (int e = 0; e < 3; e++) s[b.idx[tri[v] * 3 + (u32)e]] += w[v] * bar[v][e]; Bvh A; bool built = false; for (u32 v = 0; v < s.size(); v++) if (s[v] <= 1e-9f) { if (!built) { A.build(a.p, a.idx); built = true; } Vec3 q, n; u32 t = 0; A.closest(to[v], 1e9f, &q, &n, &t); alone.push_back(v); near.push_back(a.idx[A.order[t] * 3]); }      // 一個細頂點也沒落在旁邊的角
+}
+std::vector<Vec3> MeshOnto::light(const Vec3* e) const { std::vector<Vec3> s(b.verts()); std::vector<f32> k(b.verts(), 0); for (size_t v = 0; v < a.verts(); v++) for (int c = 0; c < 3; c++) { const u32 q = b.idx[tri[v] * 3 + (u32)c]; const f32 g = w[v] * bar[v][c]; s[q] += e[v] * g; k[q] += g; } for (size_t v = 0; v < s.size(); v++) if (k[v] > 1e-9f) s[v] = s[v] / k[v]; for (size_t i = 0; i < alone.size(); i++) s[alone[i]] = e[near[i]]; return s; }
 
 }  // namespace i2m

@@ -15,6 +15,8 @@ layout(std140) uniform Frame {
     mat4 uCastVP;                                                             // 世界 → 會動的東西自己的影子圖（跟著人物走，格子細得多）
     vec4 uCast;                                                               // 那張圖一格多大（公尺）、解析度（0：沒有）、深度範圍、—
     vec4 uRoom;                                                               // 繞著誰看：看著哪裡、中間的枝葉讓開多寬（0：不用）
+    vec4 uEnv[4];                                                             // 環境圖站在哪裡畫的
+    vec4 uSkyX;                                                               // 星星多亮、看不看得到太陽的圓盤、有幾張環境圖、上一格的畫面能不能拿來照（剛換鏡頭：0）
 };
 const float PI = 3.14159265359;
 float sq(float x) { return x * x; }

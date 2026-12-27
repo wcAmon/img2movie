@@ -12,8 +12,8 @@ std::string packGrid(const LiveGrid& g, PackCost* cost = nullptr);
 bool unpackGrid(const void* d, size_t n, LiveGrid& g);
 std::string packLit(const Foliage& f, f32 back);                              // 只放一次的藤蔓：每片葉子的亮度（照解開之後的順序）；back：背面是正面的幾成
 bool unpackLit(const void* d, size_t n, Foliage& f, f32& back);
-// 固定網格：light 是每一次擺放各自的光（每個頂點一個），沒有就給空的
-std::string packSolid(const Mesh& m, const std::vector<const Vec3*>& light, f32 step, std::vector<u32>* order = nullptr);
-bool unpackSolid(const void* d, size_t n, Mesh& m, std::vector<std::vector<Vec3>>& light);
+// 固定網格：kinds 是每個材質槽的種類；limb 是每個頂點第幾塊枝（可以是空的）；light 是每一次擺放各自的光（每個頂點一個），沒有就給空的
+std::string packSolid(const Mesh& m, const std::vector<u8>& limb, const std::vector<u32>& kinds, const std::vector<const Vec3*>& light, f32 step, std::vector<u32>* order = nullptr);
+bool unpackSolid(const void* d, size_t n, const std::vector<u32>& kinds, Mesh& m, std::vector<u8>& limb, f32& flat, std::vector<std::vector<Vec3>>& light);
 
 }  // namespace i2m

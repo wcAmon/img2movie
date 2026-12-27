@@ -16,17 +16,18 @@ export async function makeLive(G, D, X, slot = 0, rest = async () => {}) {
   { const n = D.limb.length / 4; S.limb = G.tex(n, 1, "rgba32f", { data: D.limb }); }
   { const n = D.style.length / 8, h = Math.ceil(n / 1024), a = new Float32Array(1024 * h * 2 * 4); for (let i = 0; i < n; i++) { const x = i & 1023, y = (i >> 10) * 2; a.set(D.style.subarray(i * 8, i * 8 + 4), (y * 1024 + x) * 4); a.set(D.style.subarray(i * 8 + 4, i * 8 + 8), ((y + 1) * 1024 + x) * 4); } S.style = G.tex(1024, h * 2, "rgba32f", { data: a }); }
   [S.noiseN, S.noiseW] = G.noise();
-  S.sky = G.tex(J.sky.w, J.sky.h, "rgb9e5", { data: D.sky, linear: true }); G.mats = G.mats || G.ubo(160 * 24, 1); G.mats.data.set(D.mats.subarray(0, 160 * 24)); G.mats.up();
-  S.windT = G.tex(WIND, WIND, "rg16f", { linear: true }); const ws = 2.8, wl = [-45, -52]; S.windU = [wl[0], wl[1], 1 / (ws * WIND), 1 / WIND]; const w = J.wind;
+  S.sky = G.tex(J.sky.w, J.sky.h, "rgb9e5", { data: D.sky, linear: true }); S.skyA = G.tex(J.sky.w, J.sky.h, "r8", { data: D.skyA, linear: true }); G.mats = G.mats || G.ubo(Math.max(160 * 24, D.mats.length), 1); G.mats.data.set(D.mats.subarray(0, G.mats.data.length)); G.mats.up();
+  S.windT = G.tex(WIND, WIND, "rg16f", { linear: true }); const ws = 2.8, wl = [0, 1].map((i) => Math.round((J.vol[0].lo[i] + (J.vol[0].n[i * 2] - 1) * J.vol[0].step / 2) / ws) * ws - ws * WIND / 2);      // 以走得到的範圍為中心
+  S.windU = [wl[0], wl[1], 1 / (ws * WIND), 1 / WIND]; const w = J.wind;
   S.wind = (t) => { const p = X.wind(w[0], w[2], w[3], w[4], w[5], wl[0], wl[1], ws, t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.windT.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIND, WIND, gl.RG, gl.FLOAT, new Float32Array(X.memory.buffer, p, WIND * WIND * 2)); };
   // 烘好的光：每個頂點一份；空間裡的光點分密的和疏的兩層，上下疊在同一塊 3D 貼圖裡，旁邊一張記每一格的地面多高
   S.light = G.list(D.light, 1, "rgb9e5"); { const n = J.vol[0].n[0] * J.vol[0].n[2]; let s = 0; for (let i = 0; i < n; i++) s += D.floor[i]; S.ground = s / n; }
-  { const I = J.vol, W = Math.max(I[0].n[0], I[1].n[0]), H = Math.max(I[0].n[1], I[1].n[1]), Z = I[0].n[2] + I[1].n[2], T = [0, 1, 2].map(() => new Float32Array(W * H * Z * 4)), F = new Float32Array(W * Z * 2); let z0 = 0, p = 0, q = 0; S.vol = [];
+  { const I = J.vol, W = Math.max(I[0].n[0], I[1].n[0]), H = Math.max(I[0].n[1], I[1].n[1]), Z = I[0].n[2] + I[1].n[2], T = [0, 1, 2].map(() => new Float32Array(W * H * Z * 4)), F = new Float32Array(W * Z * 2), O = new Float32Array(W * H * Z * 2); let z0 = 0, p = 0, q = 0; S.vol = [];
     for (const g of I) {
-      const [nx, ny, nz] = g.n; for (let z = 0; z < nz; z++) { for (let x = 0; x < nx; x++) F[((z + z0) * W + x) * 2] = D.floor[q++]; for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const o = (((z + z0) * H + y) * W + x) * 4; for (let c = 0; c < 3; c++) for (let k = 0; k < 4; k++) T[c][o + k] = D.vol[p++]; } }
+      const [nx, ny, nz] = g.n; for (let z = 0; z < nz; z++) { for (let x = 0; x < nx; x++) F[((z + z0) * W + x) * 2] = D.floor[q++]; for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const o = (((z + z0) * H + y) * W + x) * 4; O[o / 2] = D.haze[p / 12]; for (let c = 0; c < 3; c++) for (let k = 0; k < 4; k++) T[c][o + k] = D.vol[p++]; } }
       S.vol.push([...g.lo, 1 / g.step, z0], [nx, ny, nz, 0], [1 / g.up[0], 1 / Math.log2(g.up[1]), g.up[2], 0]); z0 += nz;
     }
-    S.vol.push([1 / W, 1 / H, 1 / Z, 0]); S.volT = T.map((d) => G.tex(W, H, "rgba16f", { data: d, d: Z, linear: true })); S.floor = G.tex(W, Z, "rg16f", { data: F, linear: true }); }
+    S.vol.push([1 / W, 1 / H, 1 / Z, 0]); S.volT = T.map((d) => G.tex(W, H, "rgba16f", { data: d, d: Z, linear: true })); S.volS = G.tex(W, H, "rg16f", { data: O, d: Z, linear: true }); S.floor = G.tex(W, Z, "rg16f", { data: F, linear: true }); }
   await rest();
   // 每一種小形狀一份索引：編號＝叢裡第幾筆 × 間隔 + 第幾個角
   const pin = []; for (let k = 0; k < 8; k++) pin.push(k, 9 + k, 10 + k, k, 10 + k, k + 1); for (let k = 0; k < 8; k++) pin.push(k, k + 1, 18 + k, 9 + k, 26 + k, 10 + k);
@@ -50,13 +51,13 @@ export async function makeLive(G, D, X, slot = 0, rest = async () => {}) {
       const d = V.draws; let last = null; gl.activeTexture(gl.TEXTURE0);
       for (let i = from * 8; i < Math.min(d.length, to * 8); i += 8) {
         const sh = SHAPES[d[i]], P = progs(sh, d[i + 6]); if (!P) continue; const q = S.shape[sh];
-        if (P !== last) { P.use().set("uWind", ...S.windU).bind("tItem", S.item).bind("tLimb", S.limb).bind("tWind", S.windT).bind("tStyle", S.style).bind("tN", S.noiseN).bind("tW", S.noiseW).bind("tLight", S.light).bind("tVR", S.volT[0]).bind("tVG", S.volT[1]).bind("tVB", S.volT[2]).bind("tFloor", S.floor); if (REC[sh]) P.bind("tRec", S.tex[REC[sh]]); last = P; }
+        if (P !== last) { P.use().set("uWind", ...S.windU).bind("tItem", S.item).bind("tLimb", S.limb).bind("tWind", S.windT).bind("tStyle", S.style).bind("tN", S.noiseN).bind("tW", S.noiseW).bind("tLight", S.light).bind("tVR", S.volT[0]).bind("tVG", S.volT[1]).bind("tVB", S.volT[2]).bind("tFloor", S.floor); if (P.more) P.more(P); if (REC[sh]) P.bind("tRec", S.tex[REC[sh]]); last = P; }
         gl.bindVertexArray(q.vao); gl.bindBuffer(gl.ARRAY_BUFFER, V.buf); gl.vertexAttribIPointer(8, 4, gl.UNSIGNED_INT, 32, d[i + 2] * 32); gl.vertexAttribPointer(9, 4, gl.FLOAT, false, 32, d[i + 2] * 32 + 16);
         if (sh === "solid") gl.drawElementsInstanced(gl.TRIANGLES, d[i + 5], gl.UNSIGNED_INT, d[i + 4] * 4, d[i + 3]); else gl.drawElementsInstanced(gl.TRIANGLES, d[i + 1] * q.per, gl.UNSIGNED_SHORT, 0, d[i + 3]);
       }
     };
     return V;
   };
-  S.free = () => { X.unload(slot); for (const b of S.bufs) gl.deleteBuffer(b); for (const v of S.vaos) gl.deleteVertexArray(v); G.drop(Object.values(S.tex), S.item, S.limb, S.style, S.sky, S.windT, S.light, S.volT, S.floor); };      // 換上比較細的那一份之後，舊的要自己收
+  S.free = () => { X.unload(slot); for (const b of S.bufs) gl.deleteBuffer(b); for (const v of S.vaos) gl.deleteVertexArray(v); G.drop(Object.values(S.tex), S.item, S.limb, S.style, S.sky, S.skyA, S.windT, S.light, S.volT, S.volS, S.floor); };      // 換上比較細的那一份之後，舊的要自己收
   return S;
 }

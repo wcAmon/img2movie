@@ -3,5 +3,7 @@ out/
 *.o
 films/*/cache/
 examples/*/cache/
+films/*/walk/
+examples/*/walk/
 examples/*/*.png
 __pycache__/

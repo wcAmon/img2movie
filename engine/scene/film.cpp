@@ -234,6 +234,22 @@ void Film::evalLamps(f32 t, std::vector<Lamp>& out) {
         out.push_back(l);
     }
 }
+// ───────────────────────────── 發亮的東西 ─────────────────────────────
+static void glowPoints(const Mesh& m, const std::vector<Material>& mats, std::vector<GlowPt>& out) {
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+        const u32* v = &m.idx[t]; const u32 s = m.aux[v[0]] & 255; if (s >= mats.size() || mats[s].kind != K_LIGHT) continue; const Material& q = mats[s]; const Vec3 a = m.p[v[0]], b = m.p[v[1]] - a, c = m.p[v[2]] - a, n = cross(b, c); const f32 A = len(n) * 0.5f; if (A < 1e-10f) continue;
+        Vec3 e; for (int k = 0; k < 3; k++) { const u32 x = m.c[v[k]]; e += Vec3(srgbToLin((f32)(x & 255) / 255), srgbToLin((f32)(x >> 8 & 255) / 255), srgbToLin((f32)(x >> 16 & 255) / 255)) / 3; } e = e * q.base * (q.x1 > 0 ? q.x1 : 1.0f);
+        const int K = mclamp((int)ceilf(sqrtf(A / 0.04f)), 1, 12); const f32 w = A / (f32)(K * K); auto put = [&](f32 i, f32 j) { out.push_back({a + b * (i / (f32)K) + c * (j / (f32)K), n / (2 * A), e * w, w}); };      // 大的三角形切成二十公分左右的小塊
+        for (int i = 0; i < K; i++) for (int j = 0; i + j < K; j++) { put((f32)i + 1 / 3.0f, (f32)j + 1 / 3.0f); if (i + j + 1 < K) put((f32)i + 2 / 3.0f, (f32)j + 2 / 3.0f); }
+    }
+}
+static void glowMove(const std::vector<GlowPt>& v, const Mat34& x, Vec3 tint, std::vector<GlowPt>& out) { const f32 k = len(x.col(0)) * len(x.col(1)); for (auto& q : v) out.push_back({x.pt(q.p), norm(x.nrm(q.n)), q.e * tint * k, q.a * k}); }
+// 靠在一起的收成一顆球；太多顆就把「靠在一起」放寬
+static std::vector<Lamp> glowBalls(const std::vector<GlowPt>& v, size_t most) {
+    struct C { Vec3 s, p, n, e; f32 a, q; }; std::vector<C> c; if (v.empty() || !most) return {};
+    for (f32 R = 0.5f;; R *= 1.6f) { c.clear(); for (auto& x : v) { size_t k = 0; while (k < c.size() && len2(c[k].s - x.p) > R * R) k++; if (k == c.size()) c.push_back({x.p, Vec3(), Vec3(), Vec3(), 0, 0}); C& o = c[k]; const Vec3 d = x.p - o.s; o.p += d * x.a; o.q += len2(d) * x.a; o.n += x.n * x.a; o.e += x.e; o.a += x.a; if (c.size() > most) break; } if (c.size() <= most) break; }
+    std::vector<Lamp> out; for (auto& o : c) { const Vec3 m = o.p / o.a; Lamp l; l.at = o.s + m; l.radius = mmax(0.004f, sqrtf(mmax(0.0f, o.q / o.a - len2(m)))); l.power = o.e * (0.25f + 0.25f * len(o.n) / o.a); out.push_back(l); } return out;      // 封閉的形狀從哪邊看都是表面積的四分之一；一張紙平均是一半
+}
 // ───────────────────────────── 接到算圖器 ─────────────────────────────
 bool Stage::attach(Renderer& R, Film& F, std::string* err) {
     r = &R; f = &F;
@@ -251,7 +267,8 @@ bool Stage::attach(Renderer& R, Film& F, std::string* err) {
             if (g->second.second[0] >= 0) add(g->second.second[0], it, it.xf, g->second.first, it.xf.col(3), it.wind, it.wind > 0 ? 1 : 0);
             for (size_t k = 0; k < it.model->parts.size(); k++) if (g->second.second[k + 1] >= 0) { const Part& p = it.model->parts[k]; Mat34 x = it.xf * mtrs(p.pivot); add(g->second.second[k + 1], it, x, g->second.first, x.col(3), p.wind, p.wind > 0 ? 2 : 0); if (p.clear) insts.back().mask &= (u8)~2; }
         }
-        nStatic_ = insts.size();
+        nStatic_ = insts.size(); glow_.clear(); glowRig_.clear(); std::map<const Model*, std::vector<GlowPt>> gp; auto glowOf = [&](const Model* md) -> const std::vector<GlowPt>& { auto g = gp.find(md); if (g == gp.end()) { std::vector<GlowPt> v; glowPoints(md->mesh, md->mats, v); for (auto& p : md->parts) { std::vector<GlowPt> w; glowPoints(p.mesh, md->mats, w); for (auto& q : w) { q.p += p.pivot; v.push_back(q); } } g = gp.emplace(md, std::move(v)).first; } return g->second; };
+        for (auto& it : F.items) if (it.mask & 4) if (auto& v = glowOf(it.model); !v.empty()) glowMove(v, it.xf, it.tint, glow_);
         dyn_.clear(); hair_.clear();
         for (auto& a : F.actors) {
             u32 mb = (u32)mats.size(); for (auto& m : a->mats) mats.push_back(m);
@@ -260,13 +277,14 @@ bool Stage::attach(Renderer& R, Film& F, std::string* err) {
         }
         rig_.clear();
         for (size_t a = 0; a < F.actors.size(); a++) { auto rs = F.actors[a]->rigids(); for (size_t k = 0; k < rs.size(); k++) {
-            const Actor::Rigid& q = rs[k]; auto g = upload(q.model); bool clear = !q.model->mats.empty(); for (auto& m : q.model->mats) clear &= seeThrough(m);
+            const Actor::Rigid& q = rs[k]; auto g = upload(q.model); if (q.mask & 4) if (auto& v = glowOf(q.model); !v.empty()) { std::vector<GlowPt> w; glowMove(v, Mat34(), q.tint, w); glowRig_.push_back({rig_.size(), std::move(w)}); } bool clear = !q.model->mats.empty(); for (auto& m : q.model->mats) clear &= seeThrough(m);
             for (size_t e = 0; e < g->second.second.size(); e++) if (g->second.second[e] >= 0) { RInst s; s.mesh = g->second.second[e]; s.matBase = g->second.first; s.seed = q.seed; s.tint = q.tint; s.mask = q.mask; if (clear || (e && q.model->parts[e - 1].clear)) s.mask &= (u8)~2; rig_.push_back({a, (int)k, insts.size(), e ? q.model->parts[e - 1].pivot : Vec3(), true}); insts.push_back(s); } } }
         if (mats.empty()) mats.push_back(Material());
         R.setMaterials(mats);
         R.buildStatic();
         SkyMap sm; bakeSky(F.sky, sm); R.setSky(sm); R.setSunSize(F.sky.sunSize); R.setGrade(F.grade);
         if (!R.w()) R.resize(F.width, F.height);
+        R.setGlows(glowBalls(glow_, 24));
     } catch (std::exception& e) { if (err) *err = e.what(); return false; }
     last_ = -1e9f; moved_ = false;
     return true;
@@ -286,6 +304,7 @@ void Stage::frame(f32 t) {
         }, 256);
         for (auto& q : rig_) { RInst& s = insts[q.inst]; Mat34 m = f->actors[q.actor]->rigid(q.k) * mtrs(q.pivot); s.prev = q.first ? m : s.xf; s.xf = m; q.first = false; }
         if (!f->lamps.empty()) { std::vector<Lamp> l; f->evalLamps(t, l); r->setLamps(l); }
+        if (!glowRig_.empty()) { std::vector<GlowPt> v; for (auto& g : glowRig_) glowMove(g.v, f->actors[rig_[g.rig].actor]->rigid(rig_[g.rig].k), Vec3(1, 1, 1), v); std::vector<Lamp> a = glowBalls(glow_, 12), b = glowBalls(v, 12); a.insert(a.end(), b.begin(), b.end()); r->setGlows(a); }
         for (size_t a = 0; a < f->actors.size(); a++) for (size_t p = 0; p < dyn_[a].size(); p++) if (int m = dyn_[a][p]; m >= 0) { if (hair_[a][p]) f->actors[a]->writeGuides((int)p, r->mapHair(m)); else { auto d = r->mapDynamic(m); f->actors[a]->write((int)p, {d.p, d.a}); } }
     }
     r->setAir(f->fog, t);

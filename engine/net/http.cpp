@@ -156,6 +156,7 @@ bool NetServer::wsSend(int id, const void* data, size_t n, bool text) {
 }
 void NetServer::handleHttp(Conn& c) {
     for (;;) {
+        if (!c.in.empty() && (c.in[0] < 'A' || c.in[0] > 'Z') && c.in[0] != '\r') { drop(c); return; }      // 不是 HTTP：Safari 會先試 https，送來的是加密連線的開頭。馬上斷，它才會立刻改走 http；等標頭的話要空等十秒
         size_t end = c.in.find("\r\n\r\n");
         if (end == std::string::npos) { if (c.in.size() > 16384) { c.out += "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"; c.closing = true; flush(c); } return; }
         HttpRequest rq; rq.conn = c.id; rq.peer = c.peer;

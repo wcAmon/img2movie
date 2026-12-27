@@ -25,18 +25,19 @@ inline int angleClass(const i32* p, u32 at, u32 b, u32 x) {                    /
     return q > 0.75 * l ? 0 : q > 0.41 * l ? 1 : q > 0.117 * l ? 2 : q > 0 ? 3 : q > -0.117 * l ? 4 : q > -0.41 * l ? 5 : q > -0.75 * l ? 6 : 7;
 }
 
+constexpr i64 FAR = 1 << 27;                                                  // 位置最多離原點幾步
 template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u32 nt) {
     Models* M = new Models; std::unique_ptr<Models> hold(M); M->at.resize((size_t)g.chans * 3);
     GeoQ src; Adj A; std::vector<u32> ren; size_t scan = 0; f64 t0 = 0;
     auto bytes = [&]() -> f64 { if constexpr (C::W) return (f64)(c.out.size() + c.pend) + (32 - __builtin_clz(c.range | 1)) * -0.125; else return 0; };
     if constexpr (C::W) { src = std::move(g); g.x.clear(); g.n.clear(); g.at.clear(); g.idx.clear(); A.done.assign(nt, 0); ren.assign(nv, ~0u); A.m.reserve(nt * 3); for (u32 t = 0; t < nt; t++) for (int k = 0; k < 3; k++) A.m[Adj::key(src.idx[t * 3 + (u32)k], src.idx[t * 3 + (u32)(k + 1) % 3])].push_back(t); if (order) order->clear(); }
     g.x.reserve(nv * 3); g.n.reserve(nv * 2); g.at.reserve(nv * (size_t)g.chans); g.idx.reserve(nt * 3);
-    std::vector<Gate> G; std::vector<i32> hOut(nv, -1), hIn(nv, -1); std::vector<u32> stack; const int NM = (1 << (g.nbits - 1)) - 1, K = g.chans; u32 have = 0;
+    std::vector<Gate> G; std::vector<i32> hOut(nv, -1), hIn(nv, -1); std::vector<u32> stack; const int NM = (1 << (g.nbits - 1)) - 1, K = g.chans; u32 have = 0; bool wild = false;      // wild：位置跑到幾十公里外，這包資料壞了（擋在這裡，後面的整數運算就不會溢位）
     auto vecN = [&](u32 v) { return octX((f32)g.n[v * 2] / NM, (f32)g.n[v * 2 + 1] / NM); };
     // 新頂點：s＝原本的編號（只有編碼端知道）；a、b、o＝已知的鄰居（~0：沒有），pred＝猜的位置
     auto attrs = [&](u32 s, u32 a, u32 b, const i32* pred, int nctx, int len) {
         const u32 v = have++; if constexpr (C::W) { ren[s] = v; if (order) order->push_back(s); } (void)s;
-        for (int k = 0; k < 3; k++) { i32 r = 0; if constexpr (C::W) r = src.x[s * 3 + (u32)k] - pred[k]; r = (a == ~0u ? M->first[k] : M->pos[k][(nctx >> (k * 2)) & 3][len]).io(c, r); g.x.push_back(pred[k] + r); }
+        for (int k = 0; k < 3; k++) { i32 r = 0; if constexpr (C::W) r = src.x[s * 3 + (u32)k] - pred[k]; r = (a == ~0u ? M->first[k] : M->pos[k][(nctx >> (k * 2)) & 3][len]).io(c, r); const i64 x = (i64)pred[k] + r; wild |= x > FAR || x < -FAR; g.x.push_back(wild ? 0 : (i32)x); }
         if constexpr (C::W) { const f64 t = bytes(); gGeoCost.pos += t - t0; t0 = t; }
         Vec3 pn(0, 1, 0); int cur = 4;
         if (a != ~0u) { const i32 *pa = &g.x[a * 3], *pb = &g.x[b * 3], *pc = &g.x[v * 3]; const Vec3 e1((f32)(pb[0] - pa[0]), (f32)(pb[1] - pa[1]), (f32)(pb[2] - pa[2])), e2((f32)(pc[0] - pa[0]), (f32)(pc[1] - pa[1]), (f32)(pc[2] - pa[2])); const Vec3 na = vecN(a), nb = vecN(b), f = unitX(crossX(e1, e2)); pn = unitX(na + nb + f); const f32 d = dotX(f, unitX(na + nb)); cur = d > 0.985f ? 0 : d > 0.92f ? 1 : d > 0.7f ? 2 : 3; }
@@ -59,7 +60,7 @@ template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u3
         if constexpr (C::W) { while (scan < nt && A.done[scan]) scan++; for (int k = 0; k < 3; k++) tri[k] = src.idx[scan * 3 + (size_t)k]; A.done[scan] = 1; }
         for (int k = 0; k < 3; k++) {
             u32 was = 0; if constexpr (C::W) was = ren[tri[k]] != ~0u; was = c.bit(M->old[k], was);
-            if (was) { if (!have) return false; vs[k] = oldRef(tri[k]); } else { if (have >= nv) return false; const i32 zero[3] = {0, 0, 0}; vs[k] = attrs(tri[k], ~0u, ~0u, have ? &g.x[(have - 1) * 3] : zero, 0, 0); }
+            if (was) { if (!have) return false; vs[k] = oldRef(tri[k]); } else { if (have >= nv) return false; const i32 zero[3] = {0, 0, 0}; vs[k] = attrs(tri[k], ~0u, ~0u, have ? &g.x[(have - 1) * 3] : zero, 0, 0); if (wild) return false; }
         }
         for (u32 v : vs) g.idx.push_back(v);
         edge(vs[2], vs[0], vs[1]); edge(vs[1], vs[2], vs[0]); edge(vs[0], vs[1], vs[2]);
@@ -80,7 +81,7 @@ template <class C> bool geoIO(C& c, GeoQ& g, std::vector<u32>* order, u32 nv, u3
                 auto lv = [&](f64 a) { a = a * a; return a > 0.90 * nn ? 3 : a > 0.5 * nn ? 2 : a > 0.08 * nn ? 1 : 0; }; const int ctx = lv(nx) | lv(ny) << 2 | lv(nz) << 4;
                 const u64 l2 = (u64)(e1x * e1x + e1y * e1y + e1z * e1z + e2x * e2x + e2y * e2y + e2z * e2z) | 1; const int len = mclamp((63 - __builtin_clzll(l2)) / 2 - 1, 0, 9);
                 if constexpr (C::W) { const f64 tt = bytes(); gGeoCost.conn += tt - t0; t0 = tt; }
-                v = attrs(s, q.a, q.b, pred, ctx, len);
+                v = attrs(s, q.a, q.b, pred, ctx, len); if (wild) return false;
             } else {
                 if (L != ~0u && c.bit(M->isL[cl][cr], s != ~0u && ren.size() && ren[s] == L)) v = L;
                 else if (R != ~0u && c.bit(M->isR[cl][cr], s != ~0u && ren.size() && ren[s] == R)) v = R;

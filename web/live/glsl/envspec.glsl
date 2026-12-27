@@ -1,0 +1,1 @@
+vec3 envSpec(vec3 F0, float rough, float nv) { vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022), c1 = vec4(1.0, 0.0425, 1.04, -0.04), r = rough * c0 + c1; float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; vec2 ab = vec2(-1.04, 1.04) * a + r.zw; return F0 * ab.x + ab.y; }      // 四面八方一樣亮的時候，反光一共回來幾成

@@ -81,6 +81,7 @@ struct PropActor : Actor {
     void skinBones(std::vector<Mat34>& M) const override { M = boneW; }
     std::vector<Rigid> rigids() const override { std::vector<Rigid> o; for (auto& p : pc) o.push_back({p.model, p.seed, p.tint, p.mask}); return o; }
     Mat34 rigid(int i) const override { return st.now[(size_t)i]; }
+    bool given() const override { return true; }
     bool find(const State& s, const std::string& n, Mat34* m) const { if (n.empty() || n == "body") { *m = s.cur; return true; } for (size_t i = 0; i < pc.size(); i++) if (pc[i].id == n && i < s.now.size()) { *m = s.now[i]; return true; } if (glb) for (size_t i = 0; i < glb->node.size(); i++) if (glb->node[i].name == n && i < s.node.size()) { *m = s.cur * s.node[i]; return true; } return false; }
     bool mark(const std::string& n, Vec3* p) const override { Mat34 m; if (!find(st, n, &m)) return false; *p = m.col(3); return true; }
     bool frame(const std::string& n, Xf* x) const override { Mat34 m; if (!find(st, n, &m)) return false; *x = toXf(m); return true; }

@@ -18,5 +18,5 @@ vec3 sway(vec3 P, uint limb, float t) {                                       //
     if (iKind == 1) { P.xz += k * iBend * (P.y - C.y); return P; }
     vec3 ax = vec3(k.y, 0.35 * b * length(w), -k.x) * l.w; return P + cross(ax, P - C);
 }
-vec4 shadowPos(vec3 P) { return uSunVP * vec4(P, 1.0) * vec4(2.0, 2.0, 2.0, 1.0) - vec4(1.0, 1.0, 1.0, 0.0); }
+vec4 shadowPos(vec3 P) { vec4 q = uSunVP * vec4(P, 1.0); return vec4(q.xyz * 2.0 - q.w, q.w); }      // 太陽是平行的（w = 1）；燈的影子圖有遠近
 #define HIDE { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }

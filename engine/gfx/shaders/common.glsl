@@ -49,7 +49,7 @@ layout(set = 0, binding = 1, scalar) uniform FrameU {
     uvec4 opt;                          // 反彈次數、這次畫幾個取樣、旗標、除錯畫面
     InstBuf insts; MatBuf mats;
     vec4 skyAvg;                        // 天空的平均亮度（給霧與遠處反彈的估計）
-    LampBuf lamps; uint nLamps, padL;   // 燈
+    LampBuf lamps; uint nLamps, glow0;  // 燈；烘光時從第 glow0 個開始是發亮的東西
     vec4 sky2;                          // 星星的亮度、看不看得到太陽圓盤
 } F;
 layout(set = 0, binding = 2) uniform sampler3D tN;      // 梯度噪聲：值、梯度

@@ -1,0 +1,69 @@
+// 亮的表面照出周圍：先在畫面上沿著反射的方向找（畫面上有的才找得到），找不到就看附近的環境圖
+uniform highp sampler2DArray tEnv; uniform highp sampler2D tSeen;            // tSeen：已經算好的畫面。光照那一道拿上一格的；玻璃和水拿這一格不透明的東西（NOW）
+const float ZN = 0.06, ZF = 160.0, EB = 1.25;                                // 近、遠（render.mjs 的 NEAR、FAR）；環境圖往外多畫的一圈（env.frag 也用）
+float linZ(float z) { return 2.0 * ZN * ZF / (ZF + ZN - (2.0 * z - 1.0) * (ZF - ZN)); }
+vec4 envTap(int k, vec3 d, float lod) { return textureLod(tEnv, vec3(octEnc(d) / EB * 0.5 + 0.5, float(k)), lod); }
+vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
+#ifndef ENVN
+#define ENVN 12
+#endif
+// 環境圖是站在別的地方畫的：從 P 沿著 R 走，走到比圖上記的還遠的地方，就是打到了，或是走到某個東西後面去了。深度接得起來才是打到。a：可信幾成
+// 圖上記的是「1／距離」：平面在圖上才會是直的，地平線附近也插得準；天空是 0
+float envInv(int k, vec3 X) { return envTap(k, X, 0.0).a; }
+bool envEdge(int k, vec3 d) {                                                 // 剛好在某個東西的邊上：那裡的深度是兩邊混出來的，不是真的表面
+    vec2 q = (octEnc(d) / EB * 0.5 + 0.5) * float(textureSize(tEnv, 0).x) - 0.5; ivec2 b = ivec2(floor(q)), m = textureSize(tEnv, 0).xy - 1; vec4 v; for (int i = 0; i < 4; i++) v[i] = texelFetch(tEnv, ivec3(clamp(b + ivec2(i & 1, i >> 1), ivec2(0), m), k), 0).a;
+    float lo = min(min(v.x, v.y), min(v.z, v.w)), hi = max(max(v.x, v.y), max(v.z, v.w)); return hi > lo * 1.5 + 0.03;
+}
+vec4 envOne(int k, vec3 P, vec3 R, float lod) {
+    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), sure = l0 * envInv(k, x / max(l0, 1e-3)) > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 : 1.0; bool was = true;  // was：在什麼東西後面，或是還沒離開出發的那個表面
+    for (int i = 1; i <= ENVN; i++) {
+        float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r);      // q > 1：比圖上記的遠
+        if (in1 && !was) {
+            float lo = a, hi = t; for (int j = 0; j < 6; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if (r * envInv(k, X / r) > 1.02 + 0.015 / r) hi = m; else lo = m; }
+            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4;
+        }
+        was = in1; a = t;
+    }
+    return vec4(envCol(k, normalize(x + R * 200.0), lod), was ? 0.0 : sure);
+}
+vec3 envSee(vec3 P, vec3 R, float lod) {
+    vec3 sky = skyL(R); int n = int(uSkyX.z), near = 0; if (n < 1) return mix(uSkyAvg.rgb * 0.25, sky, smoothstep(-0.05, 0.05, R.y)); float w[4], s = 0.0; for (int k = 0; k < 4; k++) { vec3 e = P - uEnv[k].xyz; w[k] = k < n ? 1.0 / sq(0.3 + dot(e, e)) : 0.0; s += w[k]; if (w[k] > w[near]) near = k; }
+    vec4 c = vec4(mix(envTap(near, R, 4.0).rgb, sky, smoothstep(-0.03, 0.03, R.y)), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); } return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色
+}
+vec3 march(vec3 P, vec3 D, float rnd) {                                      // 回傳：打到的東西在畫面上哪裡、可信幾成
+    vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(D, 0.0), q; float far = clamp(a.w * 2.5, 2.0, 40.0), t0 = 0.0; if (b.w < 0.0) far = min(far, (a.w - ZN * 1.5) / -b.w); if (far <= 0.0) return vec3(0.0);
+    for (int i = 0; i < STEPS; i++) {
+        float u = (float(i) + 0.3 + 0.7 * rnd) / float(STEPS), t = far * u * u; q = a + b * t; vec2 s = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(s, vec2(0.0))) || any(greaterThanEqual(s, vec2(1.0)))) break;
+        float dz = q.w - linZ(texelFetch(tDepth, ivec2(s * uRes.xy), 0).r); if (dz > 0.0 && dz < 0.03 + 0.015 * q.w + (abs(b.w) + 0.3) * (t - t0)) {
+            for (int j = 0; j < 5; j++) { float m = 0.5 * (t0 + t); q = a + b * m; s = q.xy / q.w * 0.5 + 0.5; if (q.w > linZ(texelFetch(tDepth, ivec2(s * uRes.xy), 0).r)) t = m; else t0 = m; }
+            vec2 e = min(s, 1.0 - s); return vec3(s, dot(octDec(texelFetch(tNr, ivec2(s * uRes.xy), 0).xy * 2.0 - 1.0), D) > 0.15 ? 0.0 : smoothstep(0.0, 0.07, min(e.x, e.y))); }      // 打到的那一面背對我們：畫面上看到的不是它
+        t0 = t;
+    }
+    return vec3(0.0);
+}
+vec3 look(vec3 P, vec3 D, vec3 De, float lod, float occ, float rnd) {         // 從 P 往 D 看出去有多亮。De：環境圖用的方向（粗糙的表面看整片的中間）
+    vec3 far = envSee(P, De, lod) * occ, h = uSkyX.w > 0.0 ? march(P, D, rnd) : vec3(0.0); if (h.z <= 0.0) return far;
+#ifdef NOW
+    vec2 p = h.xy;
+#else
+    vec4 q = uPrevVP * vec4(worldAt(h.xy, texelFetch(tDepth, ivec2(h.xy * uRes.xy), 0).r), 1.0); vec2 p = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) return far;
+#endif
+    return mix(far, textureLod(tSeen, p, 0.0).rgb, h.z);
+}
+vec3 vndf(vec3 V, float a, vec2 u) {                                          // 看得到的微小面裡挑一個（同 path.glsl）；V 在切空間
+    vec3 Vh = normalize(vec3(a * V.xy, V.z)); float l = dot(Vh.xy, Vh.xy); vec3 T1 = l > 0.0 ? vec3(-Vh.y, Vh.x, 0) / sqrt(l) : vec3(1, 0, 0), T2 = cross(Vh, T1); float r = sqrt(u.x), p = 2.0 * PI * u.y, t1 = r * cos(p), t2 = r * sin(p), s = 0.5 * (1.0 + Vh.z);
+    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2; vec3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh; return normalize(vec3(a * Nh.xy, max(1e-6, Nh.z)));
+}
+float envLod(float a) { return clamp(log2(max(1.0, a * 0.86 * float(textureSize(tEnv, 0).x))), 0.0, 5.0); }      // a：GGX 的寬度。一半的反光落在 2a 弧度以內
+#ifdef NOW
+const float A0 = 0.004, L0 = 1.0;                                            // 玻璃和水面是真的鏡子，但是環境圖一格約一度：每次取樣歪一點點，累積起來才不會看到一格一格的
+#else
+const float A0 = 0.03, L0 = 0.0;                                             // 金屬和亮漆最亮也有一點點散（同 path.glsl）
+#endif
+vec3 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r) {
+    float a = max(A0, rough * rough); vec3 R = reflect(-V, N), T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0, 1, 0)) : vec3(1, 0, 0)), B = cross(N, T), h = vndf(vec3(dot(V, T), dot(V, B), max(1e-3, dot(V, N))), a, r), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; if (dot(R, Ng) <= 0.0) R = normalize(R + Ng * (0.02 - dot(R, Ng)));
+#ifdef NOW
+    if (rough < 0.1) R = D;
+#endif
+    return look(P + Ng * (0.003 + 0.0015 * distance(P, uCam.xyz)), D, normalize(mix(R, N, a * a)), max(L0, envLod(a)), occ, fract(r.x * 17.0 + r.y * 5.0));
+}

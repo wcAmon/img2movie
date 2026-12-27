@@ -29,15 +29,15 @@ EX(seen) u32 s_(u32 s, u32 k) { return Z[s & 1].K[k & 1].seen; }
 EX(wind) const f32* w_(f32 dx, f32 dz, f32 st, f32 gu, f32 sp, f32 lx, f32 lz, f32 step, f32 t) { liveWind(Vec3(dx, 0, dz), st, gu, sp, Vec2(lx, lz), step, t, W); return W; }
 
 // ── 收一包一包的資料 → 排好的清單（背景執行緒裡的那一份 WASM 跑這一段）──
-static LiveLoad L; static LiveScene O; static SkyMap Sky; static std::vector<LiveItemRec> Rec; static std::vector<u32> Px, Lt; static std::vector<f32> Vol, Flo; static std::string Js; struct Span { const void* p; u32 n; };
+static LiveLoad L; static LiveScene O; static SkyMap Sky; static std::vector<LiveItemRec> Rec; static std::vector<u32> Px, Lt; static std::vector<u8> Pa; static std::vector<f32> Vol, Flo, Haz; static std::string Js; struct Span { const void* p; u32 n; };
 EX(pk_take) u32 pt_(u32 kind, u32 index, const void* p, u32 n) { return L.take(kind, index, p, n); }
 EX(pk_build) void pb_() {
-    L.build(O); Rec = O.itemRecs(); Lt.clear(); for (auto& q : L.src.vert) Lt.push_back(rgb9e5(q)); Vol.clear(); Flo.clear(); for (auto& g : L.src.grid) { Vol.insert(Vol.end(), g.sh.begin(), g.sh.end()); Flo.insert(Flo.end(), g.floor.begin(), g.floor.end()); }
-    if (Px.empty()) { bakeSky(L.head.sky, Sky); for (auto& p : Sky.px) Px.push_back(rgb9e5(p.xyz())); } Js = L.json(Sky);
+    L.build(O); Rec = O.itemRecs(); Lt.clear(); for (auto& q : L.src.vert) Lt.push_back(rgb9e5(q)); Vol.clear(); Flo.clear(); Haz.clear(); for (auto& g : L.src.grid) { Vol.insert(Vol.end(), g.sh.begin(), g.sh.end()); Flo.insert(Flo.end(), g.floor.begin(), g.floor.end()); Haz.insert(Haz.end(), g.sky.begin(), g.sky.end()); }
+    if (Px.empty()) { bakeSky(L.head.sky, Sky); for (auto& p : Sky.px) { Px.push_back(rgb9e5(p.xyz())); Pa.push_back((u8)(msat(p.w) * 255 + 0.5f)); } } Js = L.json(Sky);
 }
 static Span span(u32 k) {                                                     // 次序和 web/live/load.mjs 的 KEYS 一樣
     auto of = [](const auto& v) { return Span{v.data(), (u32)(v.size() * sizeof(v[0]))}; };
-    switch (k) { case 0: return of(O.leaf); case 1: return of(O.stem); case 2: return of(O.blade); case 3: return of(O.fuzz); case 4: return of(O.vtx); case 5: return of(O.idx); case 6: return of(O.cl); case 7: return of(O.models); case 8: return of(O.items); case 9: return of(O.groups); case 10: return of(O.limb); case 11: return of(O.style); case 12: return of(Rec); case 13: return of(Lt); case 14: return of(Vol); case 15: return of(Flo); case 16: return of(L.head.mats); case 17: return of(Px); case 18: return of(Js); }
+    switch (k) { case 0: return of(O.leaf); case 1: return of(O.stem); case 2: return of(O.blade); case 3: return of(O.fuzz); case 4: return of(O.vtx); case 5: return of(O.idx); case 6: return of(O.cl); case 7: return of(O.models); case 8: return of(O.items); case 9: return of(O.groups); case 10: return of(O.limb); case 11: return of(O.style); case 12: return of(Rec); case 13: return of(Lt); case 14: return of(Vol); case 15: return of(Flo); case 16: return of(L.head.mats); case 17: return of(Px); case 18: return of(Js); case 19: return of(Pa); case 20: return of(Haz); }
     return {nullptr, 0};
 }
 EX(pk_array) const void* pa_(u32 k) { return span(k).p; }
@@ -61,7 +61,13 @@ EX(cast_build) const f32* cb_(u32 matBase) {                                  //
     Bx.assign(C.bones.size(), BoneBox()); u32 mv = 0, gd = 0; std::vector<f32> m;
     for (auto& p : C.parts) {
         const Mesh& M = p.mesh; const u32 v0 = (u32)Vb.size(), i0 = (u32)Ib.size(); for (size_t v = 0; v < M.p.size(); v++) { CastVtx q{}; q.p = M.p[v]; const u32 o = oct16(M.n[v]); memcpy(q.n, &o, 4); q.c = M.c[v]; q.aux = M.aux[v]; q.uv = M.uv.empty() ? Vec2() : M.uv[v]; const Skin4& k = M.skin[v]; for (int e = 0; e < 4; e++) { q.j[e] = k.j[e]; q.w[e] = (u8)(k.w[e] * (f32)CAST_WEIGHTS + 0.5f); if (!p.cloth && k.w[e] > 0.2f) { BoneBox& b = Bx[k.j[e]]; b.lo = vmin(b.lo, q.p); b.hi = vmax(b.hi, q.p); } } Vb.push_back(q); } for (u32 i : M.idx) Ib.push_back(v0 + i);
-        const f32 r[10] = {(f32)v0, (f32)M.p.size(), (f32)i0, (f32)M.idx.size(), (f32)p.moving, (f32)mv, (f32)(p.mat + matBase), p.cloth ? 1.0f : 0.0f, (f32)p.actor, gb[(size_t)(&p - C.parts.data())]}; m.insert(m.end(), r, r + 10); mv += p.moving;
+        const f32 r[10] = {(f32)v0, (f32)M.p.size(), (f32)i0, (f32)M.idx.size(), (f32)p.moving, (f32)mv, (f32)(p.mat + matBase), (f32)p.cloth, (f32)p.actor, gb[(size_t)(&p - C.parts.data())]}; m.insert(m.end(), r, r + 10); mv += p.moving;
+    }
+    for (auto& h : C.hairs) if (!h.seed.empty()) {                             // 每個頂點離髮根多近（pad[0]：1.5 公分內是滿的，4 公分外是 0）：先在一公分的格子上算好距離
+        Box3 b; for (auto& s : h.seed) b.add(s); const f32 g = 0.01f; const Vec3 o = b.lo - Vec3(0.05f); i32 n[3]; for (int e = 0; e < 3; e++) n[e] = mmin(64, (i32)((b.hi[e] + 0.05f - o[e]) / g) + 2); auto at = [&](i32 x, i32 y, i32 z) { return ((size_t)z * (size_t)n[1] + (size_t)y) * (size_t)n[0] + (size_t)x; }; auto put = [&](Vec3 p, i32* c) { for (int e = 0; e < 3; e++) c[e] = mclamp((i32)((p[e] - o[e]) / g + 0.5f), 0, n[e] - 1); };
+        std::vector<u8> has((size_t)n[0] * (size_t)n[1] * (size_t)n[2], 0); std::vector<f32> D(has.size(), 0.05f); for (auto& s : h.seed) { i32 c[3]; put(s, c); has[at(c[0], c[1], c[2])] = 1; }
+        for (i32 z = 0; z < n[2]; z++) for (i32 y = 0; y < n[1]; y++) for (i32 x = 0; x < n[0]; x++) if (has[at(x, y, z)]) for (i32 k = mmax(0, z - 4); k <= mmin(n[2] - 1, z + 4); k++) for (i32 j = mmax(0, y - 4); j <= mmin(n[1] - 1, y + 4); j++) for (i32 i = mmax(0, x - 4); i <= mmin(n[0] - 1, x + 4); i++) { f32& d = D[at(i, j, k)]; d = mmin(d, sqrtf((f32)((i - x) * (i - x) + (j - y) * (j - y) + (k - z) * (k - z))) * g); }
+        for (auto& p : C.parts) if (p.actor == h.actor && !p.cloth) { CastVtx* q = &Vb[(size_t)m[(size_t)(&p - C.parts.data()) * 10]]; for (size_t v = 0; v < p.mesh.p.size(); v++) { const Vec3 u = (q[v].p - o) / g; if (u.x < 0 || u.y < 0 || u.z < 0 || u.x >= (f32)(n[0] - 1) || u.y >= (f32)(n[1] - 1) || u.z >= (f32)(n[2] - 1)) continue; const i32 x = (i32)u.x, y = (i32)u.y, z = (i32)u.z; f32 d = 0; for (int e = 0; e < 8; e++) d += D[at(x + (e & 1), y + (e >> 1 & 1), z + (e >> 2))] * (e & 1 ? u.x - (f32)x : 1 - u.x + (f32)x) * (e & 2 ? u.y - (f32)y : 1 - u.y + (f32)y) * (e & 4 ? u.z - (f32)z : 1 - u.z + (f32)z); q[v].pad[0] = (u8)mmax((f32)q[v].pad[0], 255 * (1 - msmooth(0.015f, 0.04f, d)) + 0.5f); } }
     }
     for (auto& h : C.hairs) { const f32 r[15] = {(f32)(h.mat + matBase), (f32)(h.mat2 + matBase), (f32)h.pts, (f32)h.segs, (f32)h.bone, h.clump, h.waveLen, h.width, h.taper, (f32)gd, (f32)Rt.size(), (f32)h.n.size(), (f32)h.count, (f32)h.actor, gh[(size_t)(&h - C.hairs.data())]}; m.insert(m.end(), r, r + 15); for (size_t k = 0; k < h.n.size(); k++) Rt.push_back(Vec4(h.n[k], h.len[k])); gd += (u32)h.rest.size(); }
     for (auto& s : C.shots) { m.push_back(s.from); m.push_back(s.to); }

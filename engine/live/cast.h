@@ -16,6 +16,7 @@ Vec3 turnLog(Quat q); Quat turnExp(Vec3 r);                                   //
 struct BoneTrack { Quat mean; u32 way = 0; Track a[4], e[3]; };                // way：0 不轉、1 相對於平均的軸角（三條）、2 四元數（四條）
 
 const int CAST_WEIGHTS = 32;                                                  // 蒙皮的權重分成幾格
+const u32 CAST_GLOWS = 60;                                                    // 身上的光最多幾條曲線：glow.frag.glsl 的 uGlow 要一樣大，小了不會報錯，只會讀到別條曲線
 const f32 CAST_GLOW = 1.0f / 80;                                              // 身上的光：係數一格多大（記的是「露出幾成」開根號，暗處才不會糊成一團）
 struct CastBone { i32 parent = -1; Vec3 c, d; f32 s = 1; bool slide = false; };      // 這根骨頭：x → parent 的 [ d + e + 轉 (x − c) × s ]；e 只有 slide 的才有
 struct CastBand { u32 first, count, comp, comps; };                          // 第幾個頂點起的幾個，用第幾條起的幾條曲線。布切成幾小塊，每塊自己一組：裙擺和領口的動作差很多
@@ -24,7 +25,7 @@ struct CastPart {
     std::vector<f32> uvStep;                                                  // 每個材質槽的 uv 一格多大（0：不用 uv）
     u32 mat = 0, moving = 0;                                                  // 材質在總表裡從第幾個開始；前幾個頂點會變形
     std::vector<CastBand> band; std::vector<f32> basis;                       // 會變形的頂點照塊排；basis 一塊接一塊，每塊 comps × count × 3：曲線是 1 的時候往哪裡動幾公尺
-    bool cloth = false; i32 actor = 0;                                        // cloth：法線照變形後的樣子重算
+    u8 cloth = 0; i32 actor = 0;                                              // cloth：法線照變形後的樣子重算，正面朝外；3＝圍成一圈的裙子、2＝圍在身上的（分得出內外側），1＝帶子、旗子
     std::vector<i16> glow;                                                    // 每個頂點的天空光和反彈光露出幾成：glows 個係數（LiveCast::glow 的曲線各佔多少）。布接著還有一輪背面的
     u32 thin = 0; bool isThin(u32 aux) const { return (aux & 255) < 32 && (thin >> (aux & 255) & 1); }      // 哪幾個材質槽是細帶子（眉毛、睫毛）：不存光，載入時抄最近的皮膚的（borrow）
     void borrow(u32 G);
@@ -36,7 +37,7 @@ struct CastHair {
     u32 mat = 0, mat2 = 0, comp = 0, comps = 0, pts = 0, segs = 0, bone = 0; i32 actor = 0; f32 clump = 0, waveLen = 1, width = 0, taper = 0;
     std::vector<Vec3> rest, n; std::vector<f32> len, basis;                   // 引導髮：每根 pts 個點、根部法線、長度（在 bone 的靜止座標裡）；basis：comps × 點 × 3
     struct Tuft { u32 g[3]; u32 n; bool matte; }; std::vector<Tuft> tuft;                 // 哪三根引導髮之間有幾根髮絲（有 seed 的：幾個髮根）
-    f32 eps = 0, bulge = 0, spread = 0; std::vector<Vec3> seed;               // eps > 0：頭皮上撒點長出來的頭髮。存一批真的髮根（照 tuft 的次序接在一起），離三根引導髮多近決定權重：1 / (距離² + eps)；bulge：頭皮有多彎；spread：不夠用時在髮根旁邊再長，離多遠
+    f32 eps = 0, bulge = 0, spread = 0, beard = 0; std::vector<Vec3> seed;    // eps > 0：頭皮上撒點長出來的頭髮。存一批真的髮根（照 tuft 的次序接在一起），離三根引導髮多近決定權重：1 / (距離² + eps)；bulge：頭皮有多彎；spread：髮根的間距。不夠用時，在相鄰三個同類的髮根之間再長；beard：鬍子（第二種材質）佔全部髮絲的幾成（髮根存得比較密，不能照個數算）
     f32 q[8][17] = {};                                                        // 分布（17 個分位數）：w1、w2/w1、off 的 x、y、z（以上只有 eps = 0 才用）、長、捲、毛躁
     std::vector<i16> glow;                                                    // 引導髮的每一點：四面八方來的光露出幾成
     u32 count = 0;                                                            // 原本有幾根

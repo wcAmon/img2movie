@@ -1,10 +1,10 @@
 // 一包一包收場景：目錄（scene.json）說有哪些包、照什麼順序。解開和排葉子都在背景執行緒做，畫面不會停住
 import { openWasm } from "./live.mjs";
-export const KIND = { HEAD: 0, GRID: 1, ITEMS: 2, PLANT: 3, LEAFLIGHT: 4, SOLID: 5, TIME: 6, PART: 7, HAIR: 8, WALK: 9 };      // 和 engine/live/bundle.h 的 PieceKind 一樣
+export const KIND = { HEAD: 0, GRID: 1, ITEMS: 2, PLANT: 3, LEAFLIGHT: 4, SOLID: 5, TIME: 6, PART: 7, HAIR: 8, WALK: 9, EXTRA: 10 };      // 和 engine/live/bundle.h 的 PieceKind 一樣
 
 // 收包和排清單。這個函式和 openWasm 會整段搬進背景執行緒，所以裡面不能用到外面的東西
 function packer(X) {
-  const KEYS = { leaf: 0, stem: 0, blade: 0, fuzz: 0, vtx: 0, idx: 0, cl: 1, models: 1, items: 1, groups: 1, limb: 2, style: 2, recs: 2, light: 0, vol: 2, floor: 2, mats: 2, sky: 0, scene: 3 };      // 次序和 engine/live/wasm.cpp 的 span 一樣；0 整數、1 位元組、2 小數、3 文字
+  const KEYS = { leaf: 0, stem: 0, blade: 0, fuzz: 0, vtx: 0, idx: 0, cl: 1, models: 1, items: 1, groups: 1, limb: 2, style: 2, recs: 2, light: 0, vol: 2, floor: 2, mats: 2, sky: 0, scene: 3, skyA: 1, haze: 2 };      // 次序和 engine/live/wasm.cpp 的 span 一樣；0 整數、1 位元組、2 小數、3 文字
   return {
     take(kind, index, b) { const p = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer).set(new Uint8Array(b), p); const ok = X.pk_take(kind, index, p, b.byteLength); X.release(p); if (!ok) throw new Error(`第 ${kind}-${index} 包解不開`); },
     build() { X.pk_build(); const D = {}; Object.entries(KEYS).forEach(([k, t], i) => { const b = X.memory.buffer.slice(X.pk_array(i), X.pk_array(i) + X.pk_size(i)); D[k] = t === 0 ? new Uint32Array(b) : t === 1 ? new Uint8Array(b) : t === 2 ? new Float32Array(b) : JSON.parse(new TextDecoder().decode(b)); }); return D; },
@@ -30,7 +30,7 @@ export async function loadScene(from, mod, M, on, got, ahead = 6) {
   const need = async (i) => { if (!box[i]) await new Promise((r) => { wake[i] = r; }); const b = box[i]; box[i] = null; if (b instanceof Error) throw b; return b; }, W = await B, cast = []; let more = false;
   const people = T.reduce((a, p, i) => p[0] >= KIND.TIME && p[0] <= KIND.HAIR ? i : a, -1);
   for (let i = 0; i < T.length; i++) {
-    const [kind, index] = T[i], b = await need(i); if (kind === KIND.WALK) got.walk(new Uint8Array(b)); else if (kind >= KIND.TIME) cast.push([kind - KIND.TIME, new Uint8Array(b)]); else { await W.take(kind, index, b); more = true; }
+    const [kind, index] = T[i], b = await need(i); if (kind === KIND.WALK) got.walk(new Uint8Array(b)); else if (kind >= KIND.TIME && kind <= KIND.HAIR) cast.push([kind - KIND.TIME, new Uint8Array(b)]); else { await W.take(kind, index, b); more = true; }
     if (i === people) await got.cast(cast); if (i + 1 === M.first || (i + 1 === T.length && more)) { more = false; await got.scene(await W.build(), i + 1 === T.length); }
   } W.end();
 }

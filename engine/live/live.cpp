@@ -65,7 +65,7 @@ static void thin(const StemRec& s, f32 tol, std::vector<u32>& keep) {
 }
 static void ball(LiveCluster& c, const Box3& b) { c.c = c.o = b.center(); c.r = len(b.hi - b.lo) * 0.5f; }
 
-u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& matKind, const std::vector<Vec4>& limbs, u32 matBase, f32 back) {
+u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back) {
     LiveModel M; Box3 bb; for (auto& l : f.leaf) bb.add(l.p); for (auto& l : f.blade) bb.add(l.p); for (auto& l : f.fuzz) bb.add(l.p); for (auto& s : f.stem) for (auto& p : s.p) bb.add(p);
     M.mat = matBase; M.style = (u32)style.size() / 8; M.limb = (u32)limb.size(); limb.insert(limb.end(), limbs.begin(), limbs.end()); if (limbs.size() > 1) M.wind = 2; std::vector<std::pair<Vec3, f32>> all;
     // 葉子：三種拓撲各自分層。樣式（形狀、材質、寬長比、摺）種類不多，放在另一張表
@@ -117,9 +117,9 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u32>& 
     }
     M.at[LK_SOLID][0] = (u32)cl.size();
     if (solid && !solid->idx.empty()) {                                       // 固定網格：照材質種類分開，每六百多個三角形一塊
-        const Mesh& m = *solid; Box3 b; for (auto& p : m.p) b.add(p); const Vec3 sz = vmax(b.hi - b.lo, Vec3(1e-4f)); const u32 v0 = (u32)vtx.size() / LIVE_VTX, st = (u32)style.size() / 8; { const f32 v[8] = {b.lo.x, b.lo.y, b.lo.z, 0, sz.x, sz.y, sz.z, 0}; style.insert(style.end(), v, v + 8); }
-        auto u = [](f32 x) { return (u32)(msat(x) * 65535 + 0.5f); }; for (size_t i = 0; i < m.verts(); i++) { const Vec3 q = (m.p[i] - b.lo) / sz; const u32 v[LIVE_VTX] = {u(q.x) | u(q.y) << 16, u(q.z) | (u32)(m.uv.empty() ? 0 : m.uv[i].x) << 16, snorm2(m.n[i]), m.c[i], m.aux[i]}; vtx.insert(vtx.end(), v, v + LIVE_VTX); }
-        std::vector<std::pair<u64, u32>> k; for (u32 t = 0; t < m.tris(); t++) { const u32 a = m.idx[t * 3]; k.push_back({(u64)matKind[m.aux[a] & 255] << 32 | morton((m.p[a] + m.p[m.idx[t * 3 + 1]] + m.p[m.idx[t * 3 + 2]]) / 3, b), t}); } std::sort(k.begin(), k.end());
+        const Mesh& m = *solid; Box3 b; for (auto& p : m.p) b.add(p); const Vec3 sz = vmax(b.hi - b.lo, Vec3(1e-4f)); const u32 v0 = (u32)vtx.size() / LIVE_VTX, st = (u32)style.size() / 8; { const f32 v[8] = {b.lo.x, b.lo.y, b.lo.z, flat, sz.x, sz.y, sz.z, 0}; style.insert(style.end(), v, v + 8); }
+        auto u = [](f32 x) { return (u32)(msat(x) * 65535 + 0.5f); }; for (size_t i = 0; i < m.verts(); i++) { const Vec3 q = (m.p[i] - b.lo) / sz; const u32 v[LIVE_VTX] = {u(q.x) | u(q.y) << 16, u(q.z) | (u32)(solidLimb.empty() ? 0 : solidLimb[i]) << 16, snorm2(m.n[i]), m.c[i], m.aux[i]}; vtx.insert(vtx.end(), v, v + LIVE_VTX); }
+        std::vector<std::pair<u64, u32>> k; for (u32 t = 0; t < m.tris(); t++) { const u32 a = m.idx[t * 3]; k.push_back({(u64)group[m.aux[a] & 255] << 32 | morton((m.p[a] + m.p[m.idx[t * 3 + 1]] + m.p[m.idx[t * 3 + 2]]) / 3, b), t}); } std::sort(k.begin(), k.end());
         for (size_t a = 0; a < k.size();) {
             size_t e = a; const u64 mk = k[a].first >> 32; size_t same = a; while (same < k.size() && k[same].first >> 32 == mk) same++; const size_t left = same - a, parts = mmax<size_t>(1, (left + 320) / 640); e = a + (left + parts - 1) / parts;
             LiveCluster q; q.kind = LK_SOLID; q.cls = (u8)mk; q.first[0] = (u32)idx.size(); q.cnt = (u32)(e - a) * 3; q.first[1] = st; Box3 c; for (size_t i = a; i < e; i++) for (int j = 0; j < 3; j++) { const u32 x = m.idx[k[i].second * 3 + (u32)j]; c.add(m.p[x]); idx.push_back(v0 + x); } ball(q, c); all.push_back({q.c, q.r}); cl.push_back(q); a = e;
@@ -142,7 +142,7 @@ void LiveScene::finish() {
 }
 
 void liveBuild(const LiveSrc& src, LiveScene& S) {
-    std::vector<u32> base, id; for (auto& m : src.models) { base.push_back((u32)S.vtx.size() / LIVE_VTX); id.push_back(S.add(m.f, &m.solid, m.kinds, m.limbs, m.mat, m.back)); }
+    std::vector<u32> base, id; for (auto& m : src.models) { base.push_back((u32)S.vtx.size() / LIVE_VTX); std::vector<u32> g; for (size_t k = 0; k < m.kinds.size(); k++) { static const f32 none[24] = {}; g.push_back(liveGroup(m.kinds[k], (m.mat + k + 1) * 24 <= src.mats.size() ? &src.mats[(m.mat + k) * 24] : none)); } id.push_back(S.add(m.f, &m.solid, m.limb, m.flat, m.kinds, g, m.limbs, m.mat, m.back)); }
     for (auto& t : src.items) S.place(t.xf, id[t.model], t.tint, t.seed, t.wind, t.light == LIVE_DARK ? LIVE_DARK : t.light - base[t.model], t.mask, t.cal);
     S.finish();
 }

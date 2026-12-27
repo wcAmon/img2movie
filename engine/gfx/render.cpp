@@ -28,7 +28,7 @@ struct FrameU {
     u32 size[4], opt[4];
     u64 insts, mats;
     Vec4 skyAvg;
-    u64 lamps; u32 nLamps, padL; Vec4 sky2;
+    u64 lamps; u32 nLamps, glow0; Vec4 sky2;
 };
 struct Push { i32 a[4]; union { f32 b[4]; u32 u[4]; }; };
 const VkFormat F32 = VK_FORMAT_R32G32B32A32_SFLOAT, F16 = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -83,7 +83,7 @@ bool Renderer::init(std::string* err) {
             vkCheck(vkCreateFence(vk.dev, &fi, nullptr, &fence_[i]), "柵欄");
             VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, vk.pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
             vkCheck(vkAllocateCommandBuffers(vk.dev, &ca, &cb_[i]), "指令緩衝");
-            frameU_[i] = vk.buffer(sizeof(FrameU) * 64, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MEM_UPLOAD); lampB_[i] = vk.buffer(16 * sizeof(Lamp), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD);
+            frameU_[i] = vk.buffer(sizeof(FrameU) * 64, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MEM_UPLOAD); lampB_[i] = vk.buffer(40 * sizeof(Lamp), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD);
         }
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, QN * 2, 0};
         vkCheck(vkCreateQueryPool(vk.dev, &qi, nullptr, &qp_), "計時器");
@@ -502,7 +502,7 @@ void Renderer::buildTlas(VkCommandBuffer cb, u32 n) {
     VkAccelerationStructureBuildRangeInfoKHR r{n, 0, 0, 0}; const VkAccelerationStructureBuildRangeInfoKHR* rp = &r;
     vkCmdBuildAccelerationStructuresKHR(cb, 1, &b, &rp);
 }
-void Renderer::writeFrame(int s0, int count, const RenderOpt& o, u32 seed) {
+void Renderer::writeFrame(int s0, int count, const RenderOpt& o, u32 seed, bool glow) {
     FrameU u{};
     auto cam = [&](const Camera& c, Vec4* v) {
         f32 ty = tanf(c.fovy * DEG * 0.5f), tx = ty * w_ / h_;
@@ -518,7 +518,7 @@ void Renderer::writeFrame(int s0, int count, const RenderOpt& o, u32 seed) {
     u.size[0] = (u32)w_; u.size[1] = (u32)h_; u.size[2] = (u32)s0; u.size[3] = seed;
     u.opt[0] = (u32)o.bounces; u.opt[1] = (u32)count; u.opt[2] = (o.fogSky ? 1u : 0u) | (o.fast ? 2u : 0u); u.opt[3] = (u32)o.debug;
     u.insts = instGpu_.addr; u.mats = mats_.addr; u.skyAvg = Vec4(skyInfo_.avg, 0);
-    if (!lamps_.empty()) memcpy(lampB_[slot_].map, lamps_.data(), lamps_.size() * sizeof(Lamp)); u.lamps = lampB_[slot_].addr; u.nLamps = (u32)lamps_.size(); u.padL = 0; u.sky2 = {skyInfo_.stars, skyInfo_.disc ? 1.0f : 0.0f, 0, 0};
+    if (!lamps_.empty()) memcpy(lampB_[slot_].map, lamps_.data(), lamps_.size() * sizeof(Lamp)); if (glow && !glows_.empty()) memcpy(lampB_[slot_].map + lamps_.size() * sizeof(Lamp), glows_.data(), glows_.size() * sizeof(Lamp)); u.lamps = lampB_[slot_].addr; u.glow0 = (u32)lamps_.size(); u.nLamps = u.glow0 + (glow ? (u32)glows_.size() : 0); u.sky2 = {skyInfo_.stars, skyInfo_.disc ? 1.0f : 0.0f, 0, 0};
     memcpy(frameU_[slot_].map, &u, sizeof u);
 }
 void Renderer::trace(int s0, int count, bool clear, const RenderOpt& o, u32 seed) {
@@ -550,8 +550,8 @@ void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<
     if (!bake_) bake_ = pipeline(SPV_bake, sizeof SPV_bake);
     if (!w_) resize(16, 16);
     if (dsDirty_ || !out_) { if (!out_) out_ = vk.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU); updateDescriptors(); }
-    writeFrame(0, samples, o, 1);
-    Buf in = vk.buffer(N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD), acc = vk.buffer(N * 64, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU), rd = vk.buffer(N * 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
+    writeFrame(0, samples, o, 1, true);
+    Buf in = vk.buffer(N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD), acc = vk.buffer(N * 80, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU), rd = vk.buffer(N * 80, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
     memcpy(in.map, pts.data(), N * 32);
     const u32 set = (u32)slot_; { VkCommandBuffer cb = cmd(); vk.submit(cb, fence_[slot_] = (vkResetFences(vk.dev, 1, &fence_[slot_]), fence_[slot_])); recording_ = false; inflight_[slot_] = true; wait(); }      // 先把加速結構建好
     const u32 PER = 32, CHUNK = (u32)mmax<size_t>(1024, 2000000 / PER);      // 一次送大約兩百萬條路徑：同一張顯示卡上別的服務插得進來
@@ -559,9 +559,9 @@ void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<
         VkCommandBuffer cb = vk.begin(); struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr, acc.addr, (u32)a, (u32)mmin<size_t>(CHUNK, N - a), (u32)s, (u32)mmin((int)PER, samples - s)};
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1); vk.endWait(cb);
     }
-    { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 64}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
+    { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 80}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
     const Vec4* v = (const Vec4*)rd.map;
-    parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 4; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; b.open = q[3].w * k; const f32 k1 = pts[i].mode & 255 ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; }, 4096);
+    parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 5; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; b.open = q[3].w * k; const f32 k1 = pts[i].mode & 255 ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; b.glow = Vec3(q[4].x, q[4].y, q[4].z) * k; b.sky = q[4].w * k; }, 4096);
     vk.free(in); vk.free(acc); vk.free(rd);
 }
 void Renderer::finish(int samples, const RenderOpt& o, int ow, int oh, bool resetHistory) {

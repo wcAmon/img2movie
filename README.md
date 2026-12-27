@@ -11,6 +11,7 @@
 | 看 | `look` 算單格、和參考圖並排；`check` 指出寫錯的地方 |
 | 播放 | `play` 在瀏覽器裡播放、暫停、倒退、拖時間軸，攝影機可以自由移動 |
 | 輸出 | `render` 輸出 mp4，中斷可以接著算，只改一個鏡頭就只重算那個鏡頭 |
+| 走進去 | `pack` 把場景變成一個靜態網站（幾 MB）：電腦或手機的瀏覽器打開，照影片的鏡頭看、自己走、繞著人看，隨時暫停；不需要顯示卡伺服器 |
 | 接 Blender | 場景匯出 `.glb`；Blender 做的模型、動畫、骨架、攝影機讀回來 |
 | 接 kimodo.cpp | `motion` 用文字描述做出人的骨架動作 |
 
@@ -29,10 +30,13 @@ cmake -S . -B build -G Ninja && cmake --build build
 ./build/img2movie person examples/people/film.json man        # 做人的工作台
 ./build/img2movie render films/ruins/film.json --out out/film.mp4
 
+./build/img2movie pack films/ruins/film.json                 # 變成可以走進去的網頁版（films/ruins/walk/）
+./build/img2movie walk films/ruins/film.json                 # 開 http://127.0.0.1:8096
+
 ./build/img2movie new films/mine --ref 我的圖.jpg             # 從自己的圖開始
 ```
 
-從別的裝置看播放器：`play … --tailnet`（只接受 Tailscale 與本機），或 `--allow 網段`。預設只有本機連得到。
+從別的裝置看：`play`、`walk` 都可以加 `--tailnet`（只接受 Tailscale 與本機），或 `--allow 網段`。預設只有本機連得到。iPhone、iPad 請走 https：新版 WebKit 在沒加密的 `http://` 網頁上故意不做即時編譯（[Enhanced Security](https://bugs.webkit.org/show_bug.cgi?id=324968)，iOS 上的 Chrome 也一樣），慢十幾倍（用 WebKit 26.5 量，第一眼從 1 秒變 17 秒）。用 Tailscale 的話，`walk` 不必加 `--tailnet`，另外執行 `tailscale serve 8096`，打開它印出來的 https 網址。
 
 ## 怎麼運作
 
@@ -40,11 +44,14 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 播放器移動時用低取樣加去噪，暫停後會逐漸累積到接近成品的畫質。
 
+**走得進去的版本**是另一條路：`pack` 用影片版自己的程式把光、布料、頭髮先算好，壓成一塊一塊的資料；瀏覽器裡的引擎（WebGL2＋同一份 C++ 編的 WASM）只負責查表和畫，不需要會追光線的顯示卡；手機會自動用比較省的設定。內容和引擎分開，加一個場景只是多一包資料。
+
 ## 目錄
 
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
 - `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`blender` 接 Blender；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
-- `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器
+- `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器、`live` 走得進去的版本（打包和解開）
+- `web/live/`：瀏覽器裡的引擎和播放頁
 - `assets/`：人物底模、內建動作
 - [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**；做人另外看 [`docs/skills/person`](docs/skills/person/SKILL.md)
 - [`docs/design.md`](docs/design.md)：從照片到可以走進去的場景，整體設計和三個階段
@@ -78,3 +85,4 @@ cmake -S . -B build -G Ninja && cmake --build build
 - Blender 的貼圖會烘成頂點顏色，細字和精細圖樣會糊；形狀鍵、Draco 壓縮不支援。
 - 匯出到 Blender 時，程式算的花紋只剩平均顏色；會變形的角色停在指定的那一刻。
 - 影片沒有自動配樂，可用 `render --audio 檔案` 加上聲音。
+- 走得進去的版本比影片簡單：葉子和髮絲是照同樣的分布重新長的，細的布褶會少一些，倒影是拼出來的，不能換日夜。`pack` 做完會列出這個場景有哪些地方和影片不一樣。

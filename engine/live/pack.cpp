@@ -1,6 +1,7 @@
 #include "pack.h"
 #include "coder.h"
 #include "meshcodec.h"
+#include <array>
 #include <memory>
 
 namespace i2m {
@@ -15,7 +16,7 @@ Hue hueOf(Vec3 c, f32 qy, f32 qc) { const f32 l = mmax(lum(c), 1e-5f); return {r
 Vec3 colOf(Hue h, f32 qy, f32 qc) { const f32 l = exp2f((f32)h.y / qy), r = l * exp2f((f32)h.r / qc), b = l * exp2f((f32)h.b / qc); return Vec3(r, mmax(0.0f, (l - r * 0.2126f - b * 0.0722f) / 0.7152f), b); }
 
 // ── 光點 ──
-const f32 GY = 5, GC = 6, GD = 8, GE = 6; const int GN = 12;                  // 亮度一檔分五格；顏色；方向（和平均亮度的比）；紅和藍各自偏離亮度多少（天空那邊藍、地面那邊黃）
+const f32 GY = 5, GC = 6, GD = 8, GE = 6, GS = 20; const int GN = 13;         // 亮度一檔分五格；顏色；方向（和平均亮度的比）；紅和藍各自偏離亮度多少（天空那邊藍、地面那邊黃）；看得到多少天空（開根號）
 struct GridModels { Num fl[3], y[4], v[GN][3]; };
 template <class C> bool gridIO(C& c, LiveGrid& g, std::vector<i32>& F, std::vector<i32>& V, PackCost* k) {
     std::unique_ptr<GridModels> M(new GridModels); const f64 t0 = sizeNow(c); f32* h[6] = {&g.x, &g.z, &g.step, &g.a, &g.b, &g.c}; for (f32* p : h) { u32 b; memcpy(&b, p, 4); b = raw32(c, b); memcpy(p, &b, 4); }
@@ -62,12 +63,12 @@ Mat34 basis(Vec3 X, Vec3 Y, Vec3 Z, Vec3 p) { Mat34 m; for (int r = 0; r < 3; r+
 
 std::string packGrid(const LiveGrid& G, PackCost* k) {
     LiveGrid g; g.x = G.x; g.z = G.z; g.step = G.step; g.a = G.a; g.b = G.b; g.c = G.c; g.nx = G.nx; g.ny = G.ny; g.nz = G.nz; std::vector<i32> F, V; for (f32 h : G.floor) F.push_back(rnd(h * 100));
-    for (size_t i = 0; i < G.sh.size() / 12; i++) { const f32* s = &G.sh[i * 12]; const Vec3 a(s[0], s[4], s[8]); const Hue h = hueOf(a, GY, GC); V.push_back(h.y); V.push_back(h.r); V.push_back(h.b); const f32 l = mmax(lum(a), 1e-5f); f32 d[3]; for (int q = 1; q < 4; q++) V.push_back(rnd((d[q - 1] = mclamp(lum(Vec3(s[q], s[4 + q], s[8 + q])) / l, -2.0f, 2.0f)) * GD)); for (int c = 0; c < 9; c += 8) for (int q = 1; q < 4; q++) V.push_back(rnd(mclamp(s[c + q] / mmax(s[c], 1e-5f) - d[q - 1], -2.0f, 2.0f) * GE)); }
+    for (size_t i = 0; i < G.sh.size() / 12; i++) { const f32* s = &G.sh[i * 12]; const Vec3 a(s[0], s[4], s[8]); const Hue h = hueOf(a, GY, GC); V.push_back(h.y); V.push_back(h.r); V.push_back(h.b); const f32 l = mmax(lum(a), 1e-5f); f32 d[3]; for (int q = 1; q < 4; q++) V.push_back(rnd((d[q - 1] = mclamp(lum(Vec3(s[q], s[4 + q], s[8 + q])) / l, -2.0f, 2.0f)) * GD)); for (int c = 0; c < 9; c += 8) for (int q = 1; q < 4; q++) V.push_back(rnd(mclamp(s[c + q] / mmax(s[c], 1e-5f) - d[q - 1], -2.0f, 2.0f) * GE)); V.push_back(rnd(sqrtf(i < G.sky.size() ? mclamp(G.sky[i], 0.0f, 4.0f) : 0.3f) * GS)); }
     Enc c; gridIO(c, g, F, V, k); return c.done();
 }
 bool unpackGrid(const void* d, size_t n, LiveGrid& g) {
-    Dec c(d, n); std::vector<i32> F, V; if (!gridIO(c, g, F, V, nullptr)) return false; g.floor.clear(); for (i32 h : F) g.floor.push_back((f32)h * 0.01f); g.sh.resize(V.size() / GN * 12);
-    for (size_t i = 0; i < V.size() / GN; i++) { const i32* v = &V[i * GN]; const Vec3 a = colOf({v[0], v[1], v[2]}, GY, GC); const f32 l = lum(a); f32* s = &g.sh[i * 12]; s[0] = a.x; s[4] = a.y; s[8] = a.z; for (int q = 1; q < 4; q++) { const f32 k = (f32)v[2 + q] / GD; s[q] = a.x * (k + (f32)v[5 + q] / GE); s[8 + q] = a.z * (k + (f32)v[8 + q] / GE); s[4 + q] = (l * k - s[q] * 0.2126f - s[8 + q] * 0.0722f) / 0.7152f; } } return true;
+    Dec c(d, n); std::vector<i32> F, V; if (!gridIO(c, g, F, V, nullptr)) return false; g.floor.clear(); for (i32 h : F) g.floor.push_back((f32)h * 0.01f); g.sh.resize(V.size() / GN * 12); g.sky.resize(V.size() / GN);
+    for (size_t i = 0; i < V.size() / GN; i++) { const i32* v = &V[i * GN]; g.sky[i] = sq((f32)v[12] / GS); const Vec3 a = colOf({v[0], v[1], v[2]}, GY, GC); const f32 l = lum(a); f32* s = &g.sh[i * 12]; s[0] = a.x; s[4] = a.y; s[8] = a.z; for (int q = 1; q < 4; q++) { const f32 k = (f32)v[2 + q] / GD; s[q] = a.x * (k + (f32)v[5 + q] / GE); s[8 + q] = a.z * (k + (f32)v[8 + q] / GE); s[4 + q] = (l * k - s[q] * 0.2126f - s[8 + q] * 0.0722f) / 0.7152f; } } return true;
 }
 std::string packItems(const LiveSrc& S, PackCost* cost) {
     Items I; I.kind.resize(S.models.size()); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& i : S.items) of[i.model].push_back(&i);
@@ -104,21 +105,29 @@ bool unpackLit(const void* d, size_t n, Foliage& f, f32& back) { Dec c(d, n); li
 // ── 固定網格 ──
 // 頂點帶的小整數：髒、苔、縫、（材質槽不只一種時）槽、乾、枝；接著每一次擺放三個：亮度、偏紅、偏藍
 const f32 LY = 6, LC = 6;
-std::string packSolid(const Mesh& m, const std::vector<const Vec3*>& light, f32 step, std::vector<u32>* order) {
+// 一個頂點的四個位元組（source.h 的 LiveCode）
+static bool anyFlat(const std::vector<u32>& kinds) { for (u32 k : kinds) if (liveCode(k) == LC_FLAT) return true; return false; }
+static void codeOf(LiveCode c, const Mesh& m, size_t i, f32 flat, u8 o[4]) {
+    const u32 x = m.aux[i], a[3] = {x >> 8 & 255, x >> 16 & 255, x >> 24}; const Vec2 uv = m.uv.empty() ? Vec2() : m.uv[i]; auto s8 = [](f32 v) { return (u8)(i8)rnd(mclamp(v, -1.0f, 1.0f) * 127); }; auto s16 = [&](f32 v) { return (u32)(u16)(i16)mclamp(rnd(v / flat), -32767, 32767); };
+    if (c == LC_GRAIN) { o[0] = s8(uv.x); o[1] = (u8)mmin(255u, a[0] + (a[1] >= 128)); o[2] = s8(uv.y); o[3] = (u8)a[2]; } else if (c == LC_FUR) { o[0] = s8(uv.x); o[1] = (u8)a[0]; o[2] = s8(uv.y); o[3] = (u8)a[2]; } else if (c == LC_LEAF) { o[0] = s8(uv.x); o[1] = (u8)rnd(msat(uv.y) * 255); o[2] = (u8)a[1]; o[3] = (u8)a[2]; }
+    else if (c == LC_FLAT) { const u32 u = s16(uv.x), v = s16(uv.y); o[0] = (u8)u; o[1] = (u8)(u >> 8); o[2] = (u8)v; o[3] = (u8)(v >> 8); } else { o[0] = (u8)(((m.c[i] >> 24) + 4) / 8); o[1] = (u8)((a[0] + 4) / 8); o[2] = (u8)((a[1] + 8) / 16); o[3] = (u8)((a[2] + 8) / 16); }      // 髒和苔 5 位元、縫和乾 4 位元
+}
+std::string packSolid(const Mesh& m, const std::vector<u8>& limb, const std::vector<u32>& kinds, const std::vector<const Vec3*>& light, f32 step, std::vector<u32>* order) {
     GeoQ g; Box3 b; for (auto& p : m.p) b.add(p); g.org = b.lo; g.step = step; g.nbits = 7; const size_t N = m.verts(); std::vector<std::vector<u8>> ch; std::vector<u8> meta;
     auto take = [&](auto fn) { std::vector<u8> v(N); bool same = true; for (size_t i = 0; i < N; i++) { v[i] = fn(i); same &= v[i] == v[0]; } meta.push_back(same); meta.push_back(N ? v[0] : 0); if (!same) ch.push_back(std::move(v)); };
-    for (int k = 0; k < 4; k++) take([&](size_t i) { const u32 x = m.c[i] >> (8 * k) & 255; return (u8)(k < 3 ? (x + 2) / 4 : (x + 4) / 8); });      // 顏色三個（6 位元）、髒（5 位元）
-    take([&](size_t i) { return (u8)(m.aux[i] & 255); }); take([&](size_t i) { return (u8)(((m.aux[i] >> 8 & 255) + 4) / 8); }); take([&](size_t i) { return (u8)(((m.aux[i] >> 16 & 255) + 8) / 16); }); take([&](size_t i) { return (u8)(((m.aux[i] >> 24) + 8) / 16); }); take([&](size_t i) { return (u8)(m.uv.empty() ? 0 : m.uv[i].x); });
+    const bool fl = anyFlat(kinds); f32 flat = 0; if (fl) { f32 far = 1e-3f; for (size_t i = 0; i < N; i++) if (liveCode(kinds[m.aux[i] & 255]) == LC_FLAT) far = mmax(far, mmax(fabsf(m.uv[i].x), fabsf(m.uv[i].y))); flat = mmax(far / 32000, 0.0005f); } std::vector<std::array<u8, 4>> cd(N); for (size_t i = 0; i < N; i++) codeOf(liveCode(kinds[m.aux[i] & 255]), m, i, flat, cd[i].data());
+    for (int k = 0; k < 4; k++) take([&](size_t i) { return (u8)(k < 3 ? ((m.c[i] >> (8 * k) & 255) + 2) / 4 : cd[i][0]); });      // 顏色三個（6 位元）、四個位元組的第一個
+    take([&](size_t i) { return (u8)(m.aux[i] & 255); }); for (size_t k = 1; k < 4; k++) take([&](size_t i) { return cd[i][k]; }); take([&](size_t i) { return (u8)(limb.empty() ? 0 : limb[i]); });
     for (const Vec3* L : light) for (int k = 0; k < 3; k++) take([&](size_t i) { const Hue h = hueOf(L[i], LY, LC); return (u8)mclamp((k == 0 ? h.y + 72 : (k == 1 ? h.r : h.b) + 32), 0, 255); });
     g.chans = (int)ch.size(); g.x.resize(N * 3); g.n.resize(N * 2); g.at.resize(N * ch.size()); g.idx = m.idx; for (size_t i = 0; i < N; i++) { const Vec3 q = (m.p[i] - b.lo) / step; for (int k = 0; k < 3; k++) g.x[i * 3 + (size_t)k] = rnd(q[k]); const Vec2 e = octEnc(m.n[i]); g.n[i * 2] = (i8)rnd(e.x * 63); g.n[i * 2 + 1] = (i8)rnd(e.y * 63); for (size_t k = 0; k < ch.size(); k++) g.at[i * ch.size() + k] = ch[k][i]; }
-    std::string o; o.push_back((char)light.size()); for (u8 x : meta) o.push_back((char)x); return o + encodeGeo(std::move(g), order);
+    std::string o; o.push_back((char)light.size()); for (u8 x : meta) o.push_back((char)x); if (fl) o.append((const char*)&flat, 4); return o + encodeGeo(std::move(g), order);
 }
-bool unpackSolid(const void* d, size_t n, Mesh& m, std::vector<std::vector<Vec3>>& light) {
-    const u8* p = (const u8*)d; if (n < 1) return false; const size_t L = p[0], K = 9 + L * 3; if (n < 1 + K * 2) return false; GeoQ g; if (!decodeGeo(p + 1 + K * 2, n - 1 - K * 2, g)) return false;
-    const size_t N = g.verts(); std::vector<int> at(K, -1); int c = 0; for (size_t k = 0; k < K; k++) if (!p[1 + k * 2]) at[k] = c++; if (c != g.chans) return false; auto ch = [&](size_t i, size_t k) -> u32 { return at[k] < 0 ? p[2 + k * 2] : g.at[i * (size_t)g.chans + (size_t)at[k]]; }; m = Mesh(); m.p.resize(N); m.n.resize(N); m.c.resize(N); m.aux.resize(N); m.uv.resize(N); m.idx = std::move(g.idx); light.assign(L, std::vector<Vec3>(N));
+bool unpackSolid(const void* d, size_t n, const std::vector<u32>& kinds, Mesh& m, std::vector<u8>& limb, f32& flat, std::vector<std::vector<Vec3>>& light) {
+    const u8* p = (const u8*)d; if (n < 1) return false; const size_t L = p[0], K = 9 + L * 3, H = 1 + K * 2 + (anyFlat(kinds) ? 4 : 0); if (n < H) return false; flat = 0; if (H > 1 + K * 2) memcpy(&flat, p + 1 + K * 2, 4); GeoQ g; if (!decodeGeo(p + H, n - H, g)) return false;
+    const size_t N = g.verts(); std::vector<int> at(K, -1); int c = 0; for (size_t k = 0; k < K; k++) if (!p[1 + k * 2]) at[k] = c++; if (c != g.chans) return false; auto ch = [&](size_t i, size_t k) -> u32 { return at[k] < 0 ? p[2 + k * 2] : g.at[i * (size_t)g.chans + (size_t)at[k]]; }; m = Mesh(); m.p.resize(N); m.n.resize(N); m.c.resize(N); m.aux.resize(N); m.uv.resize(N); m.idx = std::move(g.idx); limb.assign(at[8] < 0 && !p[2 + 8 * 2] ? 0 : N, 0); light.assign(L, std::vector<Vec3>(N));
     for (size_t i = 0; i < N; i++) {
         m.p[i] = g.org + Vec3((f32)g.x[i * 3], (f32)g.x[i * 3 + 1], (f32)g.x[i * 3 + 2]) * g.step; m.n[i] = octDec(Vec2((f32)g.n[i * 2] / 63, (f32)g.n[i * 2 + 1] / 63)); auto up = [](u32 v, u32 s) { return mmin(255u, v * s); };
-        m.c[i] = up(ch(i, 0), 4) | up(ch(i, 1), 4) << 8 | up(ch(i, 2), 4) << 16 | up(ch(i, 3), 8) << 24; m.aux[i] = ch(i, 4) | up(ch(i, 5), 8) << 8 | up(ch(i, 6), 16) << 16 | up(ch(i, 7), 16) << 24; m.uv[i] = Vec2((f32)ch(i, 8), 0);
+        const u32 slot = ch(i, 4); if (slot >= kinds.size()) return false; const bool wear = liveCode(kinds[slot]) == LC_WEAR; const u32 q[4] = {ch(i, 3), ch(i, 5), ch(i, 6), ch(i, 7)}; m.c[i] = up(ch(i, 0), 4) | up(ch(i, 1), 4) << 8 | up(ch(i, 2), 4) << 16 | (wear ? up(q[0], 8) : q[0]) << 24; m.aux[i] = slot | (wear ? up(q[1], 8) : q[1]) << 8 | (wear ? up(q[2], 16) : q[2]) << 16 | (wear ? up(q[3], 16) : q[3]) << 24; if (!limb.empty()) limb[i] = (u8)ch(i, 8);
         for (size_t l = 0; l < L; l++) light[l][i] = colOf({(i32)ch(i, 9 + l * 3) - 72, (i32)ch(i, 10 + l * 3) - 32, (i32)ch(i, 11 + l * 3) - 32}, LY, LC);
     }
     return true;

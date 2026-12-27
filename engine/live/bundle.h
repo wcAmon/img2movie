@@ -9,16 +9,19 @@
 
 namespace i2m {
 
-enum PieceKind : u32 { PK_HEAD, PK_GRID, PK_ITEMS, PK_PLANT, PK_LEAFLIGHT, PK_SOLID, PK_TIME, PK_PART, PK_HAIR, PK_WALK, PK_COUNT };
+enum PieceKind : u32 { PK_HEAD, PK_GRID, PK_ITEMS, PK_PLANT, PK_LEAFLIGHT, PK_SOLID, PK_TIME, PK_PART, PK_HAIR, PK_WALK, PK_EXTRA, PK_COUNT };      // PK_EXTRA：燈、環境圖站在哪裡畫（有才放）
 struct LivePiece { u32 kind = 0, index = 0, level = 0; std::string data; };   // level：固定網格 0 粗、1 細
 struct LiveHead {
     SkyDesc sky; f32 fog[11] = {}, grade[8] = {}, wind[6] = {};               // 照 LiveLoad::json 裡的次序
     std::vector<f32> mats; u32 castMat = 0;                                   // 材質：一筆 24 個數；人物的從第 castMat 筆開始
     struct M { std::vector<u8> kinds; std::vector<Vec4> limbs; u32 mat = 0; f32 back = 1; bool lit = false; }; std::vector<M> models;
+    f32 sun[3] = {0, 0, 0};                                                   // 太陽影子圖的框（LiveSrc::sun）
     CastCam first; Vec3 start; f32 yaw = 0;                                   // 第一眼的鏡頭；走路從哪裡開始（腳底）、面向哪裡（弧度，0＝−Z）
 };
 std::string packHead(const LiveHead& h);
 bool unpackHead(const void* d, size_t n, LiveHead& h);
+std::string packExtra(const LiveExtra& e);
+bool unpackExtra(const void* d, size_t n, LiveExtra& e);
 
 struct LiveLoad {
     LiveHead head; LiveSrc src; LiveCast cast; WalkMap walk; std::vector<std::vector<std::vector<Vec3>>> lit;      // lit：每個模型、每一次擺放、每個頂點照到多少
