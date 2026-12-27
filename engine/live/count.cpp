@@ -31,13 +31,13 @@ Mesh whole(const Model& m) { Mesh q = m.mesh; for (auto& p : m.parts) q.append(p
 
 }  // namespace
 
-std::vector<std::string> countLive(Film& F, LiveLoad& L, bool people) {
+std::vector<std::string> countLive(Film& F, LiveLoad& L, bool people, bool last) {
     const f32 t = F.duration * 0.31f; F.evalActors(t); Soup film, live; std::vector<Lump> S;
     // 影片
     if (people) for (auto& A : F.actors) {
         const auto k = kindsOf(A->mats); int i = -1; for (auto& P : A->parts()) { i++; if (!P.rest || P.rest->idx.empty()) continue; std::vector<Vec3> p(P.rest->p.size()); std::vector<Renderer::DynMap::A> a(p.size()); A->write(i, {p.data(), a.data()}); put(film, A->id, p, *P.rest, k, &S); }
         const auto R = A->rigids(); for (size_t j = 0; j < R.size(); j++) { Mesh m = whole(*R[j].model); if (m.idx.empty()) continue; const Mat34 x = A->rigid((int)j); for (Vec3& p : m.p) p = x.pt(p); put(film, A->id, m.p, m, kindsOf(R[j].model->mats), &S); }
-        A.reset();                                                            // 這是打包的最後一步，影片裡的這個人用不到了：十個人就是兩 GB
+        if (last) A.reset();
     }
     std::map<const Model*, std::string> name; for (auto& m : F.models) name[&*m.second] = m.first; std::map<const Model*, bool> did;
     if (F.items.size() <= 400) for (auto& it : F.items) { const Model& M = *it.model; size_t n = M.mesh.tris(); for (auto& p : M.parts) n += p.mesh.tris(); if (!n || n > 400000) continue; Mesh m = whole(M); for (Vec3& p : m.p) p = it.xf.pt(p); const auto k = kindsOf(M.mats); bool plant = false; for (u32 a : m.aux) plant |= (a & 255) < k.size() && k[a & 255] >= K_BARK && k[a & 255] <= K_GRASS; put(film, name[&M], m.p, m, k, plant || did[&M] ? nullptr : &S); did[&M] = true; }
