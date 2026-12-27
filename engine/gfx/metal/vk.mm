@@ -78,7 +78,7 @@ MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructur
         parallelFor(count, [&](size_t i) {
             const VkAccelerationStructureInstanceKHR& a = s[i]; MTLIndirectAccelerationStructureInstanceDescriptor q; memset(&q, 0, sizeof q);
             for (int c = 0; c < 4; c++) q.transformationMatrix.columns[c] = MTLPackedFloat3Make(a.transform.matrix[0][c], a.transform.matrix[1][c], a.transform.matrix[2][c]);
-            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionTriangleFrontFacingWindingCounterClockwise | MTLAccelerationStructureInstanceOptionOpaque;
+            q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionOpaque;      // 哪一面是正面：照預設，和 Vulkan 一樣（外面看是逆時針的那一面）。烘光靠它分辨起點是不是埋在東西裡
             q.mask = a.mask; q.userID = a.instanceCustomIndex; q.accelerationStructureID._impl = a.accelerationStructureReference; o[i] = q;
         }, 2048);
         p.instanceDescriptorBuffer = out;
