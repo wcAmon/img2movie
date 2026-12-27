@@ -85,8 +85,8 @@ static void fitSize() { R->scr[0] = P.cw; R->scr[1] = P.ch; if (P.rw != R->w() |
 EX(void, start, f64 at, f64 rest, int mode) { P.t = P.t0 = at; P.rest = rest; P.begin(page_now()); if (mode >= GO_ORBIT && P.people.empty()) mode = 0; if (mode >= GO_ORBIT && some && !P.cast) wish = mode; else if (mode) P.go(mode); }
 EX(void, layout, f64 w, f64 h, f64 dpr, f64 bar) { P.layout(w, h, dpr, bar); }
 EX(u32, frame, f64 t) {
-    const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; const int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize();
-    for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); P.busy = page_now() - a; return P.paint();
+    const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); if (P.fine && n && !R->idle()) n = 0; R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize();
+    for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); if (P.fine && n) R->sent(); P.busy = page_now() - a; return P.paint();
 }
 EX(void, again) { fitSize(); R->render(P.seen, P.t, P.cw, P.ch, P.fine); }     // 同一格再畫一次：存圖片之前叫（畫布的內容一交給螢幕就沒了）
 
