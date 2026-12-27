@@ -53,7 +53,7 @@ u32 Font::glyph(u32 c) const {
 // ───────────────────────────── 輪廓 ─────────────────────────────
 struct Font::Pen {                                                            // 折線：偏差不超過 tol。曲線分幾段看二次微分，彎得多的才切得細
     Rings& r; f32 tol; Vec2 at; bool ok = true; size_t n = 0; std::vector<Vec2> c;
-    void put(Vec2 p) { if (++n > 60000 || !(fabsf(p.x) < 1e6f) || !(fabsf(p.y) < 1e6f)) { ok = false; return; } c.push_back(p); at = p; }
+    void put(Vec2 p) { if (++n > 20000 || !(fabsf(p.x) < 1e6f) || !(fabsf(p.y) < 1e6f)) { ok = false; return; } c.push_back(p); at = p; }
     void close() {                                                            // 收掉重複的和幾乎在一條線上的點
         if (c.size() > 2) { std::vector<Vec2> o; const f32 e = tol * 0.12f; const size_t m = c.size(); for (size_t i = 0; i < m; i++) { const Vec2 a = o.empty() ? c[m - 1] : o.back(), b = c[i], d = c[(i + 1) % m]; const Vec2 v = d - a; const f32 l = len(v); if (len(b - a) < e || (l > 0 && fabsf(cross(v, b - a)) < e * l && dot(b - a, v) > 0 && dot(d - b, v) > 0)) continue; o.push_back(b); } if (o.size() > 2) r.push_back(std::move(o)); } c.clear(); }
     void move(Vec2 p) { close(); put(p); }

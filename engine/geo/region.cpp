@@ -54,13 +54,15 @@ Region region(const Rings& solid, const Rings& holes) {
     struct E { u32 a, b; bool hole; }; std::vector<E> L; for (int h = 0; h < 2; h++) for (auto& r : h ? holes : solid) { std::vector<u32> v; for (Vec2 q : r) { const u32 i = point(llround(((f64)q.x - b.lo.x) * K), llround(((f64)q.y - b.lo.y) * K), q); if (v.empty() || v.back() != i) v.push_back(i); } while (v.size() > 1 && v.back() == v[0]) v.pop_back(); if (v.size() > 2) for (size_t i = 0; i < v.size(); i++) L.push_back({v[i], v[(i + 1) % v.size()], h == 1}); }
     // 交叉的、頂點落在別人邊上的，都從那裡切開。交點貼回格子時會偏一點點，可能又碰到別的邊，所以做到沒有為止
     for (int pass = 0; pass < 12; pass++) {
-        auto lo = [&](const E& e) { return mmin(P[e.a].x, P[e.b].x); }; auto hi = [&](const E& e) { return mmax(P[e.a].x, P[e.b].x); }; std::sort(L.begin(), L.end(), [&](const E& a, const E& c) { return lo(a) < lo(c); }); std::vector<std::vector<u32>> cut(L.size()); bool any = false;
-        auto on = [&](size_t i, u32 v) { const P2 a = P[L[i].a], c = P[L[i].b], q = P[v]; if (v == L[i].a || v == L[i].b || (q.x - a.x) * (q.x - c.x) + (q.y - a.y) * (q.y - c.y) >= 0) return; cut[i].push_back(v); any = true; };
-        for (size_t i = 0; i < L.size(); i++) for (size_t j = i + 1; j < L.size() && lo(L[j]) <= hi(L[i]); j++) {
+        auto lo = [&](const E& e) { return mmin(P[e.a].x, P[e.b].x); }; auto hi = [&](const E& e) { return mmax(P[e.a].x, P[e.b].x); }; std::sort(L.begin(), L.end(), [&](const E& a, const E& c) { return lo(a) < lo(c); }); std::vector<std::vector<u32>> cut(L.size()); bool any = false; size_t cuts = 0;
+        auto on = [&](size_t i, u32 v) { const P2 a = P[L[i].a], c = P[L[i].b], q = P[v]; if (v == L[i].a || v == L[i].b || (q.x - a.x) * (q.x - c.x) + (q.y - a.y) * (q.y - c.y) >= 0) return; cut[i].push_back(v); any = true; cuts++; };
+        for (size_t i = 0; i < L.size(); i++) {
+            if (cuts > 100000) return R;                                      // 亂畫一通的（壞掉的字型）：不做
+            for (size_t j = i + 1; j < L.size() && lo(L[j]) <= hi(L[i]); j++) {
             const P2 a = P[L[i].a], c = P[L[i].b], d = P[L[j].a], e = P[L[j].b]; if (mmax(d.y, e.y) < mmin(a.y, c.y) || mmin(d.y, e.y) > mmax(a.y, c.y)) continue; const i64 o1 = orient(a, c, d), o2 = orient(a, c, e), o3 = orient(d, e, a), o4 = orient(d, e, c);
             if (!o1) on(i, L[j].a); if (!o2) on(i, L[j].b); if (!o3) on(j, L[i].a); if (!o4) on(j, L[i].b); if (sgn(o1) * sgn(o2) >= 0 || sgn(o3) * sgn(o4) >= 0) continue;
-            const f64 s = (f64)o3 / ((f64)o3 - (f64)o4), x = (f64)a.x + (f64)(c.x - a.x) * s, y = (f64)a.y + (f64)(c.y - a.y) * s; const u32 v = point(llround(x), llround(y), Vec2((f32)(b.lo.x + x / K), (f32)(b.lo.y + y / K))); if (v != L[i].a && v != L[i].b) cut[i].push_back(v); if (v != L[j].a && v != L[j].b) cut[j].push_back(v); any = true;
-        }
+            const f64 s = (f64)o3 / ((f64)o3 - (f64)o4), x = (f64)a.x + (f64)(c.x - a.x) * s, y = (f64)a.y + (f64)(c.y - a.y) * s; const u32 v = point(llround(x), llround(y), Vec2((f32)(b.lo.x + x / K), (f32)(b.lo.y + y / K))); if (v != L[i].a && v != L[i].b) cut[i].push_back(v); if (v != L[j].a && v != L[j].b) cut[j].push_back(v); any = true; cuts += 2;
+        } }
         if (!any) break; std::vector<E> M; for (size_t i = 0; i < L.size(); i++) { const P2 a = P[L[i].a], c = P[L[i].b]; auto far = [&](u32 v) { return (P[v].x - a.x) * (c.x - a.x) + (P[v].y - a.y) * (c.y - a.y); }; std::sort(cut[i].begin(), cut[i].end(), [&](u32 x, u32 y) { return far(x) < far(y); }); u32 u = L[i].a; for (u32 v : cut[i]) if (v != u) { M.push_back({u, v, L[i].hole}); u = v; } if (u != L[i].b) M.push_back({u, L[i].b, L[i].hole}); } L.swap(M); if (L.size() > 2000000) return R;
     }
     // 走過一條邊，「被圍了幾圈」變多少：實心的和洞分開數
@@ -71,7 +73,8 @@ Region region(const Rings& solid, const Rings& holes) {
     for (int pass = 0; pass < 8; pass++) { bool any = false; for (u32 i = 0; i < N.t.size(); i++) for (int k = 0; k < 3; k++) { const u32 j = N.t[i].n[k]; if (j == NO || w.count(key(N.t[i].v[k], N.t[i].v[(k + 1) % 3]))) continue; u32 y = 0; for (u32 v : N.t[j].v) if (v != N.t[i].v[k] && v != N.t[i].v[(k + 1) % 3]) y = v; if (inCircle(N.p[N.t[i].v[0]], N.p[N.t[i].v[1]], N.p[N.t[i].v[2]], N.p[y]) && N.convex(i, k)) { N.flip(i, k); any = true; } } if (!any) break; }
     std::vector<std::pair<i32, i32>> in(N.t.size()); std::vector<u8> seen(N.t.size(), 0); std::vector<u32> st; for (u32 i = 0; i < N.t.size() && st.empty(); i++) for (u32 v : N.t[i].v) if (v >= N.base) { st.assign(1, i); seen[i] = 1; break; }
     while (!st.empty()) { const u32 i = st.back(); st.pop_back(); for (int k = 0; k < 3; k++) { const u32 j = N.t[i].n[k], a = N.t[i].v[k], c = N.t[i].v[(k + 1) % 3]; if (j == NO || seen[j]) continue; seen[j] = 1; in[j] = in[i]; const auto it = w.find(key(a, c)); if (it != w.end()) { const int s = a < c ? 1 : -1; in[j].first -= s * it->second.first; in[j].second -= s * it->second.second; } st.push_back(j); } }
-    auto full = [&](u32 i) { return i != NO && in[i].first != 0 && in[i].second == 0; }; std::vector<u32> to(q.size(), NO); auto put = [&](u32 v) { if (to[v] == NO) { to[v] = (u32)R.p.size(); R.p.push_back(qo[v]); } return to[v]; };
+    auto full = [&](u32 i) { return i != NO && in[i].first != 0 && in[i].second == 0 && N.t[i].v[0] < N.base && N.t[i].v[1] < N.base && N.t[i].v[2] < N.base; };      // 後半：亂到有邊翻不出來時，外面的方框也可能被算進去
+    std::vector<u32> to(q.size(), NO); auto put = [&](u32 v) { if (to[v] == NO) { to[v] = (u32)R.p.size(); R.p.push_back(qo[v]); } return to[v]; };
     for (u32 i = 0; i < N.t.size(); i++) if (full(i)) for (int k = 0; k < 3; k++) { const u32 a = put(N.t[i].v[k]); R.tri.push_back(a); if (!full(N.t[i].n[k])) R.edge.push_back({a, put(N.t[i].v[(k + 1) % 3])}); }
     R.lo = Vec2(1e30f, 1e30f); R.hi = Vec2(-1e30f, -1e30f); for (Vec2 v : R.p) { R.lo = Vec2(mmin(R.lo.x, v.x), mmin(R.lo.y, v.y)); R.hi = Vec2(mmax(R.hi.x, v.x), mmax(R.hi.y, v.y)); } return R;
 }

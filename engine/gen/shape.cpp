@@ -2,6 +2,7 @@
 //   shape  每個零件直接做成網格：稜角清楚、很輕。桌椅、車、招牌和上面的字、樓房、燈…
 //   sculpt 零件是距離場，可以互相融合（blend）、挖洞（op: cut）、加起伏（noise）。陶器、動物、雕像、石頭…
 // 零件的位置都是模型座標（公尺，Y 上，-Z 是前面），at 是零件的中心。
+#include "../live/reduce.h"
 #include "model.h"
 #include "text.h"
 
@@ -18,7 +19,7 @@ f32 polySd(const std::vector<Vec2>& v, Vec2 p) {                              //
 }
 enum PrimKind { P_BOX, P_ELL, P_CYL, P_CONE, P_CAP, P_TUBE, P_TORUS, P_LATHE, P_EXTRUDE, P_SHEET };
 struct Prim {
-    PrimKind k = P_BOX; Vec3 a{1, 1, 1}, b; f32 r0 = 0.1f, r1 = 0.1f, round = 0; std::vector<Vec2> poly; std::shared_ptr<const std::vector<Region>> area; int soft = 3; std::vector<Vec3> path; std::vector<f32> rad; int sides = 32;
+    PrimKind k = P_BOX; Vec3 a{1, 1, 1}, b; f32 r0 = 0.1f, r1 = 0.1f, round = 0; std::vector<Vec2> poly; std::shared_ptr<const std::vector<Region>> area; int soft = 3; u32 fine = 0; std::vector<Vec3> path; std::vector<f32> rad; int sides = 32;
     Mat34 xf, inv; f32 sc = 1;                                                // sc：最小的縮放（距離要乘回來）
     int op = 0; f32 blend = 0, amp = 0, size = 0.1f; int oct = 3; u32 mat = 0; Vec3 col{1, 1, 1}; bool hasCol = false, hasMat = false; u32 seed = 1;
 
@@ -125,7 +126,7 @@ bool readParts(GenCtx& c, const Json& def, Model& M, std::vector<Prim>& out, con
             p.k = P_EXTRUDE; auto ring = [&](const Json& q) { std::vector<Vec2> v; for (auto& e : q.a) v.push_back(e.vec2()); q.markAll(); return smooth ? soften(v, true) : v; }; p.a.z = j.f("depth", 0.1f); p.round = j.f("round", 0); if (g.size() < 3) { c.error(w + ".extrude", "要一串 [x, y]，至少三點；厚度寫在 depth"); continue; }
             const Json& h = j["holes"]; Rings cut; if (h.size() && h[0].size() && h[0][0].isNum()) cut.push_back(ring(h)); else for (auto& q : h.a) cut.push_back(ring(q)); for (auto& q : cut) if (q.size() < 3) c.error(w + ".holes", "每個洞是一串 [x, y]，至少三點：[[[x,y],[x,y],[x,y]], …]"); const Region r = region({ring(g)}, cut); if (r.empty()) { c.error(w + ".extrude", cut.empty() ? "這幾點圍不出面積" : "被 holes 挖光了"); continue; } p.area = std::make_shared<std::vector<Region>>(1, r); }
         else if (key == "text") {                                             // 背面在 z = 0、字面朝 −Z：at 直接寫牆面的位置，字就貼在牆上
-            p.k = P_EXTRUDE; const f32 size = j.f("size", 0.2f); if (!g.isStr()) { c.error(w + ".text", "要寫字，例如 \"電影院\""); continue; } if (!(size > 0.0005f && size < 1000)) { c.error(w + ".size", "字高要在 0.0005–1000 公尺之間"); continue; } p.a.z = mmax(0.0015f, j.f("depth", mclamp(size * 0.06f, 0.002f, 0.05f))); p.round = j.f("round", p.a.z < 0.004f ? 0.0f : mmin(p.a.z * 0.12f, mmin(size * 0.01f, 0.004f))); p.soft = 1; back = p.a.z * 0.5f;
+            p.k = P_EXTRUDE; const f32 size = j.f("size", 0.2f); if (!g.isStr()) { c.error(w + ".text", "要寫字，例如 \"電影院\""); continue; } if (!(size > 0.0005f && size < 1000)) { c.error(w + ".size", "字高要在 0.0005–1000 公尺之間"); continue; } p.a.z = mmax(0.0015f, j.f("depth", mclamp(size * 0.06f, 0.002f, 0.05f))); p.round = j.f("round", p.a.z < 0.004f ? 0.0f : mmin(p.a.z * 0.12f, mmin(size * 0.01f, 0.004f))); p.soft = 1; p.fine = fineAux(1e-6f * size * size * (1 + powf(size / 0.35f, 6))); back = p.a.z * 0.5f;
             auto r = std::make_shared<std::vector<Region>>(textArea(c, j, w, size)); if (r->empty()) continue; p.area = r; }
         else { p.k = P_SHEET; Vec2 q = g.vec2(Vec2(1, 1)); p.a = Vec3(q.x, 0, q.y); }
         std::string op = j.str("op", "add"); p.op = op == "cut" ? 1 : op == "keep" ? 2 : 0; if (op != "add" && op != "cut" && op != "keep") c.error(w + ".op", "只有 add、cut、keep"); p.blend = j.f("blend", def.f("blend", 0));
@@ -144,7 +145,7 @@ u32 grainAux(u32 mat, f32 an, size_t part) { f32 q = an * 255, a = floorf(q); re
 void setGrain(Mesh& m, const Prim& p, size_t part) { Vec2 uv; f32 an; p.grain(uv, an); u32 ax = grainAux(p.mat, an, part); for (auto& u : m.uv) u = uv; for (auto& a : m.aux) a = ax; }
 void genShape(GenCtx& c, const Json& def, Model& M, const std::string& where) {
     std::vector<Prim> P; if (!readParts(c, def, M, P, where)) return; std::vector<Mesh> ms(P.size());
-    parallelFor(P.size(), [&](size_t i) { Mesh m = P[i].mesh(); m.transform(P[i].xf); if (P[i].xf.det() < 0) for (size_t t = 0; t < m.idx.size(); t += 3) std::swap(m.idx[t + 1], m.idx[t + 2]); if (P[i].amp > 0) { for (size_t v = 0; v < m.p.size(); v++) m.p[v] += m.n[v] * (P[i].amp * fbm(m.p[v] / P[i].size, P[i].oct, P[i].seed + 40)); m.smoothNormals(); } m.setMat(P[i].mat); m.setColor(P[i].col); if (M.mats[P[i].mat].kind == K_WOOD) setGrain(m, P[i], i); ms[i] = std::move(m); }, 4);
+    parallelFor(P.size(), [&](size_t i) { Mesh m = P[i].mesh(); m.transform(P[i].xf); if (P[i].xf.det() < 0) for (size_t t = 0; t < m.idx.size(); t += 3) std::swap(m.idx[t + 1], m.idx[t + 2]); if (P[i].amp > 0) { for (size_t v = 0; v < m.p.size(); v++) m.p[v] += m.n[v] * (P[i].amp * fbm(m.p[v] / P[i].size, P[i].oct, P[i].seed + 40)); m.smoothNormals(); } m.setMat(P[i].mat); m.setColor(P[i].col); if (M.mats[P[i].mat].kind == K_WOOD) setGrain(m, P[i], i); else if (P[i].fine) for (u32& a : m.aux) a |= P[i].fine; ms[i] = std::move(m); }, 4);
     for (size_t i = 0; i < P.size(); i++) { if (P[i].op) { c.error(where, "shape 的零件不能挖洞（op: cut）；要挖洞請用 make: sculpt"); return; } M.mesh.append(ms[i]); }
 }
 void genSculpt(GenCtx& c, const Json& def, Model& M, const std::string& where) {
