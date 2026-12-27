@@ -27,6 +27,9 @@ Cam along(const std::vector<Key>& K, f64 t);                                  //
 Cam filmCamera(const LiveCast& C, f64 t);                                     // 影片在第 t 秒的鏡頭
 f64 mmOf(f64 fov); f64 fovOf(f64 mm); f64 lensOf(f64 mm, f64 stop); f64 stopOf(const Cam& c);      // 焦距（底片高 24 公釐）、光圈值 ↔ 視角、光圈半徑（公尺；0＝全部清楚）
 
+// 人、馬、車擋不擋得住鏡頭：每根骨頭帶著的那一塊（靜止座標）分成 4 × 4 × 4 小格，has 記哪幾格裡有表面——傘底下、車窗這種空的地方看得過去。布不算，它自己飄
+struct Lump { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; u64 has = 0; i32 actor = -1; };
+std::vector<Lump> lumpsOf(const LiveCast& C);
 struct Player {
     // 場景給的
     struct Body { int i; bool horse; }; struct Shot { f64 from, to; };
@@ -56,6 +59,8 @@ private:
     bool litOn_ = false, stay_ = false; u32 keys_ = 0; f64 iw_ = 1280, ih_ = 720, bar_ = 800, sx_ = 0, sy_ = 0, ox_ = 0, oy_ = 0, wide_ = 0; int stickId_ = -1; std::vector<Finger> fingers_; int drag_ = -1;
     f64 at_ = 0, last_ = 0, woke_ = 0, told_ = 0, asked_ = 0; int shot_ = -2; bool rested_ = false, tapAsk_ = false, afAsk_ = false; f64 tapU_ = 0, tapV_ = 0, tapX_ = 0, tapY_ = 0; Cam drawn_; f64 drawnT_ = 0; bool hasDrawn_ = false; u32 more_ = PT_KNOBS | PT_QUIET | PT_CLOCK | PT_PIN;
     f64 aside_ = 0;                                                           // 繞著人看、跟著人走：要去的角度是牆，現在讓開多少（弧度）
+    struct Near { D3 at, ax[3], lo; f64 w[3]; u64 has; f64 r; }; std::vector<Lump> lump_; std::vector<Near> near_; const LiveCast* lumped_ = nullptr; bool folk_ = false, mine_ = false; f64 hid_ = 0;      // near_：這一刻在他附近的別人、馬、車；folk_：挑角度的時候也不能被他們擋住；mine_：角度是自己拖的，不要再幫忙換；hid_：被擋住幾秒了
+    void crowd(const Target& g); bool masked(const Target& g, D3 p) const;
     f64 area_ = 1.2e6, calm_ = 0, spent_ = 0, count_ = 0, since_ = 0, hold_ = 0, ms_ = 0;
     Target target() const; Target where(int i, D3* head) const; f64 lit(const Cam& c) const; f64 eyes(const Cam& c) const; void adapt(); f64 fit(f64 fov, f64 want) const; D3 spot(const Target& g, f64 turn, f64 x) const; bool sees(const Target& g, D3 p) const; f64 reach(const Target& g, f64 turn, f64 least) const; f64 dodge(const Target& g, f64 x) const; D3 aimed(f64 yaw, f64 pitch) const; Dials& dials() { return mode == GO_FILM ? own : free; } void span(f64* a, f64* b) const;
     void push(f64 x, f64 y); void tap(f64 x, f64 y, bool finger, f64 u, f64 v); void move(f64 dt); void pass(f64 dt); void focusing(f64 dt); void size(f64 a); void pace(f64 dt); f64 most() const { return touch ? 1.3e6 : 3.7e6; }
