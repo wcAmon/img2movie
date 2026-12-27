@@ -4,7 +4,12 @@
 #include "mats.glsl"
 #include "material.glsl"
 #include "shade.glsl"
+#if defined(SOLID) || defined(TINT) || defined(BACK)
 #include "envspec.glsl"
+#else
+#define INDOOR
+#include "volume.glsl"
+#endif
 #include "world.glsl"
 #include "skyl.glsl"
 #include "fogod.glsl"
@@ -37,6 +42,9 @@ void main() {
     float c0 = sat(dot(N, V)), eta = 1.0 / ior, c1 = sqrt(max(0.0, 1.0 - eta * eta * (1.0 - c0 * c0))), rs = (eta * c0 - c1) / (eta * c0 + c1), rp = (c0 - eta * c1) / (c0 + eta * c1), f = 0.5 * (rs * rs + rp * rp);
 #ifdef TINT
     f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
+#endif
+#ifdef INDOOR
+    { vec3 Q = P + n * 0.2, R = reflect(-V, N); envIn = vec4(lrad(lvol(Q, rnd), R), toSky(Q, n, R, rnd)); envOut = sat((lopen(Q, rnd) - 0.06) / max(0.02, 0.22 + 0.22 * n.y)); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡
 #endif
     float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
     Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, false);

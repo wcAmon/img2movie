@@ -297,5 +297,6 @@ TEST(hair_gpu, "顯示卡 髮絲展開") {
 int main(int argc, char** argv) {
     std::string only = argc > 1 ? argv[1] : ""; int n = 0;
     for (auto& t : all()) { if (!only.empty() && std::string(t.name).find(only) == std::string::npos) continue; int f0 = gFail; f64 t0 = nowSec(); try { t.fn(); } catch (std::exception& e) { gFail++; LOG("  ✗ 例外：%s", e.what()); } LOG("%s %s（%.2f 秒）", gFail == f0 ? "✓" : "✗", t.name, nowSec() - t0); n++; }
+    if (!n) { LOG("沒有名字含「%s」的測試（剛加的測試要先編譯）", only.c_str()); return 2; }
     LOG("%d 個測試、%d 項檢查，%d 項失敗", n, gRun, gFail); return gFail ? 1 : 0;
 }
