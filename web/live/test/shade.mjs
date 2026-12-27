@@ -1,5 +1,7 @@
-// 近處的影子和遠處的房子，四個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
+// 近處的影子和遠處的房子，五個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
 //   藤：牆上爬著藤，十公尺外又有幾根桿子。葉子離牆才幾公分，影子要清楚；以前和桿子的距離混在一起平均，葉子的影子就糊到看不見，藤像畫在牆上的。
+//   柱：牆前面三十公分一根柱子，十公尺外一排桿子。影子圖一格只記得最靠近太陽的那一層，
+//       桿子蓋住柱子的地方看不到柱子；柱子的影子還是要從頭到尾一樣暗，不能裂開。
 //   燈：七盞四面八方的燈，每一盞前面一塊板子。每一塊板子在牆上都要有影子；以前只有前四盞有（手機只有兩盞；現在手機四盞）。
 //   車：一塊懸空十五公分的大板子（會動的東西）。底下深處照不到光，要很暗；以前當成有衣服在反光，車子看起來浮著。
 //   遠：三百公尺外的三棟樓（後面還有一道更遠的牆）要看得到，邊走邊看也不能閃；以前一百六十公尺外就切掉了。
@@ -17,6 +19,13 @@ const worlds = [
   { id: "藤", film: { ...base, materials: { 牆面: paint("#cfcac2"), 葉: { from: "ivy", color: "#48702f", color2: "#7c9c48" } }, models: { 牆: solid("牆面", box([6, 3, 0.3], [0, 1.5, 0])), 樁: solid("牆面", box([0.2, 0.6, 0.2], [0, 0.3, 0])), 桿: solid("牆面", ...[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((k) => box([7, 0.05, 0.05], [0, k * 0.4, 0]))) },
       place: [{ id: "牆", model: "牆", at: [0, 0, 0] }, ...corners, { model: "桿", at: sun.map((v, i) => v * 10 + [0, 1.4, 0.15][i]) }, { model: { make: "ivy", on: ["牆"], seed: 11, leafSize: 0.08, density: 1, leaf: "葉", strands: [{ at: [0, 0.2, 0.16], box: [2.5, 0.1, 0.02], count: 16, length: 2.4, toward: [0, 1, 0], wander: 0.6 }] } }], explore: { area: [-3, 0.6, 3, 5] }, shots: shot([0.4, 1.5, 1.8], [0, 1.4, 0], 45) },
     judge(px) { const wall = []; for (let k = 0; k < px.length; k += 4) if (px[k + 1] < px[k] * 1.12) wall.push(0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]); const lit = mid(wall), n = wall.filter((x) => x < lit * 0.65).length / wall.length; return [n < 0.03 ? "藤葉在牆上沒有影子" : "", `牆的亮度 ${lit.toFixed(0)}，有 ${(n * 100).toFixed(1)} % 在葉子的影子裡`]; } },
+  { id: "柱", film: { ...base, materials: { 牆面: paint("#cfcac2") },
+      models: { 牆: solid("牆面", box([6, 3, 0.3], [0, 1.5, 0])), 樁: solid("牆面", box([0.2, 0.6, 0.2], [0, 0.3, 0])), 柱子: solid("牆面", box([0.12, 2.6, 0.12], [0, 1.3, 0])),
+        桿: solid("牆面", ...[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((k) => box([7, 0.05, 0.05], [0, k * 0.4, 0]))) },
+      place: [{ model: "牆", at: [0, 0, 0] }, { model: "柱子", at: [0, 0, 0.45] }, ...corners, { model: "桿", at: sun.map((v, i) => v * 10 + [0, 1.4, 0.15][i]) }],
+      explore: { area: [-3, 0.6, 3, 5] }, shots: shot([1.2, 1.4, 2.2], [0.14, 1.2, 0.15], 50) },
+    pts: [...Array.from({ length: 81 }, (_, i) => [0.14, 0.5 + i * 0.0175, 0.15]), ...[0.8, 1.2, 1.6].map((y) => [0.6, y, 0.15])],
+    judge(v) { const lit = avg(v.slice(81)), a = v.slice(0, 81), dark = mid(a), leak = (Math.max(...a) - dark) / (lit - dark); return [leak > 0.12 ? "柱子的影子裂開了" : lit < dark * 1.4 ? "柱子沒有影子" : "", `旁邊曬到太陽的牆 ${lit.toFixed(0)}，影子 ${dark.toFixed(0)}，裡面最亮的地方漏了 ${(leak * 100).toFixed(0)} % 的光`]; } },
   { id: "燈", film: { ...base, sky: { azimuth: 180, elevation: 20, sunPower: 0, skyPower: 0.02 }, materials: { 牆面: paint("#cfcac2") }, models: { 牆: solid("牆面", box([14, 4, 0.3], [0, 2, -0.15])), 板: solid("牆面", box([0.25, 0.25, 0.02], [0, 0, 0])) }, lights: XS.map((x) => ({ at: [x, 1.5, 1], color: "#ffe6c0", power: 4, radius: 0.03 })), place: [{ model: "牆", at: [0, 0, 0] }, ...XS.map((x) => ({ model: "板", at: [x, 1.5, 0.5] }))], explore: { area: [-4, 2, 4, 8] }, shots: shot([0, 1.5, 8], [0, 1.5, 0], 50) },
     pts: XS.flatMap((x) => [...ring.map(([a, b]) => [x + a, 1.5 + b, 0]), ...ring.map(([a, b]) => [x + a * 1.9, 1.5 + b * 1.9, 0])]), judge(v, q) { const r = XS.map((_, i) => avg(v.slice(i * 24, i * 24 + 12)) / avg(v.slice(i * 24 + 12, i * 24 + 24))), n = r.filter((x) => x < 0.9).length; return [n < (q === "low" ? 4 : 7) ? "有燈沒有影子" : "", `七盞燈，板子後面的牆是旁邊的 ${r.map((x) => (x * 100).toFixed(0)).join("、")} %`]; } },
   { id: "車", film: { ...base, materials: { 車漆: paint("#4a90c8"), 路: paint("#b8a890") }, models: { 車身: solid("車漆", box([3, 0.5, 6], [0, 0.4, 0])), 路面: solid("路", box([20, 0.1, 20], [0, -0.03, 0])) }, place: [{ model: "路面", at: [0, 0, 0] }], actors: [{ id: "車", make: "prop", model: "車身", at: [0, 0.02, 0] }], explore: { area: [-5, -5, 5, 5] }, shots: shot([4.5, 0.32, 0], [0, 0.05, 0], 40) },

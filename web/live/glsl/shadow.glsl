@@ -24,16 +24,16 @@ float sunVis(vec3 P, vec3 N, float rnd, int nb, int np) {                     //
 float sunFlat(vec3 P, vec3 N, float rnd, int nb, int np) {
     vec3 q = (uSunVP * vec4(P + N * 0.002, 1.0)).xyz;
     ivec2 top = ivec2(uShadow.y) - 1; float span = uShadow.x * uShadow.y, a = rnd * 6.2831853; vec3 nl = mat3(uSunVP) * N; float nz = -nl.z * uShadow.z; nz = nz < 0.0 ? min(nz, -0.05) : max(nz, 0.05); vec2 slope = nl.xy * span * span / nz / uShadow.z; if (any(lessThan(q.xy, vec2(0.002))) || any(greaterThan(q.xy, vec2(0.998)))) return sunFar(q, slope);
-    float edge = max(0.5, uShadow.x * 1.1 / uSun.w), v = 1.0; vec2 sum = vec2(0), cnt = vec2(0);      // edge：多遠以內算近的（公尺）。x 是近的，y 是遠的
-    for (int i = 0; i < nb; i++) { vec2 e = vogel(i, nb, a); e *= length(e) * 0.35; ivec2 t = clamp(ivec2((q.xy + e / span) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z; if (dz > 0.014 + 0.11 * length(e)) { vec2 k = dz < edge ? vec2(1, 0) : vec2(0, 1); sum += dz * k; cnt += k; } }      // 越靠中間找得越密：細細的柱子才不會漏掉
+    float edge = max(0.5, uShadow.x * 1.1 / uSun.w), v = 1.0; vec2 sum = vec2(0), cnt = vec2(0), has = vec2(0), see = vec2(1e-3);      // edge：多遠以內算近的（公尺）。x 是近的，y 是遠的。has／see：旁邊看得到的格子裡，這一種佔幾成（越近的格子越算數）
+    for (int i = 0; i < nb; i++) { vec2 e = vogel(i, nb, a); e *= length(e) * 0.35; ivec2 t = clamp(ivec2((q.xy + e / span) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z; vec2 k = dz > 0.014 + 0.11 * length(e) ? dz < edge ? vec2(1, 0) : vec2(0, 1) : vec2(0); sum += dz * k; cnt += k; float w = dot(e, e) + 4e-4; w = 1.0 / (w * w); has += w * k; see += w * (1.0 - k.yx); }      // 越靠中間找得越密：細細的柱子才不會漏掉
     if (cnt.x < 0.5 && textureLod(tShadow, vec3(shUV(q.xy), q.z - 0.008 / uShadow.z - dot(abs(slope), vec2(1.0 / uShadow.y))), 0.0) < 0.999) cnt.x = 1.0; bool both = cnt.x > 0.5 && cnt.y > 0.5;
     for (int k = 0; k < 2; k++) {
-        if (cnt[k] < 0.5) continue; float r = clamp(sum[k] / cnt[k] * uSun.w, uShadow.x * 1.1, 0.6) / span, bias = 0.006 + r * span * 0.25, hit = 0.0, all = 0.0; int n = both ? np * 2 / 3 : np;
+        if (cnt[k] < 0.5) continue; float r = clamp(sum[k] / cnt[k] * uSun.w, uShadow.x * 1.1, 0.6) / span, bias = 0.006 + r * span * 0.25, hit = 0.0; int n = both ? np * 2 / 3 : np;
         for (int i = 0; i < n; i++) {
             ivec2 t = clamp(ivec2((q.xy + vogel(i, n, a + 1.3) * r) * uShadow.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uShadow.y - q.xy, slope) - texelFetch(tShadowD, t, 0).r) * uShadow.z;
-            if (both && dz > bias && (k == 0) == (dz >= edge)) continue; /* 這一格被另一種蓋住，看不到這一種有沒有 */ all += 1.0; hit += step(bias, dz);
+            hit += both && dz > bias && (k == 0) == (dz >= edge) ? has[k] / see[k] : step(bias, dz);      // 影子圖一格只記得最靠近太陽的那一層：被另一種蓋住的，不知道底下有沒有這一種，照旁邊的猜。當成沒有的話，樹影底下燈柱的影子會裂開
         }
-        if (all > 0.5) v *= 1.0 - hit / all;
+        v *= 1.0 - hit / float(n);
     }
     return v;
 }
