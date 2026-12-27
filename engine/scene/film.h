@@ -92,6 +92,7 @@ private:
     std::map<std::string, std::shared_ptr<Gltf>> glbs;
     f32 evalT_ = -1e9f;
     const Model* model(const Json& ref, const std::string& where, std::string* name);
+    std::string outside(const Json& def, const std::string& where); std::vector<std::string> told;      // told：說過的字型就不再說
     void place(const Json& j, size_t idx);
     void scatter(const Json& j, const std::string& where);
 };

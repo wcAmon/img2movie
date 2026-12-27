@@ -8,6 +8,7 @@
 #include <filesystem>
 
 #include "../engine/core/image.h"
+#include "../engine/gen/font.h"
 #include "cli.h"
 
 namespace i2m {
@@ -59,11 +60,18 @@ int cmdMotion(const Args& a) {
 }
 
 int cmdList(const Args& a) {
-    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion") { LOG("可以列：make、actors、materials、motion"); return 2; }
+    std::string w = a.pos.empty() ? "" : a.pos[0]; if (!w.empty() && w != "make" && w != "actors" && w != "materials" && w != "motion" && w != "fonts") { LOG("可以列：make、actors、materials、motion、fonts"); return 2; }
     if (w.empty() || w == "make") { LOG("── 模型（models 的 make）"); for (auto& g : generators()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
     if (w.empty() || w == "actors") { LOG("── 角色（actors 的 make）"); for (auto& g : actorKinds()) LOG("  %-12s %s", g.first.c_str(), g.second.help); }
     if (w.empty() || w == "materials") { std::string l; for (auto& m : stdMaterials()) l += (l.empty() ? "  " : "、") + m.first; LOG("── 材質\n%s", l.c_str()); }
     if (w.empty() || w == "motion") { LOG("── 內建動作（motion 直接寫名字）"); std::vector<std::string> v; std::error_code ec; for (auto& e : std::filesystem::directory_iterator(joinPath(I2M_ROOT, "assets/motion"), ec)) if (e.is_directory()) v.push_back(e.path().filename().string()); std::sort(v.begin(), v.end()); for (auto& n : v) { std::string t; readFile(joinPath(I2M_ROOT, "assets/motion/" + n + "/prompt.txt"), t); LOG("  %-12s %s", n.c_str(), t.c_str()); } }
+    if (w.empty()) LOG("── 字型（shape 的 text）\n  通稱：黑體、明體、楷體、圓體；全部的名字：img2movie list fonts");
+    if (w == "fonts") {                                                       // 一個家族一行：名字、有沒有中文、哪些粗細、檔案
+        struct Row { std::string name, styles, path; bool tw, cn; }; std::vector<Row> v; std::vector<FontRef> all = a.pos.size() > 1 ? filmFonts(a.pos[1]) : std::vector<FontRef>(); all.insert(all.end(), systemFonts().begin(), systemFonts().end()); auto has = [](const Font& f, const char* s) { for (u32 c : codesOf(s)) if (!f.glyph(c)) return false; return true; };
+        for (auto& f : all) { if (f->family.empty() || f->family[0] == '.') continue; const std::string n = f->family + (f->local.empty() ? "" : "（" + f->local + "）"); auto it = std::find_if(v.begin(), v.end(), [&](const Row& r) { return r.name == n && r.path.substr(0, r.path.rfind('/')) == f->path.substr(0, f->path.rfind('/')); }); if (it == v.end()) v.push_back({n, f->style, f->path, has(*f, "電影院國灣戲"), has(*f, "电国湾戏")}); else if ((", " + it->styles + ", ").find(", " + f->style + ", ") == std::string::npos) it->styles += ", " + f->style; }
+        for (int k = 0; k < 3; k++) { LOG("── %s", k == 0 ? "有繁體中文" : k == 1 ? "只有簡體中文" : "沒有中文"); for (auto& r : v) if ((r.tw ? 0 : r.cn ? 1 : 2) == k) LOG("  %s：%s　%s", r.name.c_str(), r.styles.c_str(), r.path.c_str()); }
+        LOG("寫法：\"font\": \"名字\" 或 \"名字 粗細\"（Songti TC Bold），或通稱 黑體、明體、楷體、圓體，或影片資料夾裡的檔案（fonts/店招.ttf；.ttc 裡的第 2 套寫 店招.ttc#2）");
+    }
     return 0;
 }
 }  // namespace i2m

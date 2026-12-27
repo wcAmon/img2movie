@@ -85,7 +85,7 @@ static int cmdModel(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie model '{\"make\":\"rock\"}' 或 影片.json 模型名 [--views 4] [--out 檔案] [--turn 度]"); return 2; }
     GenCtx c; c.materials = stdMaterials(); Model m; Json doc, def; std::string err;
     if (a.pos[0][0] == '{') { def = Json::parse(a.pos[0], &err); if (!err.empty()) { LOG("%s", err.c_str()); return 1; } }
-    else { if (!Json::load(a.pos[0], doc, &err)) { LOG("%s", err.c_str()); return 1; } for (auto& k : doc["materials"].k) { const Json& q = doc["materials"][k]; std::string b = q.str("from", k); c.materials[k] = parseMaterial(q, c.materials.count(b) ? c.materials[b] : Material()); } if (a.pos.size() < 2) { LOG("要寫模型名"); return 1; } def = doc["models"][a.pos[1]]; }
+    else { if (!Json::load(a.pos[0], doc, &err)) { LOG("%s", err.c_str()); return 1; } for (auto& k : doc["materials"].k) { const Json& q = doc["materials"][k]; std::string b = q.str("from", k); c.materials[k] = parseMaterial(q, c.materials.count(b) ? c.materials[b] : Material()); } if (a.pos.size() < 2) { LOG("要寫模型名"); return 1; } def = doc["models"][a.pos[1]]; c.dir = dirOf(a.pos[0]); }
     f64 t0 = nowSec(); generate(c, def, m, "model"); for (auto& e : c.errors) LOG("✗ %s", e.c_str());
     if (m.mesh.idx.empty() && m.parts.empty()) return 1;
     Box3 b = m.mesh.idx.empty() ? Box3() : m.mesh.bounds(); size_t nt = m.mesh.tris(); for (auto& p : m.parts) if (!p.mesh.idx.empty()) { Box3 q = p.mesh.bounds(); b.add(q.lo + p.pivot); b.add(q.hi + p.pivot); nt += p.mesh.tris(); }
@@ -121,7 +121,7 @@ struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const c
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
-    {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
+    {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion|fonts]"},
     {"check", cmdCheck, "full motion", "檢查影片檔，不算圖：check 影片.json [--motion]"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
     {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},

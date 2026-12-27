@@ -1,8 +1,9 @@
 // 什麼都能組的通用造形。同一套零件寫法，兩種做法：
-//   shape  每個零件直接做成網格：稜角清楚、很輕。桌椅、車、招牌、樓房、燈…
+//   shape  每個零件直接做成網格：稜角清楚、很輕。桌椅、車、招牌和上面的字、樓房、燈…
 //   sculpt 零件是距離場，可以互相融合（blend）、挖洞（op: cut）、加起伏（noise）。陶器、動物、雕像、石頭…
 // 零件的位置都是模型座標（公尺，Y 上，-Z 是前面），at 是零件的中心。
 #include "model.h"
+#include "text.h"
 
 namespace i2m {
 namespace {
@@ -17,7 +18,7 @@ f32 polySd(const std::vector<Vec2>& v, Vec2 p) {                              //
 }
 enum PrimKind { P_BOX, P_ELL, P_CYL, P_CONE, P_CAP, P_TUBE, P_TORUS, P_LATHE, P_EXTRUDE, P_SHEET };
 struct Prim {
-    PrimKind k = P_BOX; Vec3 a{1, 1, 1}, b; f32 r0 = 0.1f, r1 = 0.1f, round = 0; std::vector<Vec2> poly; std::vector<Vec3> path; std::vector<f32> rad; int sides = 32;
+    PrimKind k = P_BOX; Vec3 a{1, 1, 1}, b; f32 r0 = 0.1f, r1 = 0.1f, round = 0; std::vector<Vec2> poly; std::shared_ptr<const std::vector<Region>> area; int soft = 3; std::vector<Vec3> path; std::vector<f32> rad; int sides = 32;
     Mat34 xf, inv; f32 sc = 1;                                                // sc：最小的縮放（距離要乘回來）
     int op = 0; f32 blend = 0, amp = 0, size = 0.1f; int oct = 3; u32 mat = 0; Vec3 col{1, 1, 1}; bool hasCol = false, hasMat = false; u32 seed = 1;
 
@@ -32,7 +33,7 @@ struct Prim {
             case P_TUBE: { f32 d = 1e9f; for (size_t i = 0; i + 1 < path.size(); i++) d = mmin(d, sd::cone(p, path[i], path[i + 1], rad[i], rad[i + 1])); return d; }
             case P_TORUS: return sd::torus(p, r0, r1);
             case P_LATHE: return polySd(poly, Vec2(sqrtf(p.x * p.x + p.z * p.z), p.y));
-            case P_EXTRUDE: { f32 d = polySd(poly, Vec2(p.x, p.y)) + round, z = fabsf(p.z) - a.z * 0.5f + round; return mmin(mmax(d, z), 0.0f) + len(Vec2(mmax(d, 0.0f), mmax(z, 0.0f))) - round; }
+            case P_EXTRUDE: { f32 d = 1e9f; for (auto& r : *area) d = r.sd(Vec2(p.x, p.y), d); d += round; const f32 z = fabsf(p.z) - a.z * 0.5f + round; return mmin(mmax(d, z), 0.0f) + len(Vec2(mmax(d, 0.0f), mmax(z, 0.0f))) - round; }
             default: return sd::box(p, Vec3(a.x, 0.004f, a.z) * 0.5f, 0.001f);
         }
     }
@@ -55,7 +56,7 @@ struct Prim {
             case P_TUBE: for (size_t i = 0; i < path.size(); i++) pt(path[i], rad[i]); break;
             case P_TORUS: q.add(Vec3(-r0 - r1, -r1, -r0 - r1)); q.add(Vec3(r0 + r1, r1, r0 + r1)); break;
             case P_LATHE: for (auto& v : poly) { q.add(Vec3(-v.x, v.y, -v.x)); q.add(Vec3(v.x, v.y, v.x)); } break;
-            case P_EXTRUDE: for (auto& v : poly) { q.add(Vec3(v.x, v.y, -a.z * 0.5f)); q.add(Vec3(v.x, v.y, a.z * 0.5f)); } break;
+            case P_EXTRUDE: for (auto& r : *area) { q.add(Vec3(r.lo.x, r.lo.y, -a.z * 0.5f)); q.add(Vec3(r.hi.x, r.hi.y, a.z * 0.5f)); } break;
             default: q.add(Vec3(-a.x * 0.5f, -0.002f, -a.z * 0.5f)); q.add(Vec3(a.x * 0.5f, 0.002f, a.z * 0.5f)); break;
         }
         return q;
@@ -83,7 +84,7 @@ struct Prim {
             case P_TUBE: m = mkTube(path, rad, mmax(6, sides / 2)); break;
             case P_TORUS: { std::vector<Vec2> s; int n = mmax(8, sides / 2); for (int i = 0; i <= n; i++) { f32 t = TAU * i / n; s.push_back({r0 + r1 * cosf(t), r1 * sinf(t)}); } m = mkLathe(s, sides * 2); m.weld(1e-5f); break; }
             case P_LATHE: m = mkLathe(poly, sides); m.flatShade(38); break;
-            case P_EXTRUDE: m = mkExtrude(poly, a.z); { Box3 q = m.bounds(); Mat34 t; t.setCol(3, Vec3(0, 0, -(q.lo.z + q.hi.z) * 0.5f)); m.transform(t); } m.flatShade(30); break;
+            case P_EXTRUDE: for (auto& r : *area) m.append(mkPrism(r, -a.z * 0.5f, a.z * 0.5f, round, soft)); break;
             default: { int nx = mclamp((int)(a.x / 0.1f), 1, 200), nz = mclamp((int)(a.z / 0.1f), 1, 200); m = mkGrid(a.x, a.z, nx, nz); break; }
         }
         return m;
@@ -103,11 +104,11 @@ std::vector<Vec2> soften(const std::vector<Vec2>& q, bool closed) {
 bool readParts(GenCtx& c, const Json& def, Model& M, std::vector<Prim>& out, const std::string& where) {
     const std::string dm = def.str("material", "paint"); const bool dc = def.has("color"); const Vec3 dcol = def.color("color", Vec3(1)); const size_t bad = c.errors.size();
     if (!def["parts"].isArr() || !def["parts"].size()) { c.error(where + ".parts", "要列出零件，例如 [{ \"box\": [1, 0.5, 0.4], \"at\": [0, 0.25, 0] }]"); return false; }
-    static const char* KEYS[] = {"box", "ball", "ellipsoid", "cylinder", "cone", "capsule", "tube", "torus", "lathe", "extrude", "sheet"};
+    static const char* KEYS[] = {"box", "ball", "ellipsoid", "cylinder", "cone", "capsule", "tube", "torus", "lathe", "extrude", "sheet", "text"};
     for (size_t i = 0; i < def["parts"].size(); i++) {
         const Json& j = def["parts"][i]; std::string w = where + strf(".parts[%zu]", i); Prim p; std::string key; for (auto q : KEYS) if (j.has(q)) { if (!key.empty()) c.error(w, "一個零件只能有一種形狀（" + key + "、" + q + "）"); key = q; }
-        if (key.empty()) { c.error(w, "少了形狀：box、ball、ellipsoid、cylinder、cone、capsule、tube、torus、lathe、extrude、sheet 擇一"); continue; }
-        const Json& g = j[key]; p.sides = mclamp(j.i("sides", 32), 3, 256); f32 big = 0;
+        if (key.empty()) { c.error(w, "少了形狀：box、ball、ellipsoid、cylinder、cone、capsule、tube、torus、lathe、extrude、sheet、text 擇一"); continue; }
+        const Json& g = j[key]; p.sides = mclamp(j.i("sides", 32), 3, 256); f32 back = 0; const bool smooth = key == "extrude" && j.boolean("smooth", false);
         auto pts = [&](std::vector<Vec3>& o) { for (auto& q : g.a) o.push_back(q.vec3()); g.markAll(); };
         if (key == "box") { p.k = P_BOX; p.a = v3(g, Vec3(1)); f32 s = mmin(p.a.x, mmin(p.a.y, p.a.z)); p.round = j.f("round", mmin(0.012f, s * 0.08f)); }
         else if (key == "ball") { p.k = P_ELL; p.a = Vec3(g.f(0.5f)); }
@@ -120,13 +121,18 @@ bool readParts(GenCtx& c, const Json& def, Model& M, std::vector<Prim>& out, con
             bool smooth = j.boolean("smooth", true) && q.size() > 2; int n = smooth ? (int)(q.size() - 1) * 8 : (int)q.size() - 1; for (int e = 0; e <= n; e++) { f32 u = (f32)e / n, x = u * (rr.size() - 1); size_t a0 = mmin((size_t)x, rr.size() - 1), a1 = mmin(a0 + 1, rr.size() - 1); p.path.push_back(smooth ? sampleCurve(q, u) : q[(size_t)e]); p.rad.push_back(mlerp(rr[a0], rr[a1], x - a0)); } }
         else if (key == "torus") { p.k = P_TORUS; Vec2 q = g.vec2(Vec2(0.5f, 0.1f)); p.r0 = q.x; p.r1 = q.y; }
         else if (key == "lathe") { p.k = P_LATHE; for (auto& q : g.a) p.poly.push_back(q.vec2()); g.markAll(); if (j.boolean("smooth", false)) p.poly = soften(p.poly, false); if (p.poly.size() < 2) { c.error(w + ".lathe", "要一串 [半徑, 高]，由下往上"); continue; } }
-        else if (key == "extrude") { p.k = P_EXTRUDE; for (auto& q : g.a) p.poly.push_back(q.vec2()); g.markAll(); if (j.boolean("smooth", false)) p.poly = soften(p.poly, true); p.a.z = j.f("depth", 0.1f); p.round = j.f("round", 0); if (p.poly.size() < 3) { c.error(w + ".extrude", "要一串 [x, y]，至少三點；厚度寫在 depth"); continue; } f32 ar = 0; for (size_t q = 0; q < p.poly.size(); q++) { Vec2 a = p.poly[q], b = p.poly[(q + 1) % p.poly.size()]; ar += a.x * b.y - b.x * a.y; } if (ar < 0) std::reverse(p.poly.begin(), p.poly.end()); }
+        else if (key == "extrude") {
+            p.k = P_EXTRUDE; auto ring = [&](const Json& q) { std::vector<Vec2> v; for (auto& e : q.a) v.push_back(e.vec2()); q.markAll(); return smooth ? soften(v, true) : v; }; p.a.z = j.f("depth", 0.1f); p.round = j.f("round", 0); if (g.size() < 3) { c.error(w + ".extrude", "要一串 [x, y]，至少三點；厚度寫在 depth"); continue; }
+            const Json& h = j["holes"]; Rings cut; if (h.size() && h[0].size() && h[0][0].isNum()) cut.push_back(ring(h)); else for (auto& q : h.a) cut.push_back(ring(q)); for (auto& q : cut) if (q.size() < 3) c.error(w + ".holes", "每個洞是一串 [x, y]，至少三點：[[[x,y],[x,y],[x,y]], …]"); const Region r = region({ring(g)}, cut); if (r.empty()) { c.error(w + ".extrude", cut.empty() ? "這幾點圍不出面積" : "被 holes 挖光了"); continue; } p.area = std::make_shared<std::vector<Region>>(1, r); }
+        else if (key == "text") {                                             // 背面在 z = 0、字面朝 −Z：at 直接寫牆面的位置，字就貼在牆上
+            p.k = P_EXTRUDE; const f32 size = j.f("size", 0.2f); if (!g.isStr()) { c.error(w + ".text", "要寫字，例如 \"電影院\""); continue; } if (!(size > 0.0005f && size < 1000)) { c.error(w + ".size", "字高要在 0.0005–1000 公尺之間"); continue; } p.a.z = mmax(0.0015f, j.f("depth", mclamp(size * 0.06f, 0.002f, 0.05f))); p.round = j.f("round", p.a.z < 0.004f ? 0.0f : mmin(p.a.z * 0.12f, mmin(size * 0.01f, 0.004f))); p.soft = 1; back = p.a.z * 0.5f;
+            auto r = std::make_shared<std::vector<Region>>(textArea(c, j, w, size)); if (r->empty()) continue; p.area = r; }
         else { p.k = P_SHEET; Vec2 q = g.vec2(Vec2(1, 1)); p.a = Vec3(q.x, 0, q.y); }
-        (void)big; std::string op = j.str("op", "add"); p.op = op == "cut" ? 1 : op == "keep" ? 2 : 0; if (op != "add" && op != "cut" && op != "keep") c.error(w + ".op", "只有 add、cut、keep"); p.blend = j.f("blend", def.f("blend", 0));
+        std::string op = j.str("op", "add"); p.op = op == "cut" ? 1 : op == "keep" ? 2 : 0; if (op != "add" && op != "cut" && op != "keep") c.error(w + ".op", "只有 add、cut、keep"); p.blend = j.f("blend", def.f("blend", 0));
         if (j.has("noise")) { const Json& n = j["noise"]; p.amp = n.isNum() ? n.f() : n.f("amp", 0.01f); p.size = mmax(1e-3f, n.f("size", 0.1f)); p.oct = mclamp(n.i("octaves", 3), 1, 7); p.seed = (u32)n.i("seed", (int)i + 1); }
         p.hasMat = j.has("material"); p.hasCol = j.has("color"); p.mat = c.slot(M, j.str("material", dm), w); p.col = j.color("color", dc ? dcol : Vec3(1)); j.str("note", "");
         // 重複與鏡射
-        std::vector<Mat34> xs{place(j)};
+        std::vector<Mat34> xs{place(j) * mtrs(Vec3(0, 0, -back))};
         if (j.has("repeat")) { const Json& r = j["repeat"]; std::vector<Mat34> o; int n = mclamp(r.i("ring", r.i("count", 1)), 1, 2000); f32 R = r.f("radius", 0), arc = r.f("arc", 360); Vec3 st = r["step"].vec3(Vec3()), tn = r["turn"].isNum() ? Vec3(0, r["turn"].f(), 0) : r["turn"].vec3(Vec3()); int nx2 = mclamp(r.i("rows", 1), 1, 2000); Vec3 s2 = r["rowStep"].vec3(Vec3());
             for (int b = 0; b < nx2; b++) for (int a = 0; a < n; a++) { Mat34 t; if (r.has("ring")) { f32 an = arc * DEG * a / (arc >= 359.9f ? n : mmax(1, n - 1)); t = mtrs(Vec3(), qy(an)) * mtrs(Vec3(0, 0, -R)); } else t = mtrs(st * (f32)a, qy(tn.y * DEG * a) * qx(tn.x * DEG * a) * qz(tn.z * DEG * a)); t = mtrs(s2 * (f32)b) * t; for (auto& q : xs) o.push_back(t * q); } xs = o; }
         if (j.has("mirror")) { std::string ax = j.str("mirror", "x"); size_t n = xs.size(); for (char q : ax) { Vec3 s(q == 'x' ? -1.0f : 1.0f, q == 'y' ? -1.0f : 1.0f, q == 'z' ? -1.0f : 1.0f); n = xs.size(); for (size_t e = 0; e < n; e++) xs.push_back(mtrs(Vec3(), Quat(), s) * xs[e]); } }
@@ -172,7 +178,7 @@ void genGroup(GenCtx& c, const Json& def, Model& M, const std::string& where) {
         for (auto& x : xs) { if (!m->mesh.idx.empty()) put(m->mesh, x); for (auto& p : m->parts) put(p.mesh, x * mtrs(p.pivot)); }
     }
 }
-const char* PARTS = "parts：box [寬,高,深]、ball 半徑、ellipsoid [rx,ry,rz]、cylinder [半徑,高]、cone [下半徑,上半徑,高]、capsule [[點],[點]]＋r、tube [[點]…]＋r、torus [大半徑,小半徑]、lathe [[半徑,高]…]、extrude [[x,y]…]＋depth、sheet [寬,深]；每個零件可寫 at、turn、scale、round、material、color、noise、mirror、repeat { count, step, turn, rows, rowStep } 或 { ring, radius }";
+const char* PARTS = "parts：box [寬,高,深]、ball 半徑、ellipsoid [rx,ry,rz]、cylinder [半徑,高]、cone [下半徑,上半徑,高]、capsule [[點],[點]]＋r、tube [[點]…]＋r、torus [大半徑,小半徑]、lathe [[半徑,高]…]、extrude [[x,y]…]＋depth、holes [[[x,y]…]…]（洞）、sheet [寬,深]、text \"字\"＋size 字高、depth 厚、font 字型的名字或檔案（img2movie list fonts）、gap 字距、vertical 直排、align、line 行距、arc 彎幾度（背面在 at，字面朝 −Z）；每個零件可寫 at、turn、scale、round、material、color、noise、mirror、repeat { count, step, turn, rows, rowStep } 或 { ring, radius }";
 GenReg r1("shape", genShape, PARTS);
 GenReg r3("group", genGroup, "把幾個模型組成一個：items [{ model, at, turn, scale, repeat { count, step, turn } 或 { ring, radius } }]");
 GenReg r2("sculpt", genSculpt, "和 shape 同樣的 parts，但用距離場雕塑：再加 op（add、cut、keep）、blend（融合的寬度）；整體可寫 detail（格子大小）、blend、noise { amp, size }");
