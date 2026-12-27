@@ -6,7 +6,7 @@
 // @code ← 匯出時換成 code.mjs（文字編碼、雜湊）
 
 const MOST = { rows: 11000, scenes: 40, pieces: 800, piece: 2 << 20, list: 120000, jobs: 4, cams: 18, camsMine: 200, camsAll: 1200 };      // rows：資料庫上限 50 MB，一列大約 4.1 KB，留一點給鏡頭；piece：一包最多 656 列（列的編號用 10 個位元，見 give）
-const KEEP = 14 * 86400000, PART = 3900, LEND = 36;                                                   // 傳到一半的留幾天；文字一段幾個字；一次分幾列去傳
+const KEEP = 14 * 86400000, PART = 3900, LEND = 36;                                                   // 傳到一半的留幾天；目錄一段幾個字（中文、表情符號一個字最多四個位元組，一段要少一點）；一次分幾列去傳
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS engine(hash TEXT PRIMARY KEY, bytes INTEGER, data TEXT, at INTEGER)",                              // 和自己架的網站同一套表；房間的引擎在套件裡，這張表是空的
   "CREATE TABLE IF NOT EXISTS scene(id TEXT PRIMARY KEY, title TEXT, list TEXT, meta TEXT, bytes INTEGER, ord INTEGER, at INTEGER)",
@@ -18,7 +18,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS x_card(scene TEXT PRIMARY KEY, at INTEGER, j TEXT, w INTEGER, cover TEXT, size INTEGER)",         // 大廳清單的一張卡片，做好的（at 和 scene 的一樣才算數）
   "CREATE TABLE IF NOT EXISTS x_cam(who TEXT, scene TEXT, k TEXT, data TEXT, at INTEGER, PRIMARY KEY(who, scene, k))",           // 每個人自己存的鏡頭
 ];
-// 記憶體裡的（沒有了就從資料庫再做一次）：傳到一半的場景、每個人最近送來幾則、打開過的目錄、大廳的清單（做好的）、資料庫裡有幾列（-1＝還沒數）
+// 記憶體裡的（沒有了就從資料庫再做一次）：傳到一半的場景、每個人最近送來幾則、打開過的目錄（不含內容）、大廳的清單（做好的）、資料庫裡有幾列（-1＝還沒數）
 const jobs = new Map(), recent = new Map(), lists = new Map(); let shelf = null, held = -1, ready = false, tidy = true, news = false;      // tidy：可能有沒人用的包；news：清單換了，還沒告訴大家
 
 // ── 時間 ── 每個 callback 都看自己跑了多久，超過 LONG 毫秒就先回答，剩下的下一則再做。
@@ -87,15 +87,19 @@ async function rows(R, say, left, last) {
 const get = (p, m, say) => rows(Array.isArray(m.r) ? m.r : [], (x) => say(x, true), ALL - (news && shelf ? shelf.size : 0), { e: 1 });      // 有新的清單要告訴大家：留位子給它
 // 這幾包（[雜湊, 位元組數]）從頭開始，left 個位元組放得下哪幾列
 function fit(P, left) { const r = [], seen = new Set(), into = crate(left); for (const [h, n] of P) { if (seen.has(h) || !hash(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && into(wideOf(sizeOf(n, k)))) k++; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
-// 打開一個場景：目錄、這個人存的鏡頭、第一眼的前面幾包，一次給。目錄打開過就留在記憶體裡（最多八份）
+// 打開一個場景：目錄、這個人存的鏡頭、第一眼的前面幾包，一次給
+//   目錄最多十二萬個字：只向資料庫拿正要送的那幾段。整份搬進來的話，光是搬就要三十毫秒以上（以前的版本放的沒有先把中文寫成 \u，更慢）
+//   記得的只有：幾個字、是不是全部 ASCII、第一眼要哪幾包
 async function listOf(id) {
-  if (lists.has(id)) return lists.get(id); const r = await one("SELECT list, length(list) = length(CAST(list AS BLOB)) AS a FROM scene WHERE id = ?", id); if (!r) return null; const text = r.a ? r.list : plain(r.list), M = text.length < 40000 ? json(text, {}) : {}, o = { text, first: Array.isArray(M.pieces) ? M.pieces.slice(0, Math.min(M.first || 0, 48)).map((x) => [x[3], x[4]]) : [] };
-  if (lists.size > 7) lists.delete(lists.keys().next().value); lists.set(id, o); return o;
+  if (lists.has(id)) return lists.get(id); const r = await one("WITH s AS MATERIALIZED (SELECT list, CASE WHEN json_valid(list) THEN MIN(48, COALESCE(json_extract(list, '$.first'), 0)) END AS f FROM scene WHERE id = ?) SELECT length(list) AS n, length(list) = length(CAST(list AS BLOB)) AS a, CASE WHEN f > 0 THEN (SELECT json_group_array(json_array(json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'))) FROM json_each(s.list, '$.pieces') AS j WHERE j.key < s.f) END AS first FROM s", id); if (!r) return null;
+  if (lists.size > 60) lists.delete(lists.keys().next().value); const o = { n: r.n, ascii: r.a === 1, first: json(r.first, null) || [] }; lists.set(id, o); return o;
 }
 async function open(p, m, say) {
-  const id = sceneOf(m.id), from = int(m.from || 0, 0, 1e4), S = id && from >= 0 ? await listOf(id) : null; if (!S) return say({ t: "no", why: "NONE" }); const L = S.text, of = Math.ceil(L.length / PART); let left = ALL, k = from; const out = (x) => { const w = wide(x) + 90; left -= w; spent += w; say(x, true); };
-  for (; k < of && k < from + 5 && (k === from || !late()); k++) out({ t: "list", k, of, d: L.slice(k * PART, (k + 1) * PART) }); if (from) return say({ t: "end" });
-  const C = await shots(p, id, 0); if (C.length <= 3) for (const c of C) out(shot(c)); else out({ t: "cams", n: C.length }); if (k === of && left > 6000 && !late()) await rows(fit(S.first, left - 100), (x) => say(x, true), left - 100); say({ t: "end" });
+  const id = sceneOf(m.id), from = int(m.from || 0, 0, 1e4), S = id && from >= 0 ? await listOf(id) : null; if (!S) return say({ t: "no", why: "NONE" }); const wid = S.ascii ? PART : 2900, of = Math.ceil(S.n / wid), at = [0, 1, 2, 3, 4].map((i) => (from + i) * wid + 1); let left = ALL, k = from; const out = (x, w = wide(x) + 90, ascii = true) => { left -= w; spent += w; say(x, ascii); };
+  const D = from < of ? await one("SELECT substr(list, ?, ?) AS a, substr(list, ?, ?) AS b, substr(list, ?, ?) AS c, substr(list, ?, ?) AS d, substr(list, ?, ?) AS e FROM scene WHERE id = ?", ...at.flatMap((x) => [x, wid]), id) : null;      // 由資料庫切：一個表情符號在它那裡是一個字、在這裡是兩個
+  for (const d of D ? [D.a, D.b, D.c, D.d, D.e] : []) { if (!d || (k > from && late())) break; const x = { t: "list", k: k++, of, d }; if (S.ascii) out(x); else out(x, 4 * d.length + 160, false); } if (from) return say({ t: "end" });
+  const C = await shots(p, id, 0, 4); if (C.length <= 3) for (const c of C) out(shot(c)); else out({ t: "cams", n: (await one("SELECT COUNT(*) AS n FROM x_cam WHERE who = ? AND scene = ?", p.id, id)).n });      // 多的話頁面再用 cams 來拿
+  if (k === of && left > 6000 && !late()) await rows(fit(S.first, left - 100), (x) => say(x, true), left - 100); say({ t: "end" });
 }
 
 // ── 上傳：頁面先說這個檔的代號（目錄的雜湊），伺服器說還缺哪幾列，頁面就傳那幾列；全部到齊就一次換上去 ──
@@ -182,7 +186,7 @@ async function sweep() {
 
 // ── 每個人自己存的鏡頭（只有自己看得到） ──
 const camOf = (k) => typeof k === "string" && /^[a-z0-9]{1,16}$/.test(k) ? k : "";
-const shots = (p, id, from) => all("SELECT k, data, length(data) = length(CAST(data AS BLOB)) AS a FROM x_cam WHERE who = ? AND scene = ? ORDER BY at LIMIT ? OFFSET ?", p.id, id, MOST.cams, from), shot = (r) => ({ t: "cam", k: r.k, j: r.a ? r.data : plain(r.data) });
+const shots = (p, id, from, most = MOST.cams) => all("SELECT k, data, length(data) = length(CAST(data AS BLOB)) AS a FROM x_cam WHERE who = ? AND scene = ? ORDER BY at LIMIT ? OFFSET ?", p.id, id, most, from), shot = (r) => ({ t: "cam", k: r.k, j: r.a ? r.data : plain(r.data) });
 async function cams(p, m, say) { let k = int(m.from || 0, 0, 99), left = ALL - 200; const from = k; for (const r of k < 0 || !sceneOf(m.id) ? [] : await shots(p, m.id, k)) { const x = shot(r), w = wide(x) + 90; left -= w; spent += w; if (left < 0 || (k > from && late())) return say({ t: "ok", more: k }); say(x, true); k++; } say({ t: "ok" }); }
 async function cam(p, m, say) {
   const id = sceneOf(m.id), k = camOf(m.k), d = id && k && m.d && typeof m.d === "object" && flat(m.d, 4) ? plain(JSON.stringify(m.d)) : ""; if (d[0] !== "{" || d.length > 3900) return say({ t: "no", why: "CAM" }); const n = await one("SELECT EXISTS (SELECT 1 FROM scene WHERE id = ?) AS there, (SELECT COUNT(*) FROM x_cam WHERE who = ? AND scene = ? AND k <> ?) AS here, (SELECT COUNT(*) FROM x_cam WHERE who = ?) AS mine, (SELECT COUNT(*) FROM x_cam) AS total", id, p.id, id, k, p.id);
