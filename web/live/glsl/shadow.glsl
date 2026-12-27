@@ -29,8 +29,16 @@ float sunVis1(vec3 P, vec2 s) {
 }
 #ifdef CAST
 // 會動的東西的影子：近、清楚；擋住的東西離得越遠邊緣越軟
-uniform highp sampler2DShadow tCastS; uniform highp sampler2D tCastD;
+uniform highp sampler2D tCastD;
+#ifdef ONCE
+uniform highp sampler2DShadow tCastS;
 float castVis1(vec3 P) { if (uCast.y <= 0.0) return 1.0; vec3 q = (uCastVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0; return textureLod(tCastS, vec3(q.xy, min(q.z, 1.0) - 0.0005), 0.0); }      // 霧用的：問一次就好
+#endif
+#ifdef VEIL
+// 頭髮擋掉多少太陽：這條光線上的髮絲加起來蓋住幾層（veil.frag.glsl 疊的）。這時候 tCastD 裡沒有頭髮：一根一根當成不透光的，臉上會是一條一條黑的
+uniform highp sampler2D tVeil;
+float veil(vec3 P) { return uCast.y <= 0.0 ? 1.0 : exp(-textureLod(tVeil, (uCastVP * vec4(P, 1.0)).xy, 0.0).r); }
+#endif
 // N：表面真正的法線（不含凹凸）。拿來比的深度沿著表面的平面走，所以只差幾毫米的兩層布也分得開，又不會自己擋到自己
 // thin：這裡靠近髮根（0–1）。影子圖的一格比髮絲寬很多，稀疏的地方會被當成整片不透光，髮際線外面多一圈硬邊；改成照頭髮有多厚漸漸變暗（同 castThick）
 float castVis(vec3 P, vec3 N, float rnd, int nb, int np, float thin) {
