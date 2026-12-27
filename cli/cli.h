@@ -12,6 +12,16 @@ struct Args {
     std::string str(const char* k, const std::string& d = "") const { for (auto& o : opt) if (o.first == k) return o.second; return d; }
     f32 num(const char* k, f32 d) const { std::string s = str(k); return s.empty() ? d : (f32)atof(s.c_str()); }
 };
+// 命令列 → 參數。opts 是這個指令認得的選項，名字後面有 ! 的不收值：pack --quick 影片.json 的影片不會被當成 --quick 的值
+inline Args readArgs(const std::vector<std::string>& v, const std::string& opts) {
+    Args a; const std::string all = " " + opts + " help! ";
+    for (size_t i = 0; i < v.size(); i++) {
+        const std::string& s = v[i]; if (s == "-v") { gVerbose = true; continue; } if (s.rfind("--", 0) != 0) { a.pos.push_back(s); continue; }
+        const size_t eq = s.find('='); if (eq != std::string::npos) { a.opt.push_back({s.substr(2, eq - 2), s.substr(eq + 1)}); continue; }
+        const std::string n = s.substr(2); const bool takes = all.find(" " + n + "! ") == std::string::npos && i + 1 < v.size() && v[i + 1].rfind("--", 0) != 0 && v[i + 1] != "-v"; a.opt.push_back({n, takes ? v[++i] : ""});
+    }
+    return a;
+}
 std::vector<f32> nums(const std::string& s);                                  // "1280x720"、"0,1.2,3" → 數字
 bool save(const std::string& path, const Image& im);                          // 存圖；寫不了會說出來
 int report(Film& f);                                                          // 印出錯誤與提醒；有錯回 1

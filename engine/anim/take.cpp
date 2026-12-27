@@ -1,3 +1,4 @@
+#include <array>
 #include "take.h"
 
 namespace i2m {
@@ -71,8 +72,8 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
         }
         for (int n = 0; n < N; n++) { f32 t = t0 + n / fps; Frame& o = f[(size_t)n]; size_t i = 0; while (i + 1 < S.size() && S[i + 1].t <= t) i++; sample(S[i], t, o.hip, o.q); if (i && t < S[i].t + S[i].blend) { Vec3 h; Quat q[30]; sample(S[i - 1], t, h, q); f32 k = ease((t - S[i].t) / S[i].blend); o.hip = lerp(h, o.hip, k); for (int z = 0; z < 30; z++) o.q[z] = nlerp(q[z], o.q[z], k); } }
     } else {                                                                  // 姿勢關鍵格
-        struct K { f32 t; Vec3 hip; Quat q[30]; }; std::vector<K> ks; auto one = [&](const Json& p, const std::string& at) {
-            K k; std::string b = p.isStr() ? p.str() : p.str("base", "stand"); f32 hy; k.t = p.isObj() ? p.f("t", 0) : 0; if (!presetPose(b, k.q, &hy)) { c.error(at, "沒有「" + b + "」這個姿勢（stand、sit、tpose）"); return; } k.hip = Vec3(0, hy * LR, 0);
+        struct K { f32 t; Vec3 hip; Quat q[30]; bool flow = false; }; std::vector<K> ks; auto one = [&](const Json& p, const std::string& at) {
+            K k; std::string b = p.isStr() ? p.str() : p.str("base", "stand"); f32 hy; k.t = p.isObj() ? p.f("t", 0) : 0; k.flow = p.isObj() && p.boolean("flow", false); if (!presetPose(b, k.q, &hy)) { c.error(at, "沒有「" + b + "」這個姿勢（stand、sit、tpose）"); return; } k.hip = Vec3(0, hy * LR, 0);
             if (p.isObj()) { Vec3 m = p.vec3("move", Vec3()); k.hip += Vec3(m.x, m.y, -m.z) * (1 / sc); for (size_t e = 0; e < p.k.size(); e++) { int z = sk.find(p.k[e]); if (z >= 0 && z < 30) { Vec3 d = p.a[e].vec3(); p.a[e].markAll(); p[p.k[e].c_str()]; k.q[z] = euler(d); } } p.str("note", ""); }
             for (int m = 0; m < 2; m++) if (!p.isObj() || !p.has(m ? "RightShoulder" : "LeftShoulder")) easeShoulder(k.q, m ? HB_SHOULDERR : HB_SHOULDERL, m ? 1.0f : -1.0f);      // 自己寫了肩膀的就照寫的
             if (b == "sit" && j.has("seat")) {                                 // 椅面高度：臀部放到椅面上，腳還踩在原來的地方；太高（吧檯椅、車斗邊）就讓腳垂著
@@ -80,8 +81,16 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
                     Quat r1 = qbetween(norm(x[lg + 1].p - x[lg].p), norm(K - H)) * x[lg].q, r2 = qbetween(norm(x[lg + 2].p - x[lg + 1].p), norm(A - K)) * x[lg + 1].q; k.q[lg] = conj(x[HB_HIPS].q) * r1; k.q[lg + 1] = conj(r1) * r2; k.q[lg + 2] = conj(r2) * x[lg + 2].q; }
             } ks.push_back(k); };
         const Json& P = j["pose"]; if (P.isArr()) { for (size_t i = 0; i < P.size(); i++) { one(P[i], where + strf(".pose[%zu]", i)); if (ks.size() > 1 && ks.back().t < ks[ks.size() - 2].t) c.error(where + strf(".pose[%zu].t", i), "時間要由小到大"); } if (ks.empty() && c.errors.size() == bad) c.error(where + ".pose", "是空的；至少寫一個姿勢，例如 \"stand\""); } else if (!P.isNull()) one(P, where + ".pose"); else one(Json("stand"), where); if (c.errors.size() != bad) return false;
+        // flow 的格子不停下來：照前後兩格的平均速度走過去。沒寫的速度是 0，也就是慢進慢出
+        std::vector<std::array<f32, 123>> V(ks.size()); for (size_t i = 0; i < ks.size(); i++) { for (int c = 0; c < 3; c++) V[i][(size_t)c] = ks[i].hip[c]; for (size_t z = 0; z < 30; z++) { Quat q = ks[i].q[z]; const f32 m = i && q.x * V[i - 1][3 + z * 4] + q.y * V[i - 1][4 + z * 4] + q.z * V[i - 1][5 + z * 4] + q.w * V[i - 1][6 + z * 4] < 0 ? -1.0f : 1.0f; const f32 e[4] = {q.x * m, q.y * m, q.z * m, q.w * m}; for (size_t c = 0; c < 4; c++) V[i][3 + z * 4 + c] = e[c]; } }
+        auto glide = [&](size_t i, f32 u, f32 dt, Frame& o) {
+            const f32 u2 = u * u, u3 = u2 * u; auto v = [&](size_t k, size_t c) { return ks[k].flow && k > 0 && k + 1 < ks.size() && ks[k + 1].t > ks[k - 1].t ? (V[k + 1][c] - V[k - 1][c]) / (ks[k + 1].t - ks[k - 1].t) : 0.0f; };
+            auto at = [&](size_t c) { return V[i][c] * (2 * u3 - 3 * u2 + 1) + V[i + 1][c] * (3 * u2 - 2 * u3) + (v(i, c) * (u3 - 2 * u2 + u) + v(i + 1, c) * (u3 - u2)) * dt; };
+            o.hip = Vec3(at(0), at(1) + G, at(2)); for (size_t z = 0; z < 30; z++) o.q[z] = norm(Quat(at(3 + z * 4), at(4 + z * 4), at(5 + z * 4), at(6 + z * 4)));
+        };
         for (int n = 0; n < N; n++) {
             f32 t = t0 + n / fps; Frame& o = f[(size_t)n]; size_t i = 0; while (i + 1 < ks.size() && ks[i + 1].t <= t) i++; const K &a = ks[i], &b = ks[mmin(i + 1, ks.size() - 1)]; f32 u = b.t > a.t ? ease((t - a.t) / (b.t - a.t)) : 0; o.hip = lerp(a.hip, b.hip, u) + Vec3(0, G, 0); for (int z = 0; z < 30; z++) o.q[z] = nlerp(a.q[z], b.q[z], u);
+            if ((a.flow || b.flow) && b.t > a.t && t > a.t) glide(i, (t - a.t) / (b.t - a.t), b.t - a.t, o);
             // 活著的樣子：呼吸、重心慢慢晃
             f32 br = sinf(t * TAU / 3.9f); o.q[HB_SPINE2] = o.q[HB_SPINE2] * qx(0.007f * br); o.q[HB_CHEST] = o.q[HB_CHEST] * qx(0.010f * br); o.q[HB_SPINE1] = o.q[HB_SPINE1] * euler(Vec3(0.6f * noise1(t * 0.31f, 11), 1.2f * noise1(t * 0.27f, 12), 0.9f * noise1(t * 0.23f, 13))); o.q[HB_NECK2] = o.q[HB_NECK2] * euler(Vec3(1.2f * noise1(t * 0.41f, 14), 3.0f * noise1(t * 0.33f, 15), 0)); for (int z : {HB_ARML, HB_ARMR}) o.q[z] = o.q[z] * euler(Vec3(0, 1.2f * noise1(t * 0.37f, 20 + (u32)z), 0.8f * br * (z == HB_ARMR ? 1.0f : -1.0f)));
         }

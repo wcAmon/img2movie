@@ -42,8 +42,8 @@ description: 把打包好的場景送出去給別人看：裝成一個 .i2m 檔�
 ```sh
 ./build/img2movie export site out/名字.i2m --out out/site      # 也可以直接寫 film.json（要先 pack 過），一次好幾個都行
 cd out/site
-./img2movie-site passwd        # 請屋主自己輸入管理密碼（至少 10 個字，不會顯示）
-./img2movie-site               # 打開 http://127.0.0.1:8097/　管理頁在 /admin
+./img2movie-site               # 打開 http://127.0.0.1:8097/（別的埠加 --port 8100）。還沒設密碼也能先看首頁和每個場景
+./img2movie-site passwd        # 看過沒問題，再請屋主自己輸入管理密碼（至少 10 個字，不會顯示）；管理頁 /admin 才能用
 ```
 
 整個資料夾就是網站：一個執行檔、一個資料庫 `site.db`、說明和設定範例。之後加場景不用重做網站：管理頁上傳 `.i2m`，或 `./img2movie-site add 檔.i2m`。
@@ -99,7 +99,8 @@ cd out/site
 
 | 看到 | 多半是 |
 |---|---|
-| 「還沒打包過」 | 先 `img2movie pack`；打包在別的資料夾就加 `--dir` |
+| 「還沒打包過」 | 先 `img2movie pack`；用 `pack --out 資料夾` 打包的，`walk`、`export` 都要加 `--dir 資料夾` |
+| 「這個場景是舊版打包的」 | 引擎換過版：重新 `pack`、`export scene` 一次 |
 | iPhone 上很慢、卡住 | 網址是 `http://`。換成 https |
 | 管理頁說「先設定密碼」 | 還沒執行 `./img2movie-site passwd` |
 | 密碼設不成，說「太好猜」 | 數字、重複、連續、鍵盤順序和常見的字都算太好猜。請屋主用幾個不相干的詞接起來 |

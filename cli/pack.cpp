@@ -47,7 +47,7 @@ int cmdPack(const Args& a) {
     LOG("打包中：減面、烘光、把人物的每一格變成資料。遺跡那樣的場景大約要幾分鐘（-v 看每一步）"); LivePack P; EngineFiles E; if (!readEngine(E)) return 1; std::string err; if (!packFilm(a.pos[0], o, P, &err)) { LOG("%s", err.c_str()); return 1; } size_t eng = 0; if (!writeEngine(E, out, &eng) || !writePack(out, P)) { LOG("寫不進 %s", out.c_str()); return 1; }
     f64 k[4] = {}; for (auto& q : P.pieces) k[q.kind == PK_SOLID ? 0 : q.kind == PK_PLANT || q.kind == PK_LEAFLIGHT ? 1 : q.kind >= PK_TIME && q.kind <= PK_HAIR ? 2 : 3] += (f64)q.data.size() / 1e3; const f64 all = (f64)P.bytes(0, (u32)P.pieces.size()) / 1e3, first = (f64)P.bytes(0, P.first) / 1e3;
     LOG("好了（%.0f 秒）：%s", nowSec() - t0, out.c_str()); LOG("  內容 %.0f KB：石頭和地面 %.0f、植物 %.0f、人物 %.0f、其他 %.0f（光點、擺放、材質、哪裡走得到）", all, k[0], k[1], k[2], k[3]); LOG("  第一眼的畫面要 %.0f KB（另外引擎 %.0f KB，每個場景共用）；一共 %zu 塊", first, (f64)eng / 1e3, P.pieces.size()); LOG("  材質 %u 種（最多 %u 種）", P.mats, MATS_MOST);
-    if (all > 4000) LOG("  比 4 MB 大：網路慢的人要等比較久。石頭多的話把看不到的拿掉，或把 explore.area（走得到的範圍）縮小"); if (!P.notes.empty()) { LOG("  和影片不一樣的地方："); for (auto& s : P.notes) LOG("  ・%s", s.c_str()); } LOG("看看：img2movie walk %s", a.pos[0].c_str()); return 0;
+    if (all > 4000) LOG("  比 4 MB 大：網路慢的人要等比較久。石頭多的話把看不到的拿掉，或把 explore.area（走得到的範圍）縮小"); if (!P.notes.empty()) { LOG("  和影片不一樣的地方："); for (auto& s : P.notes) LOG("  ・%s", s.c_str()); } LOG("看看：img2movie walk %s%s", a.pos[0].c_str(), a.has("out") ? (" --dir " + a.str("out")).c_str() : ""); return 0;
 }
 
 int cmdWalk(const Args& a) {
@@ -65,7 +65,7 @@ int cmdWalk(const Args& a) {
         }
         if (q.method != "GET" && q.method != "HEAD") { r.status = 405; return; } std::string p = urlDecode(q.path); if (p == "/") p = "/index.html"; if (p.find("..") != std::string::npos || p.find('\\') != std::string::npos || p.find("/.") != std::string::npos || !fileExists(dir + p)) { r.status = 404; r.body = "找不到"; return; } r.type = mimeType(p); r.file = dir + p; if (eng && q.header("accept-encoding").find("gzip") != std::string::npos) { r.type = "application/wasm"; r.headers.push_back({"Content-Encoding", "gzip"}); }      // 這樣瀏覽器可以邊下載邊編，也會把編好的留到下一次
     };
-    std::string err; if (!net.listen(host, (int)a.num("port", 8096), &err)) { LOG("%s", err.c_str()); return 1; } LOG("打開 http://%s:%d/　按 Ctrl-C 結束", host == "0.0.0.0" ? "（這台機器的位址）" : "127.0.0.1", net.port()); if (host == "0.0.0.0") LOG("iPhone、iPad 開 http 的網址會慢十幾倍（iOS 的瀏覽器在沒加密的網頁上不做即時編譯）。要順的話：tailscale serve %d，再開它印出來的 https 網址", net.port()); signal(SIGINT, [](int) { gEnd = 1; }); signal(SIGTERM, [](int) { gEnd = 1; }); while (!gEnd) net.poll(500); return 0;
+    std::string err; if (!net.listen(host, (int)a.num("port", 8096), &err)) { LOG("%s", err.c_str()); return 1; } LOG("打開 http://%s:%d/\n按 Ctrl-C 結束", host == "0.0.0.0" ? "（這台機器的位址）" : "127.0.0.1", net.port()); if (host == "0.0.0.0") LOG("iPhone、iPad 開 http 的網址會慢十幾倍（iOS 的瀏覽器在沒加密的網頁上不做即時編譯）。要順的話：tailscale serve %d，再開它印出來的 https 網址", net.port()); signal(SIGINT, [](int) { gEnd = 1; }); signal(SIGTERM, [](int) { gEnd = 1; }); while (!gEnd) net.poll(500); return 0;
 }
 
 }  // namespace i2m

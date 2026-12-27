@@ -27,11 +27,19 @@ bool i2m::openFilm(const Args& a, Film& F) {
     return ok && (!a.has("shots") || useShots(F, a.str("shots")));
 }
 // 參考圖和算出來的圖：分成 4×3 格比平均亮度與顏色（線性），給人或 agent 調光用
-static void compareStats(const Image& a, const Image& b) {
-    auto lin = [](u8 v) { f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f); }; const int X = 4, Y = 3; LOG("圖的上半是參考、下半是現在。亮度與顏色（｜的左邊是參考、右邊是現在；倍率＝參考／現在）"); f64 ta = 0, tb = 0;
-    for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) { f64 s[2][3] = {{0, 0, 0}, {0, 0, 0}}; int n = 0; for (int v = a.h * y / Y; v < a.h * (y + 1) / Y; v += 3) for (int u = a.w * x / X; u < a.w * (x + 1) / X; u += 3) { for (int c = 0; c < 3; c++) { s[0][c] += lin(a.at(u, v)[c]); s[1][c] += lin(b.at(u, v)[c]); } n++; }
-        f64 l[2]; for (int k = 0; k < 2; k++) { for (int c = 0; c < 3; c++) s[k][c] /= n; l[k] = 0.2126 * s[k][0] + 0.7152 * s[k][1] + 0.0722 * s[k][2]; } ta += l[0]; tb += l[1]; LOG("  第 %d 列第 %d 欄  亮度 %.3f｜%.3f（×%.2f）  紅/綠 %.2f｜%.2f  藍/綠 %.2f｜%.2f", y + 1, x + 1, l[0], l[1], l[0] / mmax(l[1], 1e-4), s[0][0] / s[0][1], s[1][0] / s[1][1], s[0][2] / s[0][1], s[1][2] / s[1][1]); }
-    LOG("  整張  %.3f｜%.3f（×%.2f）", ta / 12, tb / 12, ta / mmax(tb, 1e-4));
+// 參考圖透明（去背）的地方不算
+static void compareStats(const Image& a, const Image& b, const std::vector<f32>& pick) {
+    const int X = 4, Y = 3; LOG("圖的上半是參考、下半是現在。亮度與顏色（｜的左邊是參考、右邊是現在；倍率＝參考／現在）"); f64 ta = 0, tb = 0; int cells = 0; auto lum = [](const f64* s) { return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]; };
+    for (int y = 0; y < Y; y++) for (int x = 0; x < X; x++) {
+        f64 s[2][3] = {{0, 0, 0}, {0, 0, 0}}; int n = 0, all = 0; for (int v = a.h * y / Y; v < a.h * (y + 1) / Y; v += 3) for (int u = a.w * x / X; u < a.w * (x + 1) / X; u += 3) { all++; if (a.alpha(u, v) < 128) continue; const Vec3 p = a.lin(u, v), q = b.lin(u, v); for (int c = 0; c < 3; c++) s[0][c] += p[c], s[1][c] += q[c]; n++; }
+        if (n * 8 < all) { LOG("  第 %d 列第 %d 欄  參考圖這裡是透明的", y + 1, x + 1); continue; } for (auto& k : s) for (f64& c : k) c /= n; const f64 l = lum(s[0]), m = lum(s[1]); ta += l; tb += m; cells++;
+        LOG("  第 %d 列第 %d 欄  亮度 %.3f｜%.3f（×%.2f）  紅/綠 %.2f｜%.2f  藍/綠 %.2f｜%.2f", y + 1, x + 1, l, m, l / mmax(m, 1e-4), s[0][0] / mmax(s[0][1], 1e-4), s[1][0] / mmax(s[1][1], 1e-4), s[0][2] / mmax(s[0][1], 1e-4), s[1][2] / mmax(s[1][1], 1e-4));
+    }
+    if (cells) LOG("  整張  %.3f｜%.3f（×%.2f）", ta / cells, tb / cells, ta / mmax(tb, 1e-4));
+    for (size_t k = 0; k + 1 < pick.size(); k += 2) {                         // 指定的點：同一個位置兩張圖各是什麼顏色（周圍 5×5 平均）
+        f32 u = pick[k], v = pick[k + 1]; if (u <= 1 && v <= 1) { u *= (f32)a.w; v *= (f32)a.h; } Vec3 c[2]; for (int n = 0; n < 25; n++) { const int px = mclamp((int)u + n % 5 - 2, 0, a.w - 1), py = mclamp((int)v + n / 5 - 2, 0, a.h - 1); c[0] += a.lin(px, py) / 25; c[1] += b.lin(px, py) / 25; }
+        const f64 p[3] = {c[0].x, c[0].y, c[0].z}, q[3] = {c[1].x, c[1].y, c[1].z}; auto hex = [](Vec3 l) { auto e = [](f32 w) { return (int)lroundf(msat(linToSrgb(w)) * 255); }; return strf("#%02x%02x%02x", e(l.x), e(l.y), e(l.z)); }; LOG("  (%.0f, %.0f)  %s｜%s（亮度 ×%.2f）%s", u, v, hex(c[0]).c_str(), hex(c[1]).c_str(), lum(p) / mmax(lum(q), 1e-4), a.alpha((int)u, (int)v) < 128 ? "　參考圖這裡是透明的" : "");
+    }
 }
 // 世界座標 w 是什麼東西：範圍包得住它的物件裡，頂點離它最近的那個
 static std::string whatIs(Film& F, Vec3 w, f32 t) {
@@ -73,7 +81,7 @@ static int cmdLook(const Args& a) {
         // --pick "x,y x,y"：畫面上這幾點在世界的哪裡、是什麼（0–1 的比例，或像素）
         if (a.has("pick")) { auto pk = nums(a.str("pick")); for (size_t k = 0; k + 1 < pk.size(); k += 2) { f32 u = pk[k], v = pk[k + 1]; if (u > 1 || v > 1) { u /= j.w; v /= j.h; } Vec3 w; f32 z = 0; if (R.pick((int)(u * j.w), (int)(v * j.h), &w, &z)) LOG("  (%.3f, %.3f) → [%.2f, %.2f, %.2f]，離鏡頭 %.2f 公尺：%s", u, v, w.x, w.y, w.z, z, whatIs(F, w, ts[i]).c_str()); else LOG("  (%.3f, %.3f) → 天空", u, v); } }
         if (a.has("compare") && !F.refImage.empty()) {                       // 和參考圖並排（上：參考、下：算出來的）
-            Image ref; if (loadImage(joinPath(F.dir, F.refImage), ref, &err)) { Image q = resize(ref, j.w, j.h), sh(j.w, j.h * 2); compareStats(q, im); blit(sh, q, 0, 0); blit(sh, im, 0, j.h); im = sh; } else LOG("%s", err.c_str());
+            Image ref; if (loadImage(joinPath(F.dir, F.refImage), ref, &err)) { Image q = resize(ref, j.w, j.h), sh(j.w, j.h * 2); compareStats(q, im, nums(a.str("pick"))); blit(sh, q, 0, 0); blit(sh, im, 0, j.h); im = sh; } else LOG("%s", err.c_str());
         }
         if (a.has("sheet")) { all.push_back(im); LOG("第 %zu 張：t=%.2f%s", all.size(), ts[i], nc > 1 ? strf("、第 %zu 個機位", e % nc + 1).c_str() : ""); continue; }      // --sheet：拼成一張，由左到右、由上到下
         std::string o = out; { size_t d = o.rfind('.'); o = o.substr(0, d) + (ts.size() > 1 ? strf("_%05.2f", ts[i]) : "") + (nc > 1 ? strf("_cam%zu", e % nc + 1) : "") + o.substr(d); }
@@ -122,33 +130,33 @@ static int cmdCheck(const Args& a) {
     if (!r && a.has("motion")) { int n = 0; for (auto& x : walksOf(F)) LOG("  %s", x.c_str()); auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
     LOG(r ? "有錯" : "可以拍"); return r;
 }
-struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };
+struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };      // opts：認得的選項；後面有 ! 的不收值
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
     {"camera", cmdCamera, "tall square rect ground horizon fov height out", "從參考圖反推鏡頭：camera 圖 --tall \"x,腳底y,頂端y,公尺; …\""},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
-    {"list", cmdList, "", "列出能用的東西：list [make|actors|faces|materials|motion|fonts]"},
-    {"check", cmdCheck, "full motion at", "檢查影片檔，不算圖：check 影片.json [--motion] [--at 秒]"},
-    {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
-    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic,faces] [--ref 參考圖]"},
-    {"face", cmdFace, "out up turn marks px plain hair asym steps sex age name zh sheet size lines tall most fresh hue", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
-    {"look", cmdLook, "t size spp slices shutter cam sheet on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
-    {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
-    {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
-    {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},
-    {"walk", cmdWalk, "dir port host tailnet allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
-    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）、export nomen（Nomen Land 的房間）"},
-    {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
-    {"export-glb", cmdExportGlb, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
+    {"list", cmdList, "", "列出能用的東西：list [make|actors|faces|expressions|materials|motion|fonts]"},
+    {"check", cmdCheck, "full! motion! at", "檢查影片檔，不算圖：check 影片.json [--motion] [--at 秒]"},
+    {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor! size slices", "單獨看一個模型：model 影片.json 名稱"},
+    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare!", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic,faces] [--ref 參考圖]"},
+    {"face", cmdFace, "out up turn marks px plain! hair asym steps sex age name zh sheet size lines tall most fresh! hue", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
+    {"look", cmdLook, "t size spp slices shutter cam sheet! on turn dist pitch fov compare! exposure debug batch quick! actors fresh! set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
+    {"play", cmdPlay, "port tailnet! allow host t live full-spp out-dir web set fresh! shots quick!", "開互動播放器（瀏覽器）：play 影片.json"},
+    {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh! progress! batch set quick!", "輸出影片：render 影片.json --out 檔案.mp4"},
+    {"pack", cmdPack, "out detail quick! no-people!", "做成可以走進去的網頁版：pack 影片.json"},
+    {"walk", cmdWalk, "dir port host tailnet! allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
+    {"export", cmdExport, "out dir about title id cover no-cover! spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）、export nomen（Nomen Land 的房間）"},
+    {"motion", cmdMotion, "prompt seconds seed steps cpu! force!", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
+    {"export-glb", cmdExportGlb, "t out still! keep only skip no-hair! full!", "把場景匯出給 Blender：export-glb 影片.json"},
 };
 static bool goodOpts(const Cmd& c, const Args& a) {
-    bool ok = true; for (auto& o : a.opt) { std::string l = std::string(" ") + c.opts + " "; if (o.first == "help" || l.find(" " + o.first + " ") != std::string::npos) continue; LOG("%s 沒有 --%s 這個選項。可以用：%s", c.name, o.first.c_str(), *c.opts ? c.opts : "（沒有選項）"); ok = false; } return ok;
+    std::string all = c.opts; all.erase(std::remove(all.begin(), all.end(), '!'), all.end()); bool ok = true;
+    for (auto& o : a.opt) { if (o.first == "help" || (" " + all + " ").find(" " + o.first + " ") != std::string::npos) continue; LOG("%s 沒有 --%s 這個選項。可以用：%s", c.name, o.first.c_str(), all.empty() ? "（沒有選項）" : all.c_str()); ok = false; } return ok;
 }
 int main(int argc, char** argv) {
-    Args a; std::string cmd = argc > 1 ? argv[1] : "";
-    for (int i = 2; i < argc; i++) { std::string s = argv[i]; if (s == "-v") { gVerbose = true; continue; } if (s.rfind("--", 0) == 0) { std::string v; size_t eq = s.find('='); if (eq != std::string::npos) { a.opt.push_back({s.substr(2, eq - 2), s.substr(eq + 1)}); continue; } if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) v = argv[++i]; a.opt.push_back({s.substr(2), v}); } else a.pos.push_back(s); }
+    const std::string cmd = argc > 1 ? argv[1] : ""; std::vector<std::string> v; for (int i = 2; i < argc; i++) v.push_back(argv[i]);
     try {
-        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help") && c.fn != cmdExport) a.pos.clear(); return c.fn(a); }
+        for (auto& c : CMDS) if (cmd == c.name) { Args a = readArgs(v, c.opts); if (!goodOpts(c, a)) return 2; if (c.fn == cmdCheck || c.fn == cmdList || c.fn == cmdPalette || c.fn == cmdCamera) gLog = stdout;      /* 這幾個印出來的就是結果：可以接 grep、存成檔案 */ if (a.has("help") && c.fn != cmdExport) a.pos.clear(); return c.fn(a); }
     } catch (std::exception& e) { LOG("失敗：%s", e.what()); return 1; }
     if (!cmd.empty() && cmd != "help" && cmd != "--help" && cmd != "-h") LOG("沒有「%s」這個指令", cmd.c_str());
     LOG("img2movie 指令 …（指令 --help 看用法；-v 多印一點）"); for (auto& c : CMDS) LOG("  %-11s %s", c.name, c.help);

@@ -91,6 +91,10 @@ SdfFn once(SdfFn f) {
     return [f = std::move(f), id](Vec3 p) { struct Known { u32 id = 0; Vec3 p; f32 v = 0; }; thread_local std::array<Known, 256> T; u32 b[3]; memcpy(b, &p, 12); Known& k = T[hash32(b[0] * 31u + b[1] * 17u + b[2] + id * 0x9E3779B9u) & 255]; if (k.id != id || memcmp(&k.p, &p, 12)) { const f32 v = f(p); k.id = id; k.p = p; k.v = v; } return k.v; };
 }
 f32 fold(Vec3 p, u32 s) { f32 a = gnoise(p, s), b = gnoise(p * 2.13f + Vec3(7.7f), s + 1); a = 1 - fabsf(a) * 2; return 0.72f * (a * fabsf(a)) + 0.35f * b; }                     // 有尖有圓的皺褶，大約 -0.4–1
+// 一群一群的皺褶：across 每加 1 是一條、along 順著褶子慢慢變；有的地方平、有的地方皺，不會整件都是一樣的波浪
+f32 folds(f32 across, f32 along, f32 z, Vec3 p, u32 s) { return fold(Vec3(across, along, z), s) * msmooth(-0.38f, 0.16f, gnoise(p * 5.0f, s + 7)); }
+// 從一點往外放射的皺褶（腋下、褲襠）：那裡被扯住，褶子就朝那裡去。u、v 是離那一點多遠
+f32 rays(f32 u, f32 v, f32 n, f32 z, Vec3 p, u32 s) { const f32 r = sqrtf(u * u + v * v); return folds(atan2f(v, u) * n + 0.6f * gnoise(p * 7.0f, s + 3), r * 5, z, p, s) * gaussf(r - 0.095f, 0.055f) * msmooth(0.020f, 0.075f, r); }      // 正中心不要：不然會收成一顆星星
 }  // namespace
 
 void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where) {
@@ -117,8 +121,10 @@ void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where)
             w.off = [=](Vec3 p) {
                 f32 a = fabsf(p.x), y = p.y - G, arm = msmooth(0.165f, 0.250f, a), A = wr * mclamp(fit * 0.36f, 0.0012f, 0.0070f), rest = msmooth(1.415f, 1.475f, y) * msmooth(0.34f, 0.20f, a), inner = in > 0 || arm > 0.5f || y > 1.20f ? below(p) : mmax(below(p), mmax(below(p + Vec3(0, 0.05f, 0)) - 0.002f, below(p + Vec3(0, 0.10f, 0)) - 0.005f)), base = inner + fit * mlerp(mlerp(mlerp(0.55f, 1.0f, msmooth(1.46f, 1.28f, y)), 0.85f, arm), 0.22f, rest) + 0.0025f, r = (1 - arm) * more * gaussf(y - 1.105f, 0.085f);      // rest：衣服掛在肩膀上，那裡是貼著的。不貼身的衣服從胸口直直垂下來，不會縮進腰裡；slim 和 tight 才收腰
                
-                if (arm > 0) { f32 el = gaussf(a - 0.445f, 0.060f), en = gaussf(a - sx + 0.03f, 0.05f); r += arm * (cuff * msmooth(sx - 0.05f, sx, a) + A * (0.30f + 1.2f * el + 0.9f * en) * fold(Vec3(a * 26, y * 7 + a * 6, p.z * 7), sd)); }
-                if (arm < 1) { f32 pit = gaussf(len(Vec2(a - 0.17f, y - 1.36f)), 0.085f), lo = gaussf(y - (hem - G) - 0.09f, 0.07f), wa = gaussf(y - 1.10f, 0.09f), ac = y * 0.86f + a * 0.52f, al = a * 0.86f - y * 0.52f; r += (1 - arm) * A * (0.28f + 0.9f * pit + 0.6f * lo + 0.35f * wa) * fold(Vec3(ac * 21, al * 6 + mclamp(p.x * 30, -3.0f, 3.0f), p.z * 5), sd); }
+                // 皺褶跟著衣服怎麼被扯：腋下往胸口和肩膀放射；胸口和背大致是平的；下面直直垂著；腰側擠出幾道橫的。袖子在手肘內側和袖口才擠在一起
+                const f32 pit = rays(0.170f - a, 1.375f - y, 2.6f, p.z * 4, p, sd);
+                if (arm > 0) { const f32 el = gaussf(a - 0.445f, 0.050f) * mlerp(0.45f, 1.0f, msmooth(0.03f, -0.04f, p.z)), en = gaussf(a - sx + 0.03f, 0.04f) * msmooth(0.45f, 0.62f, sx), sh = gaussf(a - 0.255f, 0.060f); r += arm * (cuff * msmooth(sx - 0.05f, sx, a) + A * (0.10f * fold(Vec3(a * 5, y * 16, p.z * 16), sd + 1) + (2.0f * el + 1.7f * en) * folds(a * 31 + y * 9, y * 7, p.z * 7, p, sd) + 1.5f * sh * folds((a * 0.80f - y * 0.60f) * 25, (a * 0.60f + y * 0.80f) * 5, p.z * 5, p, sd + 2))); }
+                if (arm < 1) { const f32 an = atan2f(p.x, -p.z), lo = msmooth(1.24f, 1.00f, y), wa = gaussf(y - 1.10f, 0.060f) * msmooth(0.05f, 0.14f, a); r += (1 - arm) * A * (0.10f * fold(Vec3(p.x * 9, y * 7, p.z * 9), sd + 1) + 2.1f * pit + 1.25f * lo * folds(sinf(an) * 2.3f, y * 2.6f, cosf(an) * 2.3f, p, sd + 2) + 1.1f * wa * folds((y + a * 0.45f) * 27, an * 2, p.z * 4, p, sd + 4)); }
                 if (roll > 0 && a < 0.12f) r += roll * msmooth(-0.038f, -0.033f, tn.hole(p));
                 return in > 0 ? mlerp(mmin(base + r, 0.004f), base + r, msmooth(in - 0.005f, in + 0.055f, p.y)) : base + r;      // 紮進去的：到腰帶那裡收緊，上面自然鼓起來
             };
@@ -161,7 +167,11 @@ void planWear(GenCtx& c, const Json& j, HumanBuild& B, const std::string& where)
         } else if (kind == "pants") {
             w.mat = tinted(c, M, g, "material", "cotton", at); const f32 hem = pick(g, "length", HEM, 0.075f, 0, 1.6f, "單位是公尺：下襬離地多高", c, at) + G, top = num("rise", 1.055f, 0.85f, 1.30f) + G, fit = pick(g, "fit", FIT, 0.009f, 0, 0.08f, "單位是公尺：離身體多遠", c, at), th = 0.0055f, wide = pick(g, "leg", {{"slim", 0.050f}, {"straight", 0.080f}, {"wide", 0.120f}, {"bell", 0.135f}}, 0.072f, 0.035f, 0.25f, "單位是公尺：褲腳的半徑", c, at), wr = num("wrinkle", 1, 0, 4); w.th = th; w.hem = hem; w.top = top; const bool bell = g.str("leg", "") == "bell";
             const Vec3 K = Dj[HB_SHINR], F(0.1000f, Dj[HB_FOOTR].y, 0.0180f), Lg(0.0950f, Dj[HB_LEGR].y, -0.0250f);
-            w.off = [=](Vec3 p) { f32 y = p.y, A = wr * mclamp(fit * 0.36f, 0.0014f, 0.006f), kn = gaussf(y - K.y, 0.075f), cr = gaussf(y - 0.84f, 0.07f), an = gaussf(y - hem - 0.05f, 0.07f); return below(p) + 0.0025f + fit * mlerp(0.12f, 1.0f, msmooth(top - 0.01f, 0.90f, y)) + A * (0.18f + 0.9f * kn + 0.9f * cr + 1.3f * an) * fold(Vec3(p.x * 6, p.y * 25 + fabsf(p.x) * mlerp(4.0f, 14.0f, cr) + p.z * 6 * kn, p.z * 6), sd); };
+            // 皺褶：褲襠往大腿外側放射、膝蓋後面擠成橫的、褲腳堆幾層；大腿和小腿只有幾條長的
+            w.off = [=](Vec3 p) {
+                const f32 y = p.y, A = wr * mclamp(fit * 0.36f, 0.0014f, 0.006f), a = fabsf(p.x), front = msmooth(0.03f, -0.03f, p.z), kn = gaussf(y - K.y, 0.055f), an = gaussf(y - hem - 0.045f, 0.055f), lg = atan2f(p.x - copysignf(0.096f, p.x), -p.z);
+                const f32 v = 0.10f * fold(Vec3(p.x * 9, y * 6, p.z * 9), sd + 1) + 0.55f * msmooth(0.86f, 0.74f, y) * folds(sinf(lg) * 1.2f + (p.x > 0 ? 9 : 0), y * 2.4f, cosf(lg) * 1.2f, p, sd + 2) + mlerp(1.2f, 2.0f, front) * rays(a + 0.010f, y - 0.815f, 2.7f, p.z * 4, p, sd) + kn * mlerp(1.7f, 0.8f, front) * folds(y * 31 + a * 6, p.x * 7, p.z * 5, p, sd + 3) + 1.7f * an * folds(y * 34 + p.x * 9 + p.z * 5, p.x * 6, p.z * 6, p, sd + 4);
+                return below(p) + 0.0025f + fit * mlerp(0.12f, 1.0f, msmooth(top - 0.01f, 0.90f, y)) + A * v; };
             w.region = [=](Vec3 p) { return mmax(mmax(hem - p.y, p.y - (top + 0.006f * p.z / 0.1f)), fabsf(p.x) - 0.40f); };
             w.dist = [=, off = w.off](Vec3 p) {
                 f32 d = S->trunk(p); if (d > 0.20f) return d - 0.13f; f32 o = off(p); Vec3 q(fabsf(p.x), p.y, p.z); f32 e = d - o; if (p.y < 0.98f) { f32 kr = 0.090f * (1 + 0.5f * (S->male * 0.05f)) + fit * 0.6f; Vec3 a(Lg.x + 0.002f, 0.870f + G, Lg.z), b(F.x, hem - 0.02f, F.z - 0.012f); f32 t = msat((a.y - p.y) / (a.y - b.y)), r = mlerp(kr, wide, bell ? powf(t, 2.6f) : wide < 0.06f ? powf(t, 0.65f) : t); if (bell) r = mmax(r - 0.030f * gaussf(p.y - K.y - 0.04f, 0.14f), 0.066f); Vec3 cc = lerp(a, b, t); f32 leg = len(Vec2(q.x - cc.x, (q.z - cc.z) * 0.94f)) - r - (o - fit) * 0.8f; e = sd::smin(e, sd::smax(leg, (p.y - a.y) * 0.45f, 0.05f), 0.035f); }

@@ -1,11 +1,11 @@
-3950272477 4055 engine/core/base.h
+2535409171 4074 engine/core/base.h
 3925270708 11305 engine/core/json.cpp
 1343395577 5074 engine/core/json.h
 160056828 14480 engine/core/math.h
 2985067196 3238 engine/core/noise.cpp
 2238730401 19885 engine/geo/mesh.cpp
 378228714 5086 engine/geo/mesh.h
-1009915962 29181 engine/gfx/shaders/material.glsl
+1502829605 29262 engine/gfx/shaders/material.glsl
 1801688547 3355 engine/gfx/shaders/shade.glsl
 3829269073 6814 engine/gfx/sky.cpp
 186987977 1878 engine/gfx/sky.h
