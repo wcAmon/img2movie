@@ -318,16 +318,18 @@ void lampsLive(Film& F, LiveSrc& S) {
     auto wideOf = [](const LiveLamp& l) { return l.cosOut <= cosf(80 * DEG); }; auto deep = [&](const LiveLamp& l, Vec3 q) { return wideOf(l) ? mmax(fabsf(q.x), mmax(fabsf(q.y), fabsf(q.z))) : dot(q, l.dir); };      // 照影子圖的算法，離燈多深
     auto part = [&](const std::vector<u32>& k) { std::vector<u32> i; for (u32 a : k) i.insert(i.end(), I.begin() + from[a], I.begin() + from[a + 1]); Bvh b; if (!i.empty()) b.build(P, i); return b; };      // 只有這幾件
     auto ballOf = [&](u32 k) { Box3 b; for (u32 i = from[k]; i < from[k + 1]; i++) b.add(P[I[i]]); return Vec4(b.center(), len(b.hi - b.lo) / 2); };
-    // 哪些東西是燈桿（source.h 的 LIVE_POST）：貼著燈、可是影子圖畫得到的那一段，只擋住不到 4% 的方向。帶著好幾盞的，每一盞都要這樣才算
+    // 哪些東西是燈桿（source.h 的 LIVE_POST）：貼著燈、可是影子圖畫得到的那一段，只擋住不到 4% 的方向。帶著好幾盞的，每一盞都要這樣才算。
+    // 旁邊還有別的燈、近到 postOf 分不出是誰帶的，從那一盞看過去也要這麼細：招牌上緣夾一盞燈，從那盞看是一條線，從前面那盞看是一整面，當成燈桿的話前面那盞就照不到招牌
     auto posts = [&]() {
+        std::vector<Vec3> D(4096); for (int i = 0; i < 4096; i++) { const f32 y = 1 - ((f32)i + 0.5f) / 2048, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; D[(size_t)i] = Vec3(r * cosf(a), y, r * sinf(a)); }
+        auto thin = [&](const LiveLamp& l, const Bvh& one) { const f32 near = lampNear(l.radius); int in = 0, hit = 0; for (auto& d : D) { const f32 z = deep(l, d); if (z <= 0 || (!wideOf(l) && z < l.cosOut)) continue; in++; hit += one.ray(l.at + d * (near / z), d, 60).ok(); } return hit * 25 < in; };
         std::vector<int> way(S.models.size(), 0); for (auto& l : S.more.lamps) if (l.move.empty()) {
-            const f32 near = lampNear(l.radius); std::vector<u8> by(S.items.size(), 0); std::vector<Vec3> D(4096); for (int i = 0; i < 4096; i++) { const f32 y = 1 - ((f32)i + 0.5f) / 2048, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; D[(size_t)i] = Vec3(r * cosf(a), y, r * sinf(a)); }
+            const f32 near = lampNear(l.radius); std::vector<u8> by(S.items.size(), 0);
             for (auto& d : D) if (const Hit h = B.ray(l.at + d * (l.radius + 0.002f), d, near * 1.8f); h.ok()) by[(size_t)(std::upper_bound(from.begin(), from.end(), B.order[h.tri] * 3) - from.begin()) - 1] = 1;
             for (u32 k = 0; k < by.size(); k++) if (by[k]) {
-                const LiveSrcItem& t = S.items[k]; if (!(t.mask & 2) || S.models[t.model].f.count()) continue; const Bvh one = part({k}); int in = 0, hit = 0; for (auto& d : D) { const f32 z = deep(l, d); if (z <= 0 || (!wideOf(l) && z < l.cosOut)) continue; in++; hit += one.ray(l.at + d * (near / z), d, 60).ok(); }
-                int& w = way[t.model]; w = hit * 25 < in && w >= 0 ? 1 : -1; }
+                const LiveSrcItem& t = S.items[k]; if (!(t.mask & 2) || S.models[t.model].f.count()) continue; int& w = way[t.model]; w = thin(l, part({k})) && w >= 0 ? 1 : -1; }
         }
-        for (auto& t : S.items) if (way[t.model] > 0) t.mask |= LIVE_POST;
+        for (u32 k = 0; k < S.items.size(); k++) if (way[S.items[k].model] > 0 && from[k + 1] > from[k]) { const Vec4 b = ballOf(k); const Bvh one = part({k}); bool ok = true; for (auto& l : S.more.lamps) ok = ok && (!l.move.empty() || !postOf(b.xyz(), b.w, l.at) || thin(l, one)); if (ok) S.items[k].mask |= LIVE_POST; }
     };
     // 影子圖從燈球外一點才開始畫。更近的東西（燈罩的鐵圈、燈桿頭）和整支燈桿先在這裡算：三公尺外看過來，燈球露出幾成
     auto openOf = [&](LiveLamp& l) {

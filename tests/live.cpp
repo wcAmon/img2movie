@@ -333,6 +333,15 @@ TEST(l_lamppost, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫
     LiveSrc U; U.models.resize(S.models.size()); U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); int m = 0; for (auto& t : U.items) m += (t.mask & LIVE_POST) != 0; CHECK(m == 1, "存進資料再讀回來，%d 件是燈桿", m);
 }
 
+TEST(l_lampsign, "走進去 燈 薄招牌上緣夾一盞燈、前面還有一盞：前面那盞照得到招牌，招牌也照常擋住它") {
+    // 從夾在上緣的那盞看，招牌只是一條線，會被當成燈桿；從前面那盞看是一整面。以前兩盞都不畫它的影子，擋掉的光又不分遠近算進「每個方向剩幾成」，招牌正面就只剩一成半的光
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
+      "lights":[{"at":[0,2.06,0],"color":"#ffb36b","power":9,"radius":0.05},{"at":[0,1.5,1],"color":"#ffffff","power":9,"radius":0.05}],
+      "models":{"招牌":{"make":"shape","parts":[{"box":[2,1,0.02],"at":[0,1.5,0]},{"cylinder":[0.02,1],"at":[0,0.5,0]}]}},"place":[{"model":"招牌"},{"model":"招牌","at":[8,0,0]}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S; gatherLive(F, S, LiveGather()); lampsLive(F, S); CHECK(S.more.lamps.size() == 2); if (S.more.lamps.size() != 2) return; const LiveLamp& B = S.more.lamps[1]; u8 least = 255; for (int i = 0; i < 256 && !B.open.empty(); i++) if (octDec(Vec2(((f32)(i & 15) + 0.5f) / 8 - 1, ((f32)(i >> 4) + 0.5f) / 8 - 1)).z < -0.8f) least = mmin(least, B.open[(size_t)i]);
+    CHECK(least > 245, "前面那盞照向招牌，只剩 %d%% 的光", least * 100 / 255); LiveScene L; liveBuild(S, L); LiveView V; memset((void*)V.pl, 0, sizeof V.pl); for (auto& q : V.pl) q[3] = 1e9f; V.eye = B.at; V.bit = 2; LiveCull K; K.run(L, V); bool drawn = false; for (auto& i : K.inst) drawn |= dist(L.items[i.item].c, Vec3(0, 1, 0)) < 0.3f && L.items[i.item].r < 3; CHECK(drawn, "前面那盞的影子圖沒有畫招牌");
+}
+
 // 才剛開始做的影片：什麼都還沒有，也要打得開
 TEST(l_bare, "顯示卡 走進去 整包 只有天空、沒有鏡頭、懸空的一樣東西，都打包得起來") {
     { Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } } const std::string f = joinPath(tmpDir(), "b.json");
