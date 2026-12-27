@@ -15,6 +15,7 @@
 #include "../engine/geo/sdf.h"
 #include "../engine/net/http.h"
 #include "../engine/scene/export.h"
+#include "../engine/scene/moves.h"
 #include "../cli/cli.h"
 #include "test.h"
 
@@ -56,7 +57,7 @@ TEST(simp, "減面 球還是球") {
     Mesh m = meshSdf([](Vec3 p) { return len(p) - 0.5f; }, Box3{Vec3(-0.7f), Vec3(0.7f)}, [] { SdfOpt o; o.h = 0.03f; return o; }()); size_t n = m.tris(); simplify(m, n / 5, 1e9f); CHECK(m.tris() <= n / 5 + 8 && m.tris() > n / 10, "%zu → %zu", n, m.tris()); f32 e = 0; for (auto& p : m.p) e = mmax(e, fabsf(len(p) - 0.5f)); CHECK(e < 0.01f, "最大差 %.4f", e);
 }
 // 範例 讀得進來、沒有多餘欄位：一支片一個測試，才能同時跑（衣服和頭髮的模擬很花時間）
-static void example(const char* n) { Film F; F.world.simTo = 0.1f; const bool ok = F.load(ex(n)); CHECK(ok, "%s：%s", n, F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s", n); for (auto& w : F.warnings) LOG("      %s：%s", n, w.c_str()); }
+static void example(const char* n) { Film F; F.world.simTo = 0.1f; const bool ok = F.load(ex(n)); CHECK(ok, "%s：%s", n, F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s", n); for (auto& w : F.warnings) LOG("      %s：%s", n, w.c_str()); if (ok) for (auto& m : checkMoves(F)) CHECK(false, "%s：%s", n, m.c_str()); }      // 動作也量一遍（和 check --motion 一樣）：引擎擺人的規則一改，會先在這裡看到
 TEST(ex_objects, "範例 objects 讀得進來") { example("objects"); }
 TEST(ex_night, "範例 night 讀得進來") { example("night"); }
 TEST(ex_water_glass, "範例 water-glass 讀得進來") { example("water-glass"); }
@@ -72,6 +73,7 @@ TEST(ex_street, "範例 street 讀得進來") { example("street"); }
 TEST(ex_cinema, "範例 cinema 讀得進來") { example("cinema"); }
 TEST(ex_runner, "範例 runner 讀得進來") { example("runner"); }
 TEST(ex_signs, "範例 signs 讀得進來") { example("signs"); }
+TEST(ex_restaurant, "範例 films/restaurant 讀得進來") { example("../films/restaurant"); }
 TEST(ex_all, "範例 資料夾裡的每一支都有測試") {
     for (auto& e : std::filesystem::directory_iterator(joinPath(I2M_ROOT, "examples"))) { if (!std::filesystem::exists(e.path() / "film.json")) continue; const std::string n = "範例 " + e.path().filename().string() + " 讀得進來"; bool has = false; for (auto& t : all()) has |= n == t.name; CHECK(has, "%s", n.c_str()); }
 }

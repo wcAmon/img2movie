@@ -7,7 +7,7 @@
 
 namespace i2m {
 
-struct PackOpt { LiveGather scene; CastBake cast; bool people = true, verbose = false; };
+struct PackOpt { LiveGather scene; CastBake cast; bool people = true, verbose = false; std::function<void(const std::string&)> told; };      // told：每做完一大步講一句（verbose 的時候不講：那邊印得更細）
 struct LivePack {
     std::vector<LivePiece> pieces;                                            // 照收的順序
     u32 first = 0;                                                            // 收到第幾塊，第一眼的畫面就畫得出來
