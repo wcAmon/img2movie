@@ -1,0 +1,116 @@
+// 瀏覽器裡的引擎（engine/web）：兩邊要對得上的名字和排法、播放和走路、打包要帶的檔案。
+// 畫面本身要在瀏覽器裡看；這裡管的是「改了一邊忘了另一邊，不會報錯、只會悄悄畫錯」的那些
+#include <map>
+#include <set>
+
+#include "../engine/scene/film.h"
+#include "../engine/web/names.h"
+#include "../engine/web/player.cpp"                                            // engine/web 只編給瀏覽器；不碰顯示卡的這兩份直接拿進來測
+#include "../engine/web/crate.cpp"
+#include "test.h"
+
+namespace {
+const std::string WEB = joinPath(I2M_ROOT, "web/live");
+std::string slurp(const std::string& f) { std::string s; CHECK(readFile(f, s), "讀不到 %s", f.c_str()); return s; }
+std::string between(const std::string& s, const std::string& a, const std::string& b) { const size_t i = s.find(a); if (i == std::string::npos) return ""; const size_t j = s.find(b, i + a.size()); return s.substr(i + a.size(), j == std::string::npos ? j : j - i - a.size()); }
+bool word(char c) { return isalnum((unsigned char)c) || c == '_'; }
+std::vector<std::string> words(const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { if (!word(s[i])) { i++; continue; } size_t e = i; while (e < s.size() && word(s[e])) e++; v.push_back(s.substr(i, e - i)); i = e; } return v; }
+std::string bare(const std::string& s) { std::string o; size_t i = 0; while (i < s.size()) { size_t e = s.find('\n', i); if (e == std::string::npos) e = s.size(); std::string l = s.substr(i, e - i); const size_t c = l.find("//"); if (c != std::string::npos) l.resize(c); o += l + "\n"; i = e + 1; } return o; }      // 去掉註解
+
+// 著色器的 #include、#if：只做這裡用得到的那幾種
+struct Glsl {
+    std::map<std::string, int> def; std::set<std::string> seen; std::string out;
+    int value(const std::string& s) { const char* p = s.c_str(); return any(p); }
+    void skip(const char*& p) { while (*p == ' ') p++; }
+    int any(const char*& p) { int a = both(p); for (skip(p); !strncmp(p, "||", 2); skip(p)) { p += 2; const int b = both(p); a = a || b; } return a; }
+    int both(const char*& p) { int a = cmp(p); for (skip(p); !strncmp(p, "&&", 2); skip(p)) { p += 2; const int b = cmp(p); a = a && b; } return a; }
+    int cmp(const char*& p) { const int a = one(p); skip(p); for (const char* k : {"==", "!=", ">=", "<=", ">", "<"}) if (!strncmp(p, k, strlen(k))) { p += strlen(k); const int b = one(p); return k[0] == '=' ? a == b : k[0] == '!' ? a != b : k[1] == '=' ? (k[0] == '>' ? a >= b : a <= b) : k[0] == '>' ? a > b : a < b; } return a; }
+    int one(const char*& p) {
+        skip(p); if (*p == '!') { p++; return !one(p); } if (*p == '(') { p++; const int v = any(p); skip(p); p++; return v; } if (isdigit((unsigned char)*p)) return (int)strtol(p, (char**)&p, 10);
+        std::string n; while (word(*p)) n += *p++; if (n != "defined") return def.count(n) ? def[n] : 0; skip(p); const bool b = *p == '('; if (b) p++; skip(p); n.clear(); while (word(*p)) n += *p++; if (b) p++; return (int)def.count(n);
+    }
+    void add(const std::string& file) {
+        const std::string mine = joinPath(WEB, "glsl/" + file); std::string s = slurp(fileExists(mine) ? mine : joinPath(I2M_ROOT, "engine/gfx/shaders/" + file)); if (file == "material.glsl") s.resize(s.find("\nSurf evalSurf(")); s = bare(s);      // build.sh 也是切在這裡
+        struct If { bool on, done; }; std::vector<If> st; auto live = [&] { for (auto& i : st) if (!i.on) return false; return true; }; size_t i = 0;
+        while (i < s.size()) {
+            size_t e = s.find('\n', i); std::string l = s.substr(i, e - i); i = e + 1; const size_t a = l.find_first_not_of(' '); if (a == std::string::npos) continue; if (l[a] != '#') { if (live()) out += l + "\n"; continue; } std::string k, r = l.substr(a + 1); { size_t q = 0; while (q < r.size() && r[q] == ' ') q++; size_t z = q; while (z < r.size() && word(r[z])) z++; k = r.substr(q, z - q); r = z < r.size() ? r.substr(z + 1) : ""; }
+            const auto w = words(r); if (k == "if") st.push_back({value(r) != 0, false}); else if (k == "ifdef" || k == "ifndef") st.push_back({(def.count(w[0]) > 0) == (k == "ifdef"), false}); else if (k == "else" || k == "elif") { If& t = st.back(); t.done = t.done || t.on; t.on = !t.done && (k == "else" || value(r)); } else if (k == "endif") st.pop_back();
+            else if (!live()) continue; else if (k == "include") { const std::string f = between(r, "\"", "\""); if (seen.insert(f).second) add(f); } else if (k == "define") { def[w[0]] = w.size() > 1 ? atoi(w[1].c_str()) : 0; out += r + "\n"; }
+        }
+        CHECK(st.empty(), "%s 的 #if 和 #endif 沒有成對", file.c_str());
+    }
+};
+struct Uni1 { std::string type, name; };
+std::vector<Uni1> uniforms(const std::string& s) {                            // 宣告而且真的用到的
+    std::vector<Uni1> v; std::map<std::string, int> n; for (auto& w : words(s)) n[w]++; for (size_t i = 0; (i = s.find("uniform ", i)) != std::string::npos;) { i += 8; const size_t e = s.find_first_of(";{", i); if (e == std::string::npos || s[e] == '{') continue; std::string t = s.substr(i, e - i); for (size_t b; (b = t.find('[')) != std::string::npos;) t.erase(b, t.find(']') - b + 1); auto w = words(t); if (w[0] == "highp" || w[0] == "mediump" || w[0] == "lowp") w.erase(w.begin()); for (size_t k = 1; k < w.size(); k++) if (n[w[k]] > 1) v.push_back({w[0], w[k]}); } return v;
+}
+int smp(const std::string& n) { for (auto& s : SMP) if (n == s.name) return s.n; return -1; }
+int uni(const std::string& n) { for (auto& u : UNI) if (n == u.name) return u.n; return -1; }
+struct Field { std::string name; int bytes; };
+std::vector<Field> fields(const std::string& body, std::map<std::string, int> size) {      // 「型別 名字[幾個], 名字;」→ 每一個佔多少
+    std::vector<Field> v; for (size_t i = 0; i < body.size();) { const size_t e = body.find(';', i); if (e == std::string::npos) break; const std::string t = body.substr(i, e - i); i = e + 1; const auto w = words(t); if (w.empty()) continue; int one = 0; std::string n; size_t k = t.find(w[0]) + w[0].size(); CHECK(size.count(w[0]), "不認得 %s", w[0].c_str());
+        while (k < t.size()) { while (k < t.size() && !word(t[k])) k++; n.clear(); while (k < t.size() && word(t[k])) n += t[k++]; if (n.empty()) break; one = size[w[0]]; while (k < t.size() && t[k] == '[') { one *= atoi(t.c_str() + k + 1); k = t.find(']', k) + 1; } v.push_back({n, one}); } } return v;
+}
+std::string low(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
+
+// 平的地、一個鏡頭：夠讓播放器動起來
+struct Try { Land land; Player P; f64 now = 0; int fine = 0; Try() { land.grid[0] = {{-10, -10}, 1, {0.5, 1.5, 0}, {21, 4, 21}}; land.floor.assign(21 * 21, 0.5f); P.land = &land; P.first = lookAt(D3(0, 2, 5), D3(0, 1, 0), 40, 1); P.first.focus = 5; P.first.lens = 0.01; P.seconds = 10; P.shots = {{0, 4}, {4, 10}}; P.layout(1280, 720, 1, 800); P.begin(0); } int run(int n, f64 ms = 1000 / 60.0) { int r = 0; for (int i = 0; i < n; i++) { now += ms; P.clock(now); r = P.tick(now, fine); fine = P.fine ? fine + r : 0; P.paint(); } return r; } };
+}  // namespace
+
+TEST(w_names, "引擎 著色器裡的名字都接得到，同一個程式的貼圖不會搶同一格") {
+    struct Pr { const char *vs, *fs; std::vector<std::vector<const char*>> d; }; std::vector<std::vector<const char*>> kinds, shapes; for (const char* k : {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"}) kinds.push_back({"KIND", k, "N", ""}); for (const char* k : {"LEAF7", "LEAF13", "LEAF2", "LEAF1", "PINNA", "STEM", "BLADE", "FUZZ"}) { shapes.push_back({k, "1", "N", ""}); shapes.push_back({k, "1", "SHADOW", "1"}); }
+    const char *V = "full.vert.glsl", *C = "clear.frag.glsl"; std::vector<Pr> all = {{"solid.vert.glsl", "solid.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", kinds}, {"cast.vert.glsl", "cast.frag.glsl", {{"KIND", "9", "LINING", "1", "N", ""}}}, {"plant.vert.glsl", "plant.frag.glsl", shapes}, {"cast.vert.glsl", "slab.frag.glsl", {{"SHADOW", "1", "SLAB", "1"}}}, {"hair.vert.glsl", "hair.frag.glsl", {{"N", ""}}}}; for (const char* v : {"solid.vert.glsl", "cast.vert.glsl", "hair.vert.glsl", "plant.vert.glsl"}) all.push_back({v, "none.frag.glsl", {{"SHADOW", "1", "LEAF2", "1"}}});
+    for (const char* k : {"TINT", "SOLID", "BACK", "ADD"}) { all.push_back({"solid.vert.glsl", C, {{"KIND", "18", "N", "", k, "1"}}}); all.push_back({"cast.vert.glsl", C, {{"MOVING", "1", "N", "", k, "1"}}}); } for (const char* f : {"ao", "far", "fog", "light", "taa", "acc", "dofa", "doft", "dofg", "dofu", "down", "up", "post", "probe", "env", "noise", "fill", "under", "glow", "hairpt"}) all.push_back({V, strdup((std::string(f) + ".frag.glsl").c_str()), {{"N", "", "FOG_DIV", "4", "FOG_N", "16"}}});
+    std::set<std::string> have; int programs = 0; size_t most = 0; for (auto& p : all) for (auto& d : p.d) for (int rich = 0; rich < 2; rich++) {
+        std::map<std::string, int> def; bool shadow = false; for (size_t i = 0; i < d.size(); i += 2) { if (std::string(d[i]) == "N") { if (rich) { def["GLOSS"] = 1; def["LAMPS"] = 1; def["STEPS"] = 22; def["ENVN"] = 12; } } else def[d[i]] = atoi(d[i + 1]); shadow |= std::string(d[i]) == "SHADOW"; } if (rich && shadow) continue; programs++; std::map<int, std::string> at; std::string what = std::string(p.vs) + "＋" + p.fs; for (auto& q : def) what += " " + q.first + "=" + std::to_string(q.second);
+        for (const char* f : {p.vs, p.fs}) { have.insert(f); Glsl g; g.def = def; g.add(f); size_t n = 0; for (auto& u : uniforms(g.out)) { if (u.type.find("sampler") != std::string::npos) { n++; const int s = smp(u.name); CHECK(s >= 0, "%s 用到 %s，names.h 裡沒有：會讀到別張貼圖", what.c_str(), u.name.c_str()); auto& o = at[s]; CHECK(o.empty() || o == u.name, "%s：%s 和 %s 都插在第 %d 格", what.c_str(), o.c_str(), u.name.c_str(), s); o = u.name; } else { static const std::map<std::string, int> N{{"float", 1}, {"vec2", 2}, {"vec3", 3}, {"vec4", 4}}; const int k = uni(u.name), w = N.count(u.type) ? N.at(u.type) : -1; CHECK(k == w || (u.name == "uGlow" && k == 0), "%s 用到 %s %s，names.h 寫的是 %d 個數（-1：沒有這個名字）", what.c_str(), u.type.c_str(), u.name.c_str(), k); } } CHECK(n <= 16, "%s 的 %s 要 %zu 張貼圖：手機最多 16 張", what.c_str(), f, n); most = mmax(most, n); }
+    }
+    for (auto& e : std::filesystem::directory_iterator(joinPath(WEB, "glsl"))) { const std::string n = e.path().filename().string(); if (n.find(".frag.") != std::string::npos || n.find(".vert.") != std::string::npos) CHECK(have.count(n), "%s 沒有檢查到：把它加進上面的清單", n.c_str()); } LOG("    %d 種程式，一個著色器最多 %zu 張貼圖", programs, most);
+}
+
+TEST(w_layout, "引擎 每一格的數值和燈：著色器和 C++ 排得一樣") {
+    const std::string h = bare(slurp(joinPath(I2M_ROOT, "engine/web/render.h"))); const std::map<std::string, int> G{{"mat4", 64}, {"vec4", 16}, {"uvec4", 16}, {"LampU", 64}}, C{{"f32", 4}, {"u32", 4}, {"LampRow", 64}};
+    const auto a = fields(between(bare(slurp(joinPath(WEB, "glsl/frame.glsl"))), "uniform Frame {", "}"), G), b = fields(between(h, "struct Frame {", "}"), C); CHECK(a.size() == b.size() && a.size() > 20, "Frame：著色器 %zu 個、C++ %zu 個", a.size(), b.size());
+    for (size_t i = 0; i < mmin(a.size(), b.size()); i++) CHECK(a[i].bytes == b[i].bytes && low(a[i].name).find(low(b[i].name)) != std::string::npos, "Frame 第 %zu 個：著色器是 %s（%d 位元組），C++ 是 %s（%d）", i, a[i].name.c_str(), a[i].bytes, b[i].name.c_str(), b[i].bytes);
+    const std::string l = bare(slurp(joinPath(WEB, "glsl/lamps.glsl"))); const auto c = fields(between(l, "uniform Lamps {", "}"), G), d = fields(between(h, "struct Lights {", "}"), C); CHECK(c.size() == d.size() && c.size() == 5, "Lamps：著色器 %zu 個、C++ %zu 個", c.size(), d.size()); for (size_t i = 0; i < mmin(c.size(), d.size()); i++) CHECK(c[i].bytes == d[i].bytes && (c[i].name == "uLamp" ? d[i].name == "lamp" : tolower(c[i].name.back()) == d[i].name[0]), "Lamps 第 %zu 個：%s（%d）、%s（%d）", i, c[i].name.c_str(), c[i].bytes, d[i].name.c_str(), d[i].bytes);
+    const auto e = fields(between(l, "struct LampU {", "}"), G), f = fields(between(h, "struct LampRow {", "}"), C); CHECK(e.size() == 4 && f.size() == 4); for (size_t i = 0; i < mmin(e.size(), f.size()); i++) CHECK(e[i].name == f[i].name && e[i].bytes == f[i].bytes, "一盞燈的第 %zu 個：%s、%s", i, e[i].name.c_str(), f[i].name.c_str());
+}
+
+TEST(w_lists, "引擎 網頁直接讀的那幾塊記憶體：名字和次序兩邊一樣") {
+#define I2M_E(n) #n,
+    const std::vector<std::string> want = {I2M_PANEL(I2M_E)};
+#undef I2M_E
+    CHECK(words(between(slurp(joinPath(WEB, "engine.mjs")), "PANEL = \"", "\"")) == want, "engine.mjs 的 PANEL 和 player.h 的 I2M_PANEL 不一樣"); const std::string p = slurp(joinPath(WEB, "peek.mjs")), h = bare(slurp(joinPath(I2M_ROOT, "engine/web/render.h")));
+    std::vector<std::string> k; const std::string s = between(h, "struct Knobs {", "}"); { std::string n; for (size_t i = 0; i < s.size(); i++) if (s[i] == '=') { size_t e = i; while (e && !word(s[e - 1])) e--; size_t b = e; while (b && word(s[b - 1])) b--; k.push_back(s.substr(b, e - b)); } } std::vector<std::string> js = words(between(p, "I = spot(X, kn, \"", "\"")); for (auto& w : words(between(p, "D = spot(X, kn + 48, [", "]"))) js.push_back(w); CHECK(js == k && k.size() == 14, "peek.mjs 讀的開關和 render.h 的 Knobs 不一樣（%zu、%zu 個）", js.size(), k.size());
+    CHECK(words(between(p, "me = spot(X, X.me(), \"", "\"")).size() == sizeof(Me) / 8, "peek.mjs 的 me 和 player.h 的 Me 個數不一樣"); CHECK(words(between(p, "CAM = \"", "\"")).size() == 23);
+}
+
+TEST(w_along, "引擎 存好的鏡頭連起來播放，和 render --shots 算出來的是同一條路") {
+    std::vector<Key> K = {{1, {1, 1.5, 4}, {0, 1, 0}, 40, 0.01, 4, 1.2}, {2.5, {2, 1.2, 3}, {0.4, 1.1, -0.5}, 30, 0.02, 3, 1.4}, {3, {-1, 1.8, 3.5}, {0.2, 0.9, 0.3}, 55, 0, 6, 0.9}, {6, {-3, 0.8, 1}, {0, 1.4, 0}, 24, 0.03, 2.5, 1}}; Json d = Json::obj(), a = Json::arr(), s = Json::obj(), keys = Json::arr();
+    for (auto& k : K) { Json q = Json::obj(), at = Json::arr(), lk = Json::arr(); for (int i = 0; i < 3; i++) { at.push(Json(k.at[i])); lk.push(Json(k.look[i])); } q.set("t", Json(k.t)); q.set("at", at); q.set("look", lk); q.set("fov", Json(k.fov)); q.set("lens", Json(k.lens)); q.set("focus", Json(k.focus)); q.set("exposure", Json(k.exposure)); keys.push(q); }
+    s.set("name", Json("一")); s.set("from", Json(0.0)); s.set("to", Json(7.0)); s.set("keys", keys); a.push(s); d.set("title", Json("x")); d.set("duration", Json(7.0)); d.set("shots", a); Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    f64 far = 0, off = 0; for (f64 t = 0.5; t < 6.9; t += 0.13) { const Camera c = F.camera((f32)t); const Cam m = along(K, t); far = fmax(far, len(m.pos - D3(c.pos))); far = fmax(far, len(m.F - D3(c.fwd()))); off = fmax(off, fmax(fabs(m.fov - c.fovy), fmax(fabs(m.lens - c.lens), fmax(fabs(m.focus - c.focus), fabs(m.exposure - c.exposure))))); } CHECK(far < 2e-4 && off < 1e-3, "位置和方向最多差 %.5f、視角光圈對焦曝光最多差 %.5f", far, off);
+}
+
+TEST(w_play, "引擎 播放、倒轉、一格一格、拖時間軸、慢動作，播完從頭來") {
+    Try q; Player& P = q.P; q.run(60); CHECK(fabs(P.t - 1) < 0.02, "一秒走了 %.3f", P.t); P.nextSpeed(); q.run(60); CHECK(fabs(P.t - 1.5) < 0.03 && P.panel.speed == 0.5, "慢一半：%.3f", P.t); P.nextSpeed(); P.nextSpeed(); P.nextSpeed(); P.turnBack(); q.run(60); CHECK(fabs(P.t - 0.5) < 0.03 && P.panel.back == 1, "倒轉：%.3f", P.t); q.run(40); CHECK(P.t > 9.7 && P.t < 10, "倒過頭要接到最後：%.3f", P.t); P.turnBack(); q.run(30); CHECK(P.t < 0.4, "播完從頭來：%.3f", P.t);
+    P.seek(3); P.step(1); CHECK(!P.play && fabs(P.t - 73 / 24.0) < 1e-9, "進一格：%.4f", P.t); P.step(-1); P.step(-1); CHECK(fabs(P.t - 71 / 24.0) < 1e-9, "退兩格：%.4f", P.t); P.toggle(); P.scrub(0, 0.5); CHECK(!P.play); P.scrub(1, 0.8); q.run(5); CHECK(fabs(P.t - 8) < 1e-9, "拖著的時候時間不走：%.3f", P.t); P.scrub(2, 0); q.run(6); CHECK(P.play && P.t > 8.05 && P.panel.shot == 1, "放開接著播：%.3f、第 %.0f 個鏡頭", P.t, P.panel.shot); P.seek(99); CHECK(P.t == 10);
+}
+
+TEST(w_rest, "引擎 停下來會細修到最細然後不再畫；沒有人碰就自己暫停") {
+    Try q; Player& P = q.P; P.toggle(); CHECK(q.run(10) == 1 && !P.fine); q.run(400); CHECK(P.fine && q.fine >= 256 && q.fine < 262 && q.run(5) == 0, "細修了 %d 次", q.fine); CHECK((f64)P.rw * P.rh > 1280 * 720 * 0.94, "停下來要算到最大：%d×%d", P.rw, P.rh); P.seek(5); CHECK(q.run(1) == 1 && !P.fine, "一動就要重畫");
+    Try r; Player& Q = r.P; Q.rest = 5; r.run(290); CHECK(Q.play); r.run(20); CHECK(!Q.play && Q.say == SAY_REST, "五秒沒有人碰：%s", Q.play ? "還在播" : "停了"); r.run(900); CHECK(Q.say == SAY_REST, "這句話要留到有人回來"); Q.wake(); r.run(400); CHECK(Q.say == SAY_NOTHING && !Q.play); Q.rest = 0; Q.toggle(); r.run(3000); CHECK(Q.play, "0 是不停"); Try s; s.P.rest = 5; for (int i = 0; i < 30; i++) { s.run(30); s.P.wake(); } CHECK(s.P.play, "有人在動就不停");
+}
+
+TEST(w_walk, "引擎 走路、飛、拖曳、點一下、鏡頭設定、存好的鏡頭") {
+    Try q; Player& P = q.P; q.run(5); P.go(GO_WALK); q.run(1); CHECK(fabs(P.seen.pos.y - 2) < 0.02 && P.say == SAY_WALK, "從影片的高度開始：%.3f", P.seen.pos.y); q.run(60); CHECK(fabs(P.seen.pos.y - (0.5 + EYE)) < 1e-3, "眼睛離地 %.3f", P.seen.pos.y - 0.5); const D3 a = P.seen.pos; P.key(HK_FORTH, true); q.run(60); P.key(HK_FORTH, false); const D3 b = P.seen.pos; CHECK(b.z < a.z - 1.2 && b.z > a.z - 1.6 && fabs(b.x - a.x) < 1e-6, "一秒往前走 %.2f 公尺", a.z - b.z); P.key(HK_FORTH | HK_FAST, true); q.run(60); P.letGo(); CHECK(b.z - P.seen.pos.z > 3, "跑：%.2f", b.z - P.seen.pos.z); q.run(90); const D3 c = P.seen.pos; q.run(10); CHECK(P.seen.pos == c, "放開要停得住");
+    P.go(GO_FLY); P.key(HK_UP, true); q.run(60); P.letGo(); CHECK(P.seen.pos.y > c.y + 1.5); P.go(GO_FILM); const f64 no[3] = {}; P.down(1, 100, 100, true, no); P.up(1, true, 0.5, 0.5); CHECK(!P.play && P.mode == GO_FILM, "點一下暫停"); P.down(1, 100, 100, true, no); P.drag(1, 140, 100); CHECK(P.mode == GO_FLY && P.say == SAY_HANDS, "拖曳：鏡頭交給人"); P.up(1, true, 0.5, 0.5); CHECK(!P.play);
+    P.go(GO_FILM); q.run(1); P.open(1); P.dial(0, 50); P.dial(1, 0); q.run(1); CHECK(fabs(mmOf(P.seen.fov0) - sqrt(14 * 200.0)) < 0.01 && P.seen.lens == 0 && P.panel.own == 3, "%.1f mm、光圈 %.4f", mmOf(P.seen.fov0), P.seen.lens); P.reset(); q.run(1); CHECK(fabs(P.seen.fov0 - 40) < 1e-9 && P.panel.own == 0); for (f64 mm : {24.0, 50.0, 85.0}) CHECK(fabs(mmOf(fovOf(mm)) - mm) < 1e-9); { Cam l; l.fov = fovOf(50); l.lens = lensOf(50, 2.8); CHECK(fabs(stopOf(l) - 2.8) < 1e-9); }
+    P.seek(2); q.run(1); const Key k1 = P.here(); P.go(GO_FLY); P.look(200, 0, 1); P.seek(5); q.run(1); const Key k2 = P.here(); P.run({k1, k2}); q.run(1); CHECK(P.say == SAY_TRACK && P.play && fabs(P.t - 2) < 0.05); q.run(200); CHECK(P.t >= 2 && P.t <= 5, "只在這一段裡繞：%.2f", P.t); P.recall(k2); q.run(1); CHECK(len(P.seen.pos - k2.at) < 1e-9 && len(P.seen.F - norm(k2.look - k2.at)) < 1e-9 && P.t == 5 && !P.play, "回到存好的那一個");
+}
+
+TEST(w_files, "引擎 一個檔放得下，頁面要的程式都會打包") {
+    const std::string gz = slurp(joinPath(WEB, "engine.wasm.gz")), pack = slurp(joinPath(I2M_ROOT, "cli/pack.cpp")), html = slurp(joinPath(WEB, "walk.html")); CHECK(gz.size() > 100000 && gz.size() <= 350 * 1024, "engine.wasm.gz 有 %zu 位元組，說好最多 350 KB", gz.size()); CHECK(html.find("fetch(\"./app/ENGINE_FILE\")") != std::string::npos && html.find("open({ early })") != std::string::npos, "walk.html 要一打開就去拿引擎；檔名打包時換成帶雜湊的");
+    std::vector<std::string> todo = {"walk.mjs"}; std::set<std::string> done; while (!todo.empty()) { const std::string f = todo.back(); todo.pop_back(); if (!done.insert(f).second) continue; CHECK(pack.find("\"" + f + "\"") != std::string::npos, "pack 沒有帶 %s", f.c_str()); CHECK(html.find("modulepreload\" href=\"./app/" + f) != std::string::npos, "walk.html 沒有先拿 %s", f.c_str()); const std::string s = slurp(joinPath(WEB, f)); for (size_t i = 0; (i = s.find("from \"./", i)) != std::string::npos;) { i += 8; todo.push_back(s.substr(i, s.find('"', i) - i)); } } CHECK(done.size() >= 4);
+    CHECK(slurp(joinPath(WEB, "walk.mjs")).find("eval(") == std::string::npos);
+}

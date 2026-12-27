@@ -11,7 +11,7 @@
 | | |
 |---|---|
 | `index.html` | 大廳和放映在同一頁。放映的部分整段取自引擎的 `web/live/walk.html` |
-| `app/` | 播放引擎。平台不收 `.wasm`，所以壓縮後用文字放在 `live.wasm.gz.js` |
+| `app/` | 播放引擎。平台不收 `.wasm`，所以壓縮後用文字放在 `engine.js` |
 | `room/main.mjs` | 進場、分享連結、放映時多的按鈕、連線狀況 |
 | `room/net.mjs` | 和 `server.js` 說話：限速、逾時、斷線重來 |
 | `room/pieces.mjs` | 把場景的一包一包收回來，核對雜湊 |
