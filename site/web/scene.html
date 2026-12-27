@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head>{{{head}}}<link rel="stylesheet" href="{{css}}">
 <script type="application/json" id="i2m-site">{{{config}}}</script>
-<script>const early = JSON.parse(document.getElementById("i2m-site").textContent); early.wasm = fetch(early.engine); early.box = new Map(early.first.map((h) => [h, fetch("/p/" + h)]));</script>
+<script>const early = JSON.parse(document.getElementById("i2m-site").textContent); early.wasm = fetch(early.engine); early.box = new Map(early.first.map((h) => [h, fetch("/p/" + h)])); for (const p of [early.wasm, ...early.box.values()]) p.catch(() => {});</script>
 {{{preload}}}</head><body class="busy">
 <!--walk-->
 <nav id="site"><a class="box" href="/" aria-label="所有場景"><svg viewBox="0 0 20 20"><path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z"/></svg><span>所有場景</span></a><button id="cover" class="box" hidden>設成封面</button><button id="give" class="box" aria-expanded="false" aria-controls="share"><svg viewBox="0 0 20 20"><path d="M10 2l5 5h-4v7H9V7H5zM3 11h2v5h10v-5h2v7H3z"/></svg><span>分享</span></button></nav>

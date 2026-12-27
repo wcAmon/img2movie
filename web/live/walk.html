@@ -2,7 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <title>走進場景</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>const early = { engine: fetch("./app/ENGINE_FILE"), list: fetch("data/scene.json") };</script><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs">
+<script>const early = { file: "./app/ENGINE_FILE", engine: fetch("./app/ENGINE_FILE"), list: fetch("data/scene.json") }; for (const k of ["engine", "list"]) early[k].catch(() => {});</script><link rel="modulepreload" href="./app/walk.mjs"><link rel="modulepreload" href="./app/peek.mjs"><link rel="modulepreload" href="./app/engine.mjs"><link rel="modulepreload" href="./app/gl.mjs">
 <style>
 :root { color-scheme: dark; --ink: #f5f1e9; --dim: #c4beb1; --key: #c9432c; --hot: #ff9079; --face: rgba(24, 23, 21, .82); --line: rgba(255, 255, 255, .15); --gap: 8px; --edge: max(12px, env(safe-area-inset-left)) }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent }

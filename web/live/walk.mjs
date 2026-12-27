@@ -2,7 +2,7 @@
 // 鏡頭在哪、時間多少、怎麼畫都在 WASM 裡（engine/web/player.cpp、render.cpp）
 //   open({ files, from, at, store, again, keep, save, place })：引擎檔和場景從哪裡拿、鏡頭和圖片存到哪裡、怎麼重新載入都可以換掉，同一頁就能放進別的網站；at：從第幾秒開始（人物收齊的時候也回到這一秒）
 //   place：{ get(), put(v) }，這一頁停在哪裡（時間、看法、鏡頭）記在哪裡。重新整理、畫面被系統收走之後回到同一個地方；get 回傳 null 就從頭開始
-//   early：{ engine, list }，網頁一打開就先去拿的那兩個 fetch（walk.html）。不用 <link rel="preload">：WebKit 會再抓一次
+//   early：{ engine, list, file }，網頁一打開就先去拿的那兩個 fetch，和引擎檔的名字（walk.html）。不用 <link rel="preload">：WebKit 會再抓一次
 import { boot, fromWeb } from "./engine.mjs"; import { peek } from "./peek.mjs";
 
 const $ = (s) => document.querySelector(s), show = (s, on) => { $(s).hidden = !on; }, make = (tag, more = {}) => Object.assign(document.createElement(tag), more), touch = matchMedia("(pointer: coarse)").matches, calmly = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,9 +21,10 @@ export async function folder(url = "cameras") {
 }
 // 記在這個分頁裡；從別的網頁點進來的是新的一次，不算
 const inTab = () => { const K = "i2m:here:" + location.pathname, how = (performance.getEntriesByType("navigation")[0] || {}).type; return { get: () => { try { return how === "reload" || how === "back_forward" ? JSON.parse(sessionStorage.getItem(K)) : null; } catch { return null; } }, put: (v) => { try { sessionStorage.setItem(K, JSON.stringify(v)); } catch {} } }; };
+const first = (a, b) => { let n = 0; return () => n++ ? b() : a(); };      // 第一次用已經在路上的那一個；斷網以後再來就重新拿
 const download = (blob, name) => { const a = make("a", { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
-export async function open({ early = {}, files = { engine: () => early.engine }, from = fromWeb("data/", early.list), at: at0 = 0, store = undefined, again = () => location.reload(), keep = null, save = download, place = inTab() } = {}) {
+export async function open({ early = {}, files = { engine: first(() => early.engine, () => fetch(early.file)) }, from = { ...fromWeb("data/"), list: first(fromWeb("data/", early.list).list, fromWeb("data/").list) }, at: at0 = 0, store = undefined, again = () => location.reload(), keep = null, save = download, place = inTab() } = {}) {
   const cv = $("canvas"), opt = new URLSearchParams(location.search), was = place.get(), back = was && was.key ? was : null; let E = null, lost = false, began = false, rejoin = null, last = "", hurt = was && was.lost || [];
   const fail = (why, more) => { show("#fail", true); $("#why").textContent = why; $("#more").textContent = more; lost = true; }; $("#again").addEventListener("click", again);
   const nums = (at, n) => new Float64Array(E.X.memory.buffer, at, n), VIEW = 11, BODY = 21;      // 引擎裡的兩排數字：現在的鏡頭（player.h 的 Key）、自己走的時候的樣子（Me）
@@ -33,10 +34,13 @@ export async function open({ early = {}, files = { engine: () => early.engine },
     e.preventDefault(); const t = Date.now(), tired = (hurt = [...hurt.filter((x) => t - x < 180000), t]).length > 2; stay(); fail("畫面被系統收走了", tired ? "顯示卡太忙或記憶體不夠。把其他分頁和程式關掉一些，再按下面的按鈕，會回到同一個地方。" : "正在重新載入，會回到同一個地方。"); if (tired) return;
     const go = () => { if (document.visibilityState === "visible") again(); }; setTimeout(go, 700); document.addEventListener("visibilitychange", go);
   });
+  // 網路斷了就等，接上自己繼續（引擎自己只試四次，三秒就放棄）。別的錯照樣往外丟
+  const cutOff = (e) => /failed to fetch|load failed|network ?error|connection was lost|internet connection/i.test(String(e && e.message || e)); let line = null; const online = () => line ||= new Promise((r) => addEventListener("online", () => { line = null; r(); }, { once: true }));
+  const wait = (get) => async (...a) => { for (let k = 0; ; k++) try { return await get(...a); } catch (e) { if (!cutOff(e) && navigator.onLine) throw e; if (k) $(E ? "#net" : "#say").textContent = "網路斷了，接上就會自己繼續"; await Promise.race([online(), new Promise((r) => setTimeout(r, Math.min(6000, 400 << k)))]); } };
   try {
-    show("#slow", !isSecureContext && /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent)); const list = async () => { const m = await from.list(); document.title = m.title || "走進場景"; for (const s of ["#title", "#big"]) $(s).textContent = document.title; return m; };
-    E = await boot(cv, { files, from: { ...from, list }, quality: opt.get("q") || (touch ? "low" : "high"), touch, still: calmly || opt.get("play") === "0", on: (what, k) => { $("#say").textContent = `${what}　${Math.round((k || 0) * 100)}%`; $(".bar i").style.transform = `scaleX(${Math.max(0.03, k || 0)})`; } });
-  } catch (e) { console.error(e); fail("打不開這個場景", String(e && e.message || e)); throw e; }
+    show("#slow", !isSecureContext && /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent)); const list = async () => { const m = await wait(from.list)(); document.title = m.title || "走進場景"; for (const s of ["#title", "#big"]) $(s).textContent = document.title; return m; };
+    E = await boot(cv, { files: { engine: wait(files.engine) }, from: { list, piece: wait(from.piece) }, quality: opt.get("q") || (touch ? "low" : "high"), touch, still: calmly || opt.get("play") === "0", on: (what, k) => { $("#say").textContent = `${what}　${Math.round((k || 0) * 100)}%`; $(".bar i").style.transform = `scaleX(${Math.max(0.03, k || 0)})`; } });
+  } catch (e) { console.error(e); if (!lost) fail(cutOff(e) ? "網路斷了" : "打不開這個場景", cutOff(e) ? "接上就會自己重新載入。" : String(e && e.message || e)); if (cutOff(e)) { await new Promise((r) => setTimeout(r, 1500)); await wait(files.engine)(); again(); } throw e; }
   const { X, P, M } = E, people = []; for (let i = 0, a; (a = X.actor(i)) >= 0; i++) people.push(M.actors[a].name);
 
   // ── 引擎說哪些東西變了，就改哪些（player.h 的 Paint）──
@@ -92,7 +96,7 @@ export async function open({ early = {}, files = { engine: () => early.engine },
   $("#shot").addEventListener("click", () => { X.again(); const name = `${M.title || "場景"} ${stamp(P.t).replace(":", "分")}秒.png`; cv.toBlob((b) => save(b, name), "image/png"); });
 
   // ── 開場：第一眼的畫面已經可以看；人物和細的石頭在背後繼續收 ──
-  const net = (n, all) => { $("#net").textContent = n < all ? `細節還在路上 ${Math.round(n / all * 100)}%` : ""; }, sorry = (e) => { $("#net").textContent = "有些東西沒有載到：" + (e.message || e); }; net(E.got, E.all); E.more = net; E.fail = sorry; if (E.broken) sorry(E.broken); E.done.then(() => { $("#net").textContent = ""; });
+  const net = (n, all) => { if (!E.broken) $("#net").textContent = n < all ? `細節還在路上 ${Math.round(n / all * 100)}%` : ""; }, sorry = (e) => { $("#net").textContent = `有些東西沒有載到，重新整理再試一次（${e.message || e}）`; }; net(E.got, E.all); E.more = net; E.fail = sorry; if (E.broken) sorry(E.broken); E.done.then(() => { $("#net").textContent = ""; });
   const frame = (t) => { if (lost) return; requestAnimationFrame(frame); if (rejoin) rejoin(); const b = X.frame(t); began = true; if (b) paint(b); };
   layout(); listing(); X.start(Math.min(back ? back.t : +opt.get("t") || at0, Math.max(0, M.seconds - 0.05)), +(opt.get("rest") ?? 10) * 60, back ? 0 : Math.max(0, ASK.indexOf(opt.get("m"))));      // ?rest=幾分鐘：沒有人碰就自己暫停；0：不停
   if (back) {                                                                  // 回到剛才的地方。繞著人看要等人物到了才行：先把鏡頭擺在一樣的位置，到了再接上去
