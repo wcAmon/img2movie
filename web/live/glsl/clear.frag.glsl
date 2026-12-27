@@ -44,7 +44,7 @@ void main() {
     f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
 #endif
 #ifdef INDOOR
-    { vec3 Q = P + n * 0.2, R = reflect(-V, N); envIn = vec4(min(lrad(lvol(Q, rnd), R), lrad(lvol(Q + R * 0.7, rnd), R)), toSky(Q, n, R, rnd)); envOut = sat((lopen(Q, rnd) - 0.06) / max(0.02, 0.22 + 0.22 * n.y)); envJit = 0.2 * (1.0 - envOut); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡。門口那一點混著外面的亮光，所以再看往反射方向進去 70 公分的地方，取比較暗的
+    { vec3 Q = P + n * 0.2, R = reflect(-V, N); envIn = vec4(min(lrad(lvol(Q, rnd), R), lrad(lvol(Q + R * 0.7, rnd), R)), toSky(Q, n, R, rnd)); envOut = sat((lopen(Q, rnd) - 0.06) / max(0.02, 0.22 + 0.22 * n.y)); envJit = 0.25 * sat(2.5 - 2.5 * envOut); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡。門口那一點混著外面的亮光，所以再看往反射方向進去 70 公分的地方，取比較暗的
 #endif
     float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
     Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, false);
