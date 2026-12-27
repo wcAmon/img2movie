@@ -39,7 +39,7 @@ bool webFiles(const std::string& out, std::string* err) {
 }
 
 // 伺服器的原始碼：帶著走，搬到別種電腦可以在那裡編
-const char* SOURCES[] = {"engine/core/base.h", "engine/core/base.cpp", "engine/core/math.h", "engine/core/json.h", "engine/core/json.cpp", "engine/net/http.h", "engine/net/http.cpp", "engine/live/parcel.h", "engine/live/parcel.cpp",
+const char* SOURCES[] = {"engine/core/base.h", "engine/core/base.cpp", "engine/core/math.h", "engine/core/json.h", "engine/core/json.cpp", "engine/net/http.h", "engine/net/http.cpp", "engine/live/format.h", "engine/live/parcel.h", "engine/live/parcel.cpp",
     "site/main.cpp", "site/app.h", "site/app.cpp", "site/store.h", "site/store.cpp", "site/auth.h", "site/auth.cpp", "site/files.h", "site/files.cpp", "site/sqlite.c", "third_party/sqlite/sqlite3.c", "third_party/sqlite/sqlite3.h", "third_party/sqlite/README.md"};
 
 }  // namespace
