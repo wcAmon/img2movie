@@ -7,6 +7,7 @@ uniform float uMat;
 uniform vec4 uSlab; out float vY;                                            // 從正上方看（under.frag.glsl 用的）
 #endif
 #ifndef SHADOW
+invariant gl_Position;                                                        // 先畫深度的那一遍（castz.frag.glsl）和上色的那一遍，位置要算得一個位元都不差
 uniform highp sampler2D tBone0, tLit; uniform highp usampler2D tMove0; uniform vec3 uBack;      // 上一格；身上的光（一點一格）；布的背面從第幾格開始、這個角色站在哪（x、z）
 out vec3 vE, vF;
 vec3 lit(int i) { return texelFetch(tLit, ivec2(i & 2047, i >> 11), 0).rgb; }
