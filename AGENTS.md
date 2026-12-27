@@ -92,7 +92,9 @@ img2movie export scene film.json                         # 裝成一個檔；exp
   { "box": [0.05, 0.72, 0.05], "at": [0.55, 0.36, 0.3], "mirror": "xz" } ] }
 ```
 
-`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面，`tube` 做管線。
+`mirror` 做對稱，`repeat` 做重複（直線、格子、環形），`lathe` 做瓶子柱子，`extrude` 做剖面（`holes` 挖洞），`tube` 做管線，`text` 做立體的字（`{ "text": "電影院", "size": 0.8 }`，字型自己找）。
+
+海報、價目表、照片：`{ "make": "picture", "image": "海報.jpg", "size": 0.6 }`。字和海報的欄位在 [`pieces.md`](docs/skills/scene/pieces.md)〈招牌和文字〉〈海報和印刷品〉。
 
 ### 擺放
 

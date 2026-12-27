@@ -7,6 +7,7 @@
 | 想做 | 抄哪裡 |
 |---|---|
 | 桌子、花瓶、小鳥、房子、路燈、輪子、水池 | `examples/objects` |
+| 招牌、直招、弧形的字、海報、價目表 | `examples/signs` |
 | 夜景、燈泡、聚光燈 | `examples/night` |
 | 玻璃、水、透光的東西 | `examples/water-glass` |
 | 車（會轉的輪子）、風車、會開的門 | `examples/vehicles` |
@@ -42,7 +43,8 @@
 | `tube` | `[[點],[點],…]` ＋ `r`（可以寫一串，沿線變粗細）：水管、繩子、把手、樹枝。自動變平滑，要折角寫 `"smooth": false` |
 | `torus` | `[大半徑, 小半徑]`，平躺；立起來寫 `"turn": [0, 0, 90]` |
 | `lathe` | `[[半徑, 高],…]` 由下往上繞一圈：花瓶、碗、柱子、燈罩。`"smooth": true` 變圓滑，`sides` 是幾邊形（8 就是八角的傘） |
-| `extrude` | `[[x, y],…]` 的輪廓往前後拉出 `depth`：屋頂、招牌、齒輪、階梯的側面 |
+| `extrude` | `[[x, y],…]` 的輪廓往前後拉出 `depth`：屋頂、招牌、齒輪、階梯的側面。中間要挖空寫 `"holes": [[[x, y],…],…]`：木框、窗框、墊圈 |
+| `text` | 立體的字，見〈招牌和文字〉 |
 | `sheet` | `[寬, 深]` 一張平躺的紙：水面、地毯 |
 
 每個零件都可以寫 `at`、`turn`（度，`[x,y,z]`）、`scale`、`material`、`color`、`mirror`（`"x"`、`"z"`、`"xz"`：以模型的中心左右、前後對稱）、`repeat`（`{ "count": 5, "step": [0.3, 0, 0], "turn": 0 }` 排成一排，`{ "ring": 12, "radius": 0.5 }` 排成一圈）、`noise`（`{ "amp": 0.01, "size": 0.2 }` 表面凹凸）。
@@ -98,6 +100,51 @@
 
 最後那片看不見的平板是給腳踩的：石頭一塊塊高高低低，直接踩上去膝蓋會一直彎著。
 
+## 招牌和文字
+
+```jsonc
+"models": {
+  "招牌": { "make": "shape", "parts": [                                       // 背面在 z = 0（貼牆），正面朝 −Z
+    { "box": [3.1, 1.06, 0.08], "at": [0, 0, -0.04], "color": "#efe3c8" },
+    { "extrude": [[-1.65, -0.63], [1.65, -0.63], [1.65, 0.63], [-1.65, 0.63]], "holes": [[[-1.53, -0.51], [1.53, -0.51], [1.53, 0.51], [-1.53, 0.51]]],
+      "depth": 0.16, "round": 0.012, "at": [0, 0, -0.08], "material": "wood" },     // 木框：中間挖空的板子
+    { "text": "電影院", "size": 0.78, "depth": 0.06, "gap": 0.1, "at": [0, 0, -0.08], "color": "#b3161b" } ] },      // 字的背面貼在底板上
+  "直招": { "make": "shape", "parts": [ { "box": [0.5, 2.3, 0.09], "at": [0, 0, -0.045], "color": "#1f4a3a" },
+    { "text": "老街茶行", "vertical": true, "size": 0.4, "gap": 0.1, "at": [0, 0, -0.09], "font": "明體", "color": "#f2d98a" } ] },
+  "霓虹": { "make": "shape", "parts": [ { "text": "OPEN\n24H", "size": 0.12, "depth": 0.015, "material": "light", "color": "#ff5a7a" } ] }
+},
+"place": [ { "model": "招牌", "at": [0, 3.4, 0], "turn": 180 }, { "model": "直招", "at": [-2.8, 2.6, 0], "turn": 180 }, { "model": "霓虹", "at": [2.4, 2.2, 0], "turn": 180 } ]      // 牆面朝 +Z：轉 180 度
+```
+
+| `text` 的欄位 | |
+|---|---|
+| `size` | 字高（公尺）。有中文：一個字的方框；只有英文、數字：大寫字母的高度 |
+| `depth`、`round` | 多厚（預設是字高的 6%，最多 5 公分；寫 0 是 1.5 公釐的薄字）、稜磨掉多少 |
+| `font` | 不寫就挑一個字都有的。可以寫名字（`"Songti TC Bold"`）、通稱（黑體、明體、楷體、圓體），或影片資料夾裡的檔案（`"fonts/店招.ttf"`）。這台電腦有哪些：`./build/img2movie list fonts` |
+| `gap`、`line`、`align` | 多留的字距、行距、對齊（`center`、`left`、`right`；直排 `top`、`bottom`）。`at` 是整塊字的中央；靠左就是左緣 |
+| `vertical`、`arc` | 直排，由右往左；排成彎幾度的弧（中間高，負的是中間低） |
+
+- **字反了、看不到**：字面朝 −Z，和人物一樣。牆朝 +Z 就在 `place` 寫 `"turn": 180`。
+- **換一台電腦，字變了**：字型是那台電腦的。把字型檔放進影片資料夾、`font` 寫檔名（要公開的專案先看它的授權）。`check` 會印出每段字用了哪個檔案；打包後的場景裡只有形狀，看的人不需要字型。
+- **刻進去**：改用 `sculpt`，字加 `"op": "cut"`，`at` 往板子裡推到要刻的深度。
+
+## 海報和印刷品
+
+```jsonc
+"models": {
+  "海報": { "make": "picture", "image": "../signs/poster.jpg", "size": 0.8, "curl": 0.03 },      // 從影片資料夾算起的 JPG、PNG。只寫寬，高照圖的比例；紙角離牆最多 3 公分
+  "票價表": { "make": "picture", "image": "../signs/prices.jpg", "size": 0.5, "frame": { "width": 0.035, "material": "wood" } },
+  "月亮": { "make": "picture", "image": "../signs/poster.jpg", "crop": [0.4, 0.1, 0.9, 0.4], "size": [0.6, 0.54], "material": "canvas", "thick": 0.025 }     // 只用圖的一塊：[左, 上, 右, 下]，0–1 或像素
+},
+"place": [ { "model": "海報", "at": [-1.35, 1.55, 0], "turn": 180 }, { "model": "票價表", "at": [1.55, 1.5, 0], "turn": 180 }, { "model": "月亮", "at": [0.2, 1.6, 0], "turn": 180 } ]
+```
+
+正面朝 −Z、背面貼牆，和招牌一樣。`material`：`paper`（預設）、`canvas` 畫布、`paint` 漆在牆上、`light` 燈箱。`thick` 預設 3 公釐。
+
+- **小字糊掉**：圖太小。長邊至少 1000 像素；一公尺外，印出來不到 8 公釐高的字本來就看不清楚。
+- **圖被拉扁**：`check` 會提醒比例不對；只寫寬，或用 `crop` 切掉多的。
+- **檔案**：顏色存在頂點上，花的地方密、平的地方疏。一般的海報打包後 20–40 KB，照片最多約 100 KB。貼很多張、或在很遠的地方，寫 `"detail": 300`（長邊分幾格，預設最多 1200）會更小。
+
 ## 現成的
 
 - **石頭、牆、柱子、石階**：`rock`（`size`、`cut` 0 天然 1 方石）、`wall`（`length` 或折線 `path`、`height`、`thick`、`openings` 拱和窗洞、`ruin` 殘破）、`column`（`capital`：corinthian、tuscan、none）、`stairs`（`steps`、`width`、`rise`、`run`；從 z=0 往 −Z 走上去）。都有 `moss`（青苔 0–1）、`seed`。
@@ -110,7 +157,7 @@
 
 | | |
 |---|---|
-| 白底，寫什麼顏色就是什麼 | paint（漆）、plastic、ceramic、cotton、cloth、felt、knit、silk、denim |
+| 白底，寫什麼顏色就是什麼 | paint（漆）、paper、canvas、plastic、ceramic、cotton、cloth、felt、knit、silk、denim |
 | 本來就有顏色和花紋；零件的 `color` 會**再乘上去**變暗 | wood、planks、stone、brick、tiles、plaster、concrete、asphalt、leather、iron、steel、copper、gold、bark、soil |
 | 特別的 | glass（薄玻璃；厚的寫 `"x2": 0.4`）、water、light（會發光的面）、chrome、rubber |
 

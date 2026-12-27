@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "../engine/gen/font.h"
 #include "../engine/gen/model.h"
 #include "../engine/gfx/render.h"
 #include "../engine/live/gather.h"
@@ -80,6 +81,7 @@ TEST(manual_json, "手冊 每一段 JSON 都讀得進來、沒有多餘欄位") 
         std::vector<std::vector<Entry>> gs(1); std::set<std::string> seen; for (auto& e : all) { if (!e.key.empty() && !seen.insert(e.key).second) { gs.push_back({}); seen = {e.key}; } gs.back().push_back(e); }
         for (auto& g : gs) {
             std::string err; Json d = whole(g, &err); CHECK(err.empty(), "%s：%s", at.c_str(), err.c_str()); if (!err.empty()) continue;
+            static const bool font = pickFont("", "明體", codesOf("電影院老街茶行"), nullptr) != nullptr; if (!font && std::any_of(g.begin(), g.end(), [](const Entry& e) { return e.value.find("\"text\"") != std::string::npos; })) { LOG("  （這台電腦沒有中文的明體，略過 %s）", at.c_str()); continue; }
             Film F; F.world.simFrom = 0; F.world.simTo = 0.1f; const bool ok = F.open(d, joinPath(I2M_ROOT, "examples/people/film.json")); n++;
             CHECK(ok, "%s（%s）：%s", at.c_str(), g[0].key.c_str(), F.ctx.errors.empty() ? "?" : F.ctx.errors[0].c_str()); CHECK(F.warnings.empty(), "%s（%s）", at.c_str(), g[0].key.c_str()); for (auto& w : F.warnings) LOG("      %s", w.c_str());
         }
