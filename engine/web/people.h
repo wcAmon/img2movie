@@ -38,7 +38,7 @@ struct People {
     void span(size_t hair, D3 X, D3 Y, f64 o[4]) const;                       // 一叢頭髮在兩個方向上各佔多寬
     f64 seconds() const { return C.frames > 1 ? (C.frames - 1) / (f64)C.fps : 0; }
 private:
-    std::vector<CastVtx> Vb_; std::vector<u32> Ib_, Mv_; std::vector<Vec4> Bn_, Gd_, Rt_, Gl_; std::vector<i16> Gw_; struct Bound { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; }; std::vector<Bound> Bx_;
+    std::vector<CastVtx> Vb_; std::vector<u32> Ib_, Mv_; std::vector<Vec4> Bn_, Gd_, Rt_, Gl_; std::vector<i16> Gw_; struct Bound { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; }; std::vector<Bound> Bx_; std::vector<D3> mids_, necks_;      // 每個人的頭的中心、從那裡到脖子底
     Tex bone_[2], move_[2], guide_, root_, glow_, lit_, strand_, pts_[2]; Fbo litF_, ptsF_[2]; u32 va_ = 0, at_ = 0, sn_ = 0; int cur_ = 0, prev_ = -1, gk_ = 0, gr_ = 0; bool still_ = false, all_ = false; f64 t_ = -1e30, litAt_ = -1e30, allAt_ = -1e30; std::vector<std::vector<CastStrand>> roll_; std::vector<std::vector<HairLock>> lock_;
     void build(const std::vector<f32>& mats, u32 castMat); void begin(); void run(const Part& p, const Run& r, Prog* q); void hair(Prog* p, const Hair& h); void ribbon(Prog* p, const Hair& h, const Lock& l, int n, int step); void lay();
 };

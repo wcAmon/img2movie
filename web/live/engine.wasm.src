@@ -35,10 +35,10 @@
 123327833 10681 engine/web/gl.h
 1926844273 13339 engine/web/main.cpp
 1438105231 5127 engine/web/mat.h
-1560081752 1847 engine/web/names.h
+1944572225 1871 engine/web/names.h
 267020802 434 engine/web/page.h
-1700677991 13498 engine/web/people.cpp
-1801012627 6137 engine/web/people.h
+3706523796 13879 engine/web/people.cpp
+3788527111 6225 engine/web/people.h
 1271140138 26598 engine/web/player.cpp
 2638857026 7874 engine/web/player.h
 4050276613 39151 engine/web/render.cpp
@@ -49,7 +49,7 @@
 4161643048 1372 web/live/glsl/ao.frag.glsl
 1236984432 3048 web/live/glsl/cast.frag.glsl
 3659444250 5121 web/live/glsl/cast.vert.glsl
-1208434337 5219 web/live/glsl/castlit.glsl
+2541826068 6145 web/live/glsl/castlit.glsl
 1197314392 756 web/live/glsl/castz.frag.glsl
 1387325255 5673 web/live/glsl/clear.frag.glsl
 2741932907 720 web/live/glsl/dofa.frag.glsl
