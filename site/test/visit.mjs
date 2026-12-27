@@ -9,7 +9,7 @@ const DESK = { viewport: { width: 1280, height: 720 } }, PHONE = { ...devices["i
 
 async function run(kind) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "i2m-visit-")), db = path.join(dir, "site.db"), said = []; const put = spawnSync(exe, ["add", file, "--db", db]); must(put.status === 0, "放不進場景：" + put.stderr);
-  const srv = spawn(exe, ["--db", db, "--port", PORT]); srv.stderr.on("data", (d) => said.push(String(d))); for (let i = 0; i < 100 && !said.join("").includes("網站開好了"); i++) await sleep(50);
+  const srv = spawn(exe, ["--db", db, "--port", PORT]); srv.stderr.on("data", (d) => said.push(String(d))); for (let i = 0; i < 100 && !said.join("").includes("網站開好了"); i++) await sleep(50); must(said.join("").includes("網站開好了"), `伺服器在埠 ${PORT} 開不起來（換一個：PORT=…）：` + said.join("").trim());
   const br = await (kind === "webkit" ? webkit.launch() : chromium.launch({ args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] }));
   // 每一步都是一個新的訪客。hush：這一步本來就會有的錯誤（故意斷網、故意拿掉瀏覽器的功能）
   const step = async (name, how, fn) => {
