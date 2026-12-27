@@ -1,6 +1,7 @@
 #include "packer.h"
 
 #include <atomic>
+#include <set>
 
 #include "../core/os.h"
 #include "count.h"
@@ -21,7 +22,7 @@ bool packFilm(const std::string& path, const PackOpt& o, LivePack& P, std::strin
     H.mats = S.mats; H.castMat = (u32)(S.mats.size() / 24); for (auto& m : S.models) { LiveHead::M q; for (u32 k : m.kinds) q.kinds.push_back((u8)k); q.limbs = m.limbs; q.mat = m.mat; q.back = m.back; q.lit = m.lit; H.models.push_back(q); }
     Gp.reset();
     // 人物
-    if (!F.lamps.empty()) lampsLive(F, S); LiveCast C; CastSteps st; { std::vector<Material> mats; CastBake cb = o.cast; cb.nobody = !o.people; cb.told = tell; cb.probe = &S; { f64 n = 0; for (auto& t : S.items) n += S.models[t.model].lit ? (f64)S.models[t.model].solid.tris() : 0; for (auto& m : S.models) n += (f64)m.solid.tris() + (f64)m.f.count(); if (n < 100e3) cb.rate *= 0.12f; }      /* 小場景還有空間：人物也留細一點，肩膀、帽子的輪廓才圓 */ if (!bakeCast(F, C, mats, st, cb, err)) return false; for (auto& q : mats) { f32 b[24] = {}; memcpy(b, &q, 80); b[20] = (f32)q.kind; b[21] = (f32)q.flags; H.mats.insert(H.mats.end(), b, b + 24); } } P.mats = (u32)(H.mats.size() / 24); if (tooMany(P.mats)) return false;
+    if (!F.lamps.empty()) { lampsLive(F, S); if (o.verbose) { std::set<std::string> q; for (auto& t : S.items) if (t.mask & LIVE_POST) q.insert(S.models[t.model].name); std::string m; for (auto& x : q) m += " " + x; printf("  燈 %zu 盞；當成燈桿的（影子算在燈那邊）：%s\n", S.more.lamps.size(), q.empty() ? "沒有" : m.c_str() + 1); } } LiveCast C; CastSteps st; { std::vector<Material> mats; CastBake cb = o.cast; cb.nobody = !o.people; cb.told = tell; cb.probe = &S; { f64 n = 0; for (auto& t : S.items) n += S.models[t.model].lit ? (f64)S.models[t.model].solid.tris() : 0; for (auto& m : S.models) n += (f64)m.solid.tris() + (f64)m.f.count(); if (n < 100e3) cb.rate *= 0.12f; }      /* 小場景還有空間：人物也留細一點，肩膀、帽子的輪廓才圓 */ if (!bakeCast(F, C, mats, st, cb, err)) return false; for (auto& q : mats) { f32 b[24] = {}; memcpy(b, &q, 80); b[20] = (f32)q.kind; b[21] = (f32)q.flags; H.mats.insert(H.mats.end(), b, b + 24); } } P.mats = (u32)(H.mats.size() / 24); if (tooMany(P.mats)) return false;
     { const Camera c = F.camera(F.refTime); H.first.p = c.pos; H.first.q = c.q; H.first.fov = c.fovy; H.first.lens = c.lens; H.first.focus = c.focus; H.first.exposure = c.exposure; H.start = W.empty() ? c.pos - Vec3(0, 1.6f, 0) : W.near(c.pos - Vec3(0, 1.6f, 0)); const Vec3 d = c.fwd(); H.yaw = atan2f(-d.x, -d.z); }
     auto add = [&](u32 kind, u32 index, u32 level, std::string d) { P.pieces.push_back({kind, index, level, std::move(d)}); };
     add(PK_HEAD, 0, 0, packHead(H)); for (u32 g = 0; g < 2; g++) add(PK_GRID, g, 0, packGrid(S.grid[g])); add(PK_ITEMS, 0, 0, packItems(S));

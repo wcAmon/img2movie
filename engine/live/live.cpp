@@ -212,11 +212,11 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
         if (f <= Y.lo) return; const f32 n = (f32)C.n[0] * (f >= Y.hi ? 1.0f : (f - Y.lo) / (Y.hi - Y.lo)) * 1.25f + 0.01f; b_[sh][perOf(mmin(n, (f32)C.n[0]))].push_back({ii, q, n, s, d});      // 最後兩成慢慢長出來，走近的時候不會一片片冒
     };
     auto all = [](f32 x) { return F4{x, x, x, x}; }; auto pick = [](I4 m, F4 a, F4 b) { return (F4)(((I4)a & m) | ((I4)b & ~m)); }; auto some = [](I4 m) { return (m[0] | m[1] | m[2] | m[3]) != 0; };
-    const F4 zero = all(0), one1 = all(1); const I4 on = {-1, -1, -1, -1};
+    const F4 zero = all(0), one1 = all(1); const I4 on = {-1, -1, -1, -1}; const bool post = V.bit == 2 && !V.ortho;      // 有眼睛、看會擋光的東西：這是一盞燈的影子圖
     for (const LiveGroup& G : S.groups) {
         bool gin; if (out(G.c, G.r, gin)) continue; if (2 * G.big * V.ppm / near(G.c, G.r) < Q.minPx || holes(V, G.c, G.r, true).open <= 0) continue;
         for (u32 ii = G.first; ii < G.first + G.n; ii++) {
-            const LiveItem& I = S.items[ii]; if (!(I.mask & V.bit)) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
+            const LiveItem& I = S.items[ii]; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
             const LiveModel& M = S.models[I.model]; seen++; const bool one = M.at[LK_SOLID][1] - M.at[LK_LEAF][0] <= 3; Hole hole = {1, true}; if (G.n > 1 || one) { hole = holes(V, I.c, I.r, !one); if (hole.open <= 0) continue; }      // 整件只有一兩叢：不必再一叢一叢查
             const f32* m = I.m; for (u32 y = model_[I.model]; y < model_[I.model + 1]; y++) {
                 const Layer& Y = layer_[y]; const bool stem = Y.kind == LK_STEM, solid = Y.kind == LK_SOLID; const f32 big = Y.most * k0; if (!solid && (stem ? big < Q.stemPx : Y.kind == LK_BLADE ? big <= Q.bladePx * Y.lo : big * big <= Q.leafPx * Q.leafPx * Y.lo)) continue;      // 遠的樹：最細的那幾層佔了大半的小叢，一片也不會畫

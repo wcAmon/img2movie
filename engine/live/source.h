@@ -50,6 +50,10 @@ struct LiveSrcModel {
 // 燈。會動、會閃的有軌：每秒 fps 格
 struct LiveLamp { Vec3 at, dir{0, -1, 0}, power; f32 radius = 0.05f, cosIn = -1, cosOut = -1, from = 0, to = 1e9f, fps = 0; std::vector<f32> k, move; std::vector<u8> open; };      // k：每一格亮幾成；move：每一格六個數（位置、朝向）；open：貼著燈的東西（燈罩的鐵圈、燈桿頭）讓每個方向剩幾成，16×16 個方向（八面體攤平）；空的＝沒擋到
 inline f32 lampNear(f32 radius) { return radius * 2.2f > 0.03f ? radius * 2.2f : 0.03f; }       // 比這更近的東西影子圖畫不了，用 open
+// 燈桿、燈架：自己帶著燈、從燈看過去又很細的東西，LiveSrcItem.mask 會加上這一位元。影子圖每個方向只記得最近的一層，貼著燈的細桿會佔滿正中間，
+// 把後面的東西全蓋掉（靠在燈桿上的輪子就沒有影子），所以它不畫進自己那盞燈的影子圖，擋掉幾成光整件算在 open 裡。別的燈照它，照常有影子
+const u32 LIVE_POST = 8;
+inline bool postOf(Vec3 c, f32 r, Vec3 lamp) { return len2(lamp - c) < sq(r + 0.5f); }           // 那一件（外接球）是不是帶著這盞燈的
 struct LiveExtra { std::vector<LiveLamp> lamps; std::vector<Vec3> env; };     // env：站在哪裡畫環境圖（給金屬、玻璃、水照周圍用）
 struct LiveSrcItem { Mat34 xf; u32 model = 0, seed = 0; Vec3 tint{1, 1, 1}; f32 wind = 0, cal = 1; u32 mask = 7, light = LIVE_DARK; };      // cal：這一帶、這種東西的光點校正；light：頂點的光從第幾個開始
 struct LiveSrc {

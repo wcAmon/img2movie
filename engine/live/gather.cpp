@@ -56,8 +56,9 @@ static Box3 areaOf(Film& F, const LiveSrc& S) {
     for (Vec3 q : S.eye) b.add(q); for (Vec3 q : S.stand) b.add(q); for (auto& p : F.world.paths) for (auto& q : p.second.p) b.add(q); b.lo -= Vec3(6, 0, 6); b.hi += Vec3(6, 0, 6); return b;
 }
 // 全部的石頭、地面、樹幹（世界座標）：走路會撞到的、會擋住視線的
-static void worldTris(const LiveSrc& S, std::vector<Vec3>& p, std::vector<u32>& idx, const Box3* only) {      // only：走路用的（玻璃會擋住人）；沒給：看得到多遠用的（玻璃不擋）
+static void worldTris(const LiveSrc& S, std::vector<Vec3>& p, std::vector<u32>& idx, const Box3* only, std::vector<u32>* from = nullptr) {      // only：走路用的（玻璃會擋住人）；沒給：看得到多遠用的（玻璃不擋）。from：每一件從第幾個索引開始
     for (auto& t : S.items) {
+        if (from) from->push_back((u32)idx.size());
         const LiveSrcModel& M = S.models[t.model]; if (M.clear) { if (only) { const u32 o = (u32)p.size(); for (auto& v : M.solid.p) p.push_back(t.xf.pt(v)); for (size_t i = 0; i < M.solid.idx.size(); i += 3) if (M.kinds[M.solid.aux[M.solid.idx[i]] & 255] == K_GLASS) for (size_t e = 0; e < 3; e++) idx.push_back(o + M.solid.idx[i + e]); } continue; } auto keep = [&](const Box3& b) { return !only || (b.hi.x > only->lo.x && b.lo.x < only->hi.x && b.hi.z > only->lo.z && b.lo.z < only->hi.z); };
         if (!M.solid.idx.empty() && (M.f.count() == 0 || M.solid.tris() > 60)) { Box3 b; for (auto& v : M.solid.p) b.add(t.xf.pt(v)); if (keep(b)) { const u32 o = (u32)p.size(); for (auto& v : M.solid.p) p.push_back(t.xf.pt(v)); for (u32 i : M.solid.idx) idx.push_back(o + i); } }
         const f32 k = len(t.xf.col(0)); for (auto& s : M.f.stem) for (size_t i = 0; i + 1 < s.p.size(); i++) { const f32 r = mmax(s.r[i], s.r[i + 1]) * k; if (r < 0.03f) continue; const Vec3 a = t.xf.pt(s.p[i]), c = t.xf.pt(s.p[i + 1]); Box3 b; b.add(a); b.add(c); if (!keep(b)) continue; const Vec3 d = norm(c - a), x = norm(cross(d, fabsf(d.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))), y = cross(d, x); const u32 o = (u32)p.size(); for (int e = 0; e < 6; e++) { const Vec3 w = (x * cosf((f32)e * TAU / 6) + y * sinf((f32)e * TAU / 6)) * r; p.push_back(a + w); p.push_back(c + w); } for (u32 e = 0; e < 6; e++) { const u32 u = o + e * 2, v = o + (e + 1) % 6 * 2; for (u32 q : {u, v, v + 1, u, v + 1, u + 1}) idx.push_back(q); } }
@@ -256,13 +257,28 @@ void sunLive(LiveSrc& S, Vec3 sun) {
 }
 
 void lampsLive(Film& F, LiveSrc& S) {
-    std::vector<Vec3> P; std::vector<u32> I; worldTris(S, P, I, nullptr); Bvh B; if (!I.empty()) B.build(P, I);
-    // 影子圖從燈球外一點才開始畫。更近的東西（燈罩的鐵圈、燈桿頭）先在這裡算：三公尺外看過來，燈球露出幾成
+    std::vector<Vec3> P; std::vector<u32> I, from; worldTris(S, P, I, nullptr, &from); Bvh B; if (!I.empty()) B.build(P, I); from.push_back((u32)I.size());
+    auto wideOf = [](const LiveLamp& l) { return l.cosOut <= cosf(80 * DEG); }; auto deep = [&](const LiveLamp& l, Vec3 q) { return wideOf(l) ? mmax(fabsf(q.x), mmax(fabsf(q.y), fabsf(q.z))) : dot(q, l.dir); };      // 照影子圖的算法，離燈多深
+    auto part = [&](const std::vector<u32>& k) { std::vector<u32> i; for (u32 a : k) i.insert(i.end(), I.begin() + from[a], I.begin() + from[a + 1]); Bvh b; if (!i.empty()) b.build(P, i); return b; };      // 只有這幾件
+    auto ballOf = [&](u32 k) { Box3 b; for (u32 i = from[k]; i < from[k + 1]; i++) b.add(P[I[i]]); return Vec4(b.center(), len(b.hi - b.lo) / 2); };
+    // 哪些東西是燈桿（source.h 的 LIVE_POST）：貼著燈、可是影子圖畫得到的那一段，只擋住不到 4% 的方向。帶著好幾盞的，每一盞都要這樣才算
+    auto posts = [&]() {
+        std::vector<int> way(S.models.size(), 0); for (auto& l : S.more.lamps) if (l.move.empty()) {
+            const f32 near = lampNear(l.radius); std::vector<u8> by(S.items.size(), 0); std::vector<Vec3> D(4096); for (int i = 0; i < 4096; i++) { const f32 y = 1 - ((f32)i + 0.5f) / 2048, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; D[(size_t)i] = Vec3(r * cosf(a), y, r * sinf(a)); }
+            for (auto& d : D) if (const Hit h = B.ray(l.at + d * (l.radius + 0.002f), d, near * 1.8f); h.ok()) by[(size_t)(std::upper_bound(from.begin(), from.end(), B.order[h.tri] * 3) - from.begin()) - 1] = 1;
+            for (u32 k = 0; k < by.size(); k++) if (by[k]) {
+                const LiveSrcItem& t = S.items[k]; if (!(t.mask & 2) || S.models[t.model].f.count()) continue; const Bvh one = part({k}); int in = 0, hit = 0; for (auto& d : D) { const f32 z = deep(l, d); if (z <= 0 || (!wideOf(l) && z < l.cosOut)) continue; in++; hit += one.ray(l.at + d * (near / z), d, 60).ok(); }
+                int& w = way[t.model]; w = hit * 25 < in && w >= 0 ? 1 : -1; }
+        }
+        for (auto& t : S.items) if (way[t.model] > 0) t.mask |= LIVE_POST;
+    };
+    // 影子圖從燈球外一點才開始畫。更近的東西（燈罩的鐵圈、燈桿頭）和整支燈桿先在這裡算：三公尺外看過來，燈球露出幾成
     auto openOf = [&](LiveLamp& l) {
-        const f32 near = lampNear(l.radius); const bool wide = l.cosOut <= cosf(80 * DEG); std::vector<u8> o(256); f32 least = 1; for (int k = 0; k < 256; k++) {
+        std::vector<u32> k; for (u32 i = 0; i < S.items.size(); i++) if ((S.items[i].mask & LIVE_POST) && from[i + 1] > from[i]) { const Vec4 b = ballOf(i); if (postOf(b.xyz(), b.w, l.at)) k.push_back(i); } const Bvh own = part(k);
+        const f32 near = lampNear(l.radius); std::vector<u8> o(256); f32 least = 1; for (int k = 0; k < 256; k++) {
             const Vec3 d = octDec(Vec2(((f32)(k & 15) + 0.5f) / 8 - 1, ((f32)(k >> 4) + 0.5f) / 8 - 1)), to = l.at + d * 3; int n = 0; for (int i = 0; i < 96; i++) {
                 const f32 y = 1 - ((f32)i + 0.5f) / 48, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; Vec3 u(r * cosf(a), y, r * sinf(a)); if (dot(u, d) < 0) u = u * -1.0f; const Vec3 s = l.at + u * (l.radius + 0.002f), w = norm(to - s); const Hit h = B.ray(s, w, near * 1.8f + l.radius);
-                const Vec3 q = s + w * h.t - l.at; n += !h.ok() || (wide ? mmax(fabsf(q.x), mmax(fabsf(q.y), fabsf(q.z))) : dot(q, l.dir)) > near; }
+                n += (!h.ok() || deep(l, s + w * h.t - l.at) > near) && !own.ray(s, w, dist(to, s)).ok(); }
             o[(size_t)k] = (u8)((f32)n / 96 * 255 + 0.5f); least = mmin(least, (f32)n / 96); }
         if (least < 0.97f) l.open = std::move(o);
     };
@@ -271,9 +287,9 @@ void lampsLive(Film& F, LiveSrc& S) {
         for (size_t k = 0; k < F.lamps.size(); k++) { F.lamps[k] = all[k]; if (k != i) F.lamps[k].from = 1e9f, F.lamps[k].to = 1e9f; else F.lamps[k].from = -1e9f, F.lamps[k].to = 1e9f; }
         LiveLamp l; l.from = all[i].from; l.to = all[i].to; l.fps = all[i].flicker > 0 ? 30.0f : 12.0f; const int n = (int)ceilf(T * l.fps) + 1; std::vector<Lamp> q; std::vector<Lamp> v; bool ok = true; for (int k = 0; k < n && ok; k++) { const f32 t = mmin(T, (f32)k / l.fps); F.evalActors(t); F.evalLamps(t, q); ok = q.size() == 1; if (ok) v.push_back(q[0]); } if (!ok || v.empty()) continue;
         l.at = v[0].at; l.dir = norm(v[0].dir); if (!(len2(v[0].dir) > 1e-8f)) l.dir = Vec3(0, -1, 0); l.radius = v[0].radius; l.cosIn = v[0].cosIn; l.cosOut = v[0].cosOut; l.power = all[i].power; bool move = false; for (auto& a : v) move |= dist(a.at, l.at) > 0.002f || (l.cosOut > -1 && dot(norm(a.dir), l.dir) < 0.99999f);
-        const f32 p0 = mmax(1e-9f, lum(l.power)); if (all[i].flicker > 0) for (auto& a : v) l.k.push_back(lum(a.power) / p0); if (move) for (auto& a : v) { const Vec3 d = len2(a.dir) > 1e-8f ? norm(a.dir) : l.dir; for (f32 x : {a.at.x, a.at.y, a.at.z, d.x, d.y, d.z}) l.move.push_back(x); } else if (!I.empty()) openOf(l); S.more.lamps.push_back(std::move(l));
+        const f32 p0 = mmax(1e-9f, lum(l.power)); if (all[i].flicker > 0) for (auto& a : v) l.k.push_back(lum(a.power) / p0); if (move) for (auto& a : v) { const Vec3 d = len2(a.dir) > 1e-8f ? norm(a.dir) : l.dir; for (f32 x : {a.at.x, a.at.y, a.at.z, d.x, d.y, d.z}) l.move.push_back(x); } S.more.lamps.push_back(std::move(l));
     }
-    F.lamps = all; F.evalActors(0);
+    F.lamps = all; F.evalActors(0); if (I.empty()) return; posts(); for (auto& l : S.more.lamps) if (l.move.empty()) openOf(l);
 }
 // 環境圖站在哪裡畫：站到「看得到最多亮面」的地方，一次挑一個，最多四個。不能站在牆裡、屋子裡（除非亮面就在屋子裡）
 void envLive(LiveSrc& S, const std::vector<Vec3>& moving) {
