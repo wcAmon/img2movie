@@ -341,6 +341,15 @@ TEST(l_lampsign, "走進去 燈 薄招牌上緣夾一盞燈、前面還有一盞
     LiveSrc S; gatherLive(F, S, LiveGather()); lampsLive(F, S); CHECK(S.more.lamps.size() == 2); if (S.more.lamps.size() != 2) return; const LiveLamp& B = S.more.lamps[1]; u8 least = 255; for (int i = 0; i < 256 && !B.open.empty(); i++) if (octDec(Vec2(((f32)(i & 15) + 0.5f) / 8 - 1, ((f32)(i >> 4) + 0.5f) / 8 - 1)).z < -0.8f) least = mmin(least, B.open[(size_t)i]);
     CHECK(least > 245, "前面那盞照向招牌，只剩 %d%% 的光", least * 100 / 255); LiveScene L; liveBuild(S, L); LiveView V; memset((void*)V.pl, 0, sizeof V.pl); for (auto& q : V.pl) q[3] = 1e9f; V.eye = B.at; V.bit = 2; LiveCull K; K.run(L, V); bool drawn = false; for (auto& i : K.inst) drawn |= dist(L.items[i.item].c, Vec3(0, 1, 0)) < 0.3f && L.items[i.item].r < 3; CHECK(drawn, "前面那盞的影子圖沒有畫招牌");
 }
+TEST(l_lampposter, "走進去 燈 壁燈旁邊貼一張海報：照到海報的光不會被它自己扣掉") {
+    // 《電影院門口》左邊的壁燈：海報離燈泡 23 公分，斜斜看過去擋住不到 4% 的方向，以前就算燈桿。燈桿擋掉的光不分遠近都從那盞燈扣掉，海報照到的只剩三成多
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
+      "lights":[{"at":[0,1.97,0.179],"color":"#ffb36b","power":1.5,"radius":0.06}],
+      "models":{"牆":{"make":"shape","parts":[{"box":[6,4,0.2],"at":[0,2,-0.1]}]},"海報":{"make":"shape","parts":[{"box":[0.375,0.545,0.004],"at":[-0.252,1.568,0.003]}]}},"place":[{"model":"牆"},{"model":"海報"}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S; gatherLive(F, S, LiveGather()); lampsLive(F, S); CHECK(S.more.lamps.size() == 1); if (S.more.lamps.size() != 1) return; const LiveLamp& l = S.more.lamps[0]; for (auto& t : S.items) CHECK(!(t.mask & LIVE_POST), "%s被當成燈桿", S.models[t.model].name.c_str());
+    f32 sum = 0, least = 1; for (int i = 0; i < 9; i++) for (int j = 0; j < 13; j++) { const Vec3 to = norm(Vec3(-0.252f + 0.18f * ((f32)i / 4 - 1), 1.568f + 0.265f * ((f32)j / 6 - 1), 0.005f) - l.at); int k = 0; f32 best = -2; for (int q = 0; q < 256; q++) { const f32 c = dot(octDec(Vec2(((f32)(q & 15) + 0.5f) / 8 - 1, ((f32)(q >> 4) + 0.5f) / 8 - 1)), to); if (c > best) best = c, k = q; } const f32 o = l.open.empty() ? 1 : l.open[(size_t)k] / 255.0f; sum += o / 117; least = mmin(least, o); }
+    CHECK(least > 0.95f, "照到海報的光平均剩 %.0f%%，最少的地方剩 %.0f%%", sum * 100, least * 100);
+}
 
 // 才剛開始做的影片：什麼都還沒有，也要打得開
 TEST(l_bare, "顯示卡 走進去 整包 只有天空、沒有鏡頭、懸空的一樣東西，都打包得起來") {

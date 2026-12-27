@@ -331,11 +331,20 @@ void lampsLive(Film& F, LiveSrc& S) {
     auto wideOf = [](const LiveLamp& l) { return l.cosOut <= cosf(80 * DEG); }; auto deep = [&](const LiveLamp& l, Vec3 q) { return wideOf(l) ? mmax(fabsf(q.x), mmax(fabsf(q.y), fabsf(q.z))) : dot(q, l.dir); };      // 照影子圖的算法，離燈多深
     auto part = [&](const std::vector<u32>& k) { std::vector<u32> i; for (u32 a : k) i.insert(i.end(), I.begin() + from[a], I.begin() + from[a + 1]); Bvh b; if (!i.empty()) b.build(P, i); return b; };      // 只有這幾件
     auto ballOf = [&](u32 k) { Box3 b; for (u32 i = from[k]; i < from[k + 1]; i++) b.add(P[I[i]]); return Vec4(b.center(), len(b.hi - b.lo) / 2); };
-    // 哪些東西是燈桿（source.h 的 LIVE_POST）：貼著燈、可是影子圖畫得到的那一段，只擋住不到 4% 的方向。帶著好幾盞的，每一盞都要這樣才算。
+    // 三公尺外往燈看（第 k 個方向，一共 16×16 個），燈球露出幾成。free：從球面上這一點往那邊走這麼遠，沒有東西擋住
+    auto wayOf = [](int k) { return octDec(Vec2(((f32)(k & 15) + 0.5f) / 8 - 1, ((f32)(k >> 4) + 0.5f) / 8 - 1)); };
+    auto shows = [&](const LiveLamp& l, int k, auto free) {
+        const Vec3 d = wayOf(k), to = l.at + d * 3; int n = 0; for (int i = 0; i < 96; i++) {
+            const f32 y = 1 - ((f32)i + 0.5f) / 48, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; Vec3 u(r * cosf(a), y, r * sinf(a)); if (dot(u, d) < 0) u = u * -1.0f; const Vec3 s = l.at + u * (l.radius + 0.002f); n += free(s, norm(to - s), dist(to, s)); }
+        return (f32)n / 96; };
+    // 哪些東西是燈桿（source.h 的 LIVE_POST）：貼著燈、可是影子圖畫得到的那一段，只擋住不到 4% 的方向，而且自己照得到的那一面至少還剩一半的光。帶著好幾盞的，每一盞都要這樣才算。
+    // 後面那一條是給壁燈旁邊的海報：斜斜看過去也不到 4%，可是整張蓋住燈球。擋掉的光不分遠近都算進 open，當成燈桿的話，照到海報的光就被它自己扣光了。真的桿子比燈球細，正下方還有大半的光
     // 旁邊還有別的燈、近到 postOf 分不出是誰帶的，從那一盞看過去也要這麼細：招牌上緣夾一盞燈，從那盞看是一條線，從前面那盞看是一整面，當成燈桿的話前面那盞就照不到招牌
     auto posts = [&]() {
         std::vector<Vec3> D(4096); for (int i = 0; i < 4096; i++) { const f32 y = 1 - ((f32)i + 0.5f) / 2048, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; D[(size_t)i] = Vec3(r * cosf(a), y, r * sinf(a)); }
-        auto thin = [&](const LiveLamp& l, const Bvh& one) { const f32 near = lampNear(l.radius); int in = 0, hit = 0; for (auto& d : D) { const f32 z = deep(l, d); if (z <= 0 || (!wideOf(l) && z < l.cosOut)) continue; in++; hit += one.ray(l.at + d * (near / z), d, 60).ok(); } return hit * 25 < in; };
+        auto thin = [&](const LiveLamp& l, const Bvh& one) {
+            const f32 near = lampNear(l.radius); int in = 0, hit = 0, at[256] = {}; for (auto& d : D) { const f32 z = deep(l, d); if (z <= 0 || (!wideOf(l) && z < l.cosOut)) continue; in++; if (!one.ray(l.at + d * (near / z), d, 60).ok()) continue; const Vec2 e = octEnc(d); hit++; at[mclamp((int)(e.y * 8 + 8), 0, 15) * 16 + mclamp((int)(e.x * 8 + 8), 0, 15)]++; }
+            if (hit * 25 >= in) return false; f32 left = 0; for (int k = 0; k < 256; k++) if (at[k]) left += (f32)at[k] * shows(l, k, [&](Vec3 s, Vec3 w, f32 far) { const Hit h = one.ray(s, w, far); return !h.ok() || deep(l, s + w * h.t - l.at) <= near; }); return left >= (f32)hit * 0.5f; };
         std::vector<int> way(S.models.size(), 0); for (auto& l : S.more.lamps) if (l.move.empty()) {
             const f32 near = lampNear(l.radius); std::vector<u8> by(S.items.size(), 0);
             for (auto& d : D) if (const Hit h = B.ray(l.at + d * (l.radius + 0.002f), d, near * 1.8f); h.ok()) by[(size_t)(std::upper_bound(from.begin(), from.end(), B.order[h.tri] * 3) - from.begin()) - 1] = 1;
@@ -348,10 +357,8 @@ void lampsLive(Film& F, LiveSrc& S) {
     auto openOf = [&](LiveLamp& l) {
         std::vector<u32> k; for (u32 i = 0; i < S.items.size(); i++) if ((S.items[i].mask & LIVE_POST) && from[i + 1] > from[i]) { const Vec4 b = ballOf(i); if (postOf(b.xyz(), b.w, l.at)) k.push_back(i); } const Bvh own = part(k);
         const f32 near = lampNear(l.radius); std::vector<u8> o(256); f32 least = 1; for (int k = 0; k < 256; k++) {
-            const Vec3 d = octDec(Vec2(((f32)(k & 15) + 0.5f) / 8 - 1, ((f32)(k >> 4) + 0.5f) / 8 - 1)), to = l.at + d * 3; int n = 0; for (int i = 0; i < 96; i++) {
-                const f32 y = 1 - ((f32)i + 0.5f) / 48, r = sqrtf(mmax(0.0f, 1 - y * y)), a = (f32)i * 2.39996323f; Vec3 u(r * cosf(a), y, r * sinf(a)); if (dot(u, d) < 0) u = u * -1.0f; const Vec3 s = l.at + u * (l.radius + 0.002f), w = norm(to - s); const Hit h = B.ray(s, w, near * 1.8f + l.radius);
-                n += (!h.ok() || deep(l, s + w * h.t - l.at) > near) && !own.ray(s, w, dist(to, s)).ok(); }
-            o[(size_t)k] = (u8)((f32)n / 96 * 255 + 0.5f); least = mmin(least, (f32)n / 96); }
+            const f32 q = shows(l, k, [&](Vec3 s, Vec3 w, f32 far) { const Hit h = B.ray(s, w, near * 1.8f + l.radius); return (!h.ok() || deep(l, s + w * h.t - l.at) > near) && !own.ray(s, w, far).ok(); });
+            o[(size_t)k] = (u8)(q * 255 + 0.5f); least = mmin(least, q); }
         if (least < 0.97f) l.open = std::move(o);
     };
     const std::vector<LampDef> all = F.lamps; const f32 T = mmax(0.1f, F.duration);
