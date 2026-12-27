@@ -40,7 +40,8 @@ async function hello(p) {
   const now = Date.now(), up = may(p), m = { t: "hi", up, sent: (recent.get(p.id) || []).map((t) => now - t).filter((a) => a < 5500) };
   if (up) { m.most = MOST.rows; m.rows = (await one("SELECT COUNT(*) AS n FROM piece")).n; m.jobs = await waiting(); } room.sendTo(p.id, m); await catalogue(p.id, bytesOf(JSON.stringify(m)) + 64);
 }
-async function waiting() { const o = []; for (const r of await all("SELECT id, k, title, bytes FROM x_job ORDER BY at")) { const J = await jobOf(r.k); if (J) o.push({ id: r.id, k: r.k, title: r.title, all: J.all, left: J.left }); } return o; }
+// 傳到一半的有哪些、傳到哪裡。剛重開時要從資料庫數，一份大的要查幾十次：這一次數不完的先不說傳到哪裡，下一次再數
+async function waiting() { const o = []; for (const r of await all("SELECT id, k, title, LENGTH(pieces) AS w FROM x_job ORDER BY at")) { const J = jobs.has(r.k) || asked + 3 + r.w / 1200 < 31 ? await jobOf(r.k) : null; o.push({ id: r.id, k: r.k, title: r.title, all: J ? J.all : 0, left: J ? J.left : 0 }); } return o; }
 
 // ── 下載。只送正在用的包（傳到一半的別人看不到）。一個 callback 最多送 64 KiB，每一次都盡量塞滿：訪客 5 秒只能問 20 次 ──
 // R：[[哪一包, 從第幾列, 幾列]…]；left：這個 callback 還能送幾個位元組

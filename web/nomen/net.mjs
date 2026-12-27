@@ -4,7 +4,7 @@
 import { room } from "nomen/room";
 const SPAN = 5000, MOST = 19, LATE = 12000, BYTES = 4096;
 
-export const N = { online: false, up: false, hi: null, scenes: null, state: "", get me() { return room.me; } };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
+export const N = { online: false, up: false, hi: null, scenes: null, state: "" };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
 const subs = new Map(); export const on = (t, f) => { if (!subs.has(t)) subs.set(t, new Set()); subs.get(t).add(f); return () => subs.get(t).delete(f); }; const tell = (t, x) => { for (const f of [...(subs.get(t) || [])]) f(x); };
 const slots = [], line = [], flying = new Map(), sources = []; let n = 0, timer = 0, cat = [];
 const wide = new TextEncoder(); export const sizeOfMessage = (m) => wide.encode(JSON.stringify(m)).length;
