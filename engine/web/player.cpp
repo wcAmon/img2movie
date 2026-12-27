@@ -93,7 +93,7 @@ void Player::move(f64 dt) {
 // ── 時間 ──
 void Player::span(f64* a, f64* b) const { *a = track.empty() ? 0 : track.front().t; *b = track.empty() ? seconds : track.back().t; }
 void Player::toggle() { play = !play; }
-void Player::seek(f64 x) { f64 a, b; span(&a, &b); t = clamp(x, a, b); }
+void Player::seek(f64 x) { f64 a, b; span(&a, &b); t = clamp(x, a, b); touched = true; }
 void Player::step(int n) { play = false; seek((round0(t * fps) + n) / fps); }
 void Player::nextSpeed() { speed = (speed + 1) % 4; }
 void Player::turnBack() { back = !back; play = true; }

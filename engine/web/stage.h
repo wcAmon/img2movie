@@ -18,7 +18,7 @@ private:
     f64 blown_ = -1e30;
 };
 struct Kit { Prog *solid[32] = {}, *plant[LS_COUNT] = {}; };                  // 用哪個程式畫：固定網格看材質、植物看形狀。空的就跳過
-struct Occ { M4 vp; f64 px, py, move; bool turn; };                           // 前一兩格的深度是在哪裡畫的（LiveView 的 ovp 那幾個）
+struct Occ { M4 vp; f64 px, py, move, slack, side[4]; void put(LiveView& V) const { memcpy(V.ovp, vp.m, 64); V.px = (f32)px; V.py = (f32)py; V.move = (f32)move; V.slack = (f32)slack; for (int i = 0; i < 4; i++) V.side[i] = (f32)side[i]; V.occ = 1; } };                             // 前一兩格的深度是在哪裡畫的（LiveView 的 ovp 那幾個）
 struct Shape { u32 va = 0; int per = 0; u32 buf = ~0u, at = ~0u; };             // 一種形狀：頂點陣列、一筆幾個索引；上次從哪個緩衝的哪裡開始讀擺放（一樣就不必再設）
 struct Stage {
     LiveScene S; LiveCull K[2]; Tex leaf, stem, blade, fuzz, item, limb, style, light; u32 vb = 0, ib = 0; Shape solid;

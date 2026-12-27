@@ -56,7 +56,7 @@ void Stage::free() { for (Tex* t : {&leaf, &stem, &blade, &fuzz, &item, &limb, &
 // ── 一個視角 ──
 View::~View() { for (u32& b : buf_) dropBuffer(b); for (auto& s : SH) s.buf = ~0u; S->solid.buf = ~0u; }      // 編號會重複使用，記得的位置要忘掉
 void View::cull(const Plane* pl, int np, const D3* eye, f64 ppm, const LiveQuality& q, u32 bit, f64 soft, const Occ* o) {
-    static LiveView V; for (int i = 0; i < np; i++) for (int k = 0; k < 4; k++) V.pl[i][k] = (f32)pl[i].p[k]; if (eye) V.eye = eye->v3(); V.ppm = (f32)ppm; V.ortho = eye ? 0 : 1; V.bit = bit; V.np = (u32)np; V.turn = o && o->turn; V.q = q; V.q.soft = (f32)soft; V.occ = o ? 1 : 0; if (o) { memcpy(V.ovp, o->vp.m, 64); V.px = (f32)o->px; V.py = (f32)o->py; V.move = (f32)o->move; }
+    static LiveView V; for (int i = 0; i < np; i++) for (int k = 0; k < 4; k++) V.pl[i][k] = (f32)pl[i].p[k]; if (eye) V.eye = eye->v3(); V.ppm = (f32)ppm; V.ortho = eye ? 0 : 1; V.bit = bit; V.np = (u32)np; V.q = q; V.q.soft = (f32)soft; if (o) o->put(V); else V.occ = 0;
     LiveCull& C = S->K[k_]; C.run(S->S, V); draws = C.draws; n = (u32)C.inst.size(); tris = C.tris; seen = C.seen;
     cur_ = (cur_ + 1) % 3; if (!buf_[cur_]) buf_[cur_] = gl_createBuffer(); bindBuffer(GL_ARRAY_BUFFER, buf_[cur_]); const u32 bytes = n * (u32)sizeof(LiveInst); if (bytes > cap_[cur_]) { cap_[cur_] = (u32)ceil(bytes * 1.3); gl_bufferData(GL_ARRAY_BUFFER, nullptr, cap_[cur_], GL_DYNAMIC_DRAW); } if (bytes) gl_bufferSubData(GL_ARRAY_BUFFER, 0, C.inst.data(), bytes);
 }

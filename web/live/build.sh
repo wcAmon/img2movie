@@ -3,7 +3,7 @@
 #   WASI_SDK=/path/to/wasi-sdk web/live/build.sh
 # 改了 engine/web、engine/live 或著色器（web/live/glsl、engine/gfx/shaders 的 material 和 shade）都要重編；忘了的話測試會說
 set -euo pipefail; cd "$(dirname "$0")/../.."; : "${WASI_SDK:?請設定 WASI_SDK}"; OUT=$(mktemp -d); export OUT; trap 'rm -rf "$OUT"' EXIT
-SRC=(engine/web/{main,render,people,stage,player,crate,gl}.cpp engine/live/{live,cast,meshcodec,pack,plantcodec,bundle,walk}.cpp engine/gfx/sky.cpp engine/geo/mesh.cpp engine/core/{noise,json}.cpp)
+SRC=(engine/web/{main,render,people,stage,player,crate,gl}.cpp engine/live/{live,cast,comb,meshcodec,pack,plantcodec,bundle,walk}.cpp engine/gfx/sky.cpp engine/geo/mesh.cpp engine/core/{noise,json}.cpp)
 GLSL=(web/live/glsl/*.glsl engine/gfx/shaders/{material,shade}.glsl)
 FLAGS=(--target=wasm32-wasip1 "--sysroot=$WASI_SDK/share/wasi-sysroot" -std=c++20 -O3 -msimd128 -ffp-contract=off -fno-exceptions -fno-rtti -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers -Wno-unused-but-set-variable "-I$OUT")
 
