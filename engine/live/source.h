@@ -61,6 +61,7 @@ struct LiveSrc {
     bool fine = false;                                                        // 小場景：減面減得少、光也切得細（畫面上的遮蔽就不必再幫忙）
     f32 rate = 1e-4f, sun[3] = {0, 0, 0};                                     // 減面實際用的交換率；太陽影子圖的框（兩個方向的中心、半寬；0＝照範圍往外十六公尺）
     std::vector<Vec3> eye, stand;                                             // 影片的鏡頭每 0.25 秒在哪裡、角色站過哪裡：決定哪裡走得到、哪裡要留細節
+    std::vector<Vec3> look;                                                   // 眼睛可能在的地方：影片的鏡頭，加上走得到的地方每隔一公尺一個（focusLive 填）
     std::vector<Vec3> vert; LiveExtra more; LiveGrid grid[2];                                 // 頂點的光（照到表面的，已除以 π）；近處密、外圍疏的兩層光點
     void sample(Vec3 p, Vec3 o[4]) const { grid[grid[0].has(p, 0.5f) ? 0 : 1].sample(p, o); }
 };
