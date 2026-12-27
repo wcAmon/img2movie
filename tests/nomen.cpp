@@ -33,5 +33,5 @@ TEST(nomen_files, "房間 放出去的檔案裡沒有電腦上的路徑和帳號
     int n = 0; for (const char* dir : {"nomen", "nomen/dev", "nomen/test", "live"}) for (auto& f : names(dir)) {
         const std::string s = web(std::string(dir) + "/" + f); if (s.empty() || f.find(".bin") != std::string::npos) continue; n++; bool ok = true; for (const char* no : {"/Users/", "/home/", "nmn_", "Bearer ", "@gmail", "/test/#", "lr-0", "PRIVATE KEY"}) ok &= count(s, no) == 0; if (!ok) printf("    %s/%s\n", dir, f.c_str()); CHECK(ok);
     }
-    CHECK(n > 20);
+    CHECK(n > 20); for (const char* f : {"README.md", "LOG.md"}) CHECK(!web(std::string("nomen/dev/") + f).empty() && count(web(std::string("nomen/dev/") + f), "{{") == 0);      // 沒有留著還沒填的空格
 }
