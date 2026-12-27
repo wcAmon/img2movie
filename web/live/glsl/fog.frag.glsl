@@ -2,6 +2,7 @@
 #include "frame.glsl"
 #include "screen.glsl"
 #define CAST
+#define ONCE
 #include "shadow.glsl"
 uniform highp sampler3D tN;
 #include "fogod.glsl"

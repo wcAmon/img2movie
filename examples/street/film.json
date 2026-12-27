@@ -127,8 +127,8 @@
     // 主角兩人：第 4 秒走到離原點 2.8 公尺，鏡頭跟著往後退，所以大小一直一樣
     { "id": "紳士", "name": "撐傘的紳士", "make": "human", "path": "人行道上", "start": 7.8, "speed": 0.85, "motion": "walk", "seed": 4, "height": 1.78, "face": { "from": "man-2" },
       "hairStyle": "short", "hairLength": 0.05, "hairColor": "#3a2a1e", "beard": 0.016, "beardStyle": "mustache", "beardColor": "#54381f",
-      "wear": [ { "kind": "shirt", "color": "#eceae2", "tuck": true }, { "kind": "trousers", "color": "#b8ada8", "material": "wool" }, { "kind": "vest", "open": false, "fit": "slim", "color": "#454f58", "buttons": 6, "buttonColor": "#2a3038", "material": "wool" },
-                { "kind": "coat", "color": "#2c3034", "material": "wool" }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416", "color2": "#1c1c20" } ],
+      "wear": [ { "kind": "shirt", "color": "#eceae2", "tuck": true }, { "kind": "trousers", "color": "#8a827e", "material": "wool" }, { "kind": "vest", "open": false, "fit": "slim", "color": "#454f58", "buttons": 6, "buttonColor": "#2a3038", "material": "wool" },
+                { "kind": "coat", "color": "#2c3034", "material": "wool", "gap": 0.14, "length": 0.55, "flare": 0.22 }, { "kind": "shoes", "color": "#15120f" }, { "kind": "hat", "crown": 0.17, "brim": 0.05, "curl": 0.35, "color": "#141416", "color2": "#1c1c20" } ],
       "parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104], "turn": [-12, 0, 0] } ],
       "hands": { "left": { "at": [-0.14, 1.36, 0.25], "grip": "fist" } },
       "gaze": [ { "t": 0, "at": [0.3, 1.5, 6] }, { "t": 3.0, "at": [2.6, 1.55, 3.6], "over": 0.8 }, { "t": 6.7, "at": "女士.head", "over": 0.7 }, { "t": 8.6, "at": [0.2, 1.5, 9], "over": 0.6 } ],

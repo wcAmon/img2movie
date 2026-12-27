@@ -24,7 +24,8 @@
 .showing #head { left: calc(var(--edge) + 82px); max-width: calc(100vw - 82px - 52px - 48px) } #head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100% }
 body.quiet #home { opacity: 0; pointer-events: none }
 #load.pic { background: linear-gradient(#17171566, #171715e6 78%), var(--pic) center / cover } #fail { z-index: 2 }
-#note, #line { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(92vw, 40em); padding: 8px 16px; font-size: 15px; background: #22211ef2 } #note { bottom: calc(150px + env(safe-area-inset-bottom)) } #note span { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text } #line { top: max(60px, 12vh) } #note button, #line button { background: var(--key); color: #fff }
+#note, #line { position: fixed; z-index: 6; left: 0; right: 0; width: fit-content; max-width: min(92vw, 40em); margin-inline: auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px; font-size: 15px; background: #22211ef2 } #note { bottom: calc(150px + env(safe-area-inset-bottom)) } #note span { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text } #line { top: max(60px, 12vh) } #note button, #line button { flex: none; background: var(--key); color: #fff }
 @media (max-width: 820px) and (min-height: 481px) { #note { bottom: calc(236px + env(safe-area-inset-bottom)) } }
+body:not(.showing) #line { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)) } body:not(.showing) #note { bottom: calc(128px + env(safe-area-inset-bottom)) } /* 大廳：放在下面，不要蓋住標題 */
 @media (max-width: 420px) { #tools button { padding: 0 9px } }
 @media (max-height: 480px) { .sheet { right: calc(var(--edge) + 52px) } #lens { width: min(560px, calc(100vw - 88px)) } .sheeted #home { visibility: hidden } #lobby header { padding-top: 60px } } /* 橫著拿：面板往左讓開右上角 */

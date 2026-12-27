@@ -115,12 +115,21 @@ TEST(l_plant, "走進去 植物 每一片葉子都認得，存成清單再長回
 }
 
 TEST(l_walk, "走進去 走路 會踩地、上台階、沿著牆滑、鑽過橋下") {
-    Mesh m = mkGrid(12, 12, 24, 24); auto box = [&](Vec3 size, Vec3 at) { Mat34 x; x.m[0][3] = at.x; x.m[1][3] = at.y; x.m[2][3] = at.z; m.append(mkBox(size), x); }; box(Vec3(0.3f, 2, 5), Vec3(2, 1, 0)); box(Vec3(1, 0.3f, 1), Vec3(-2, 0.15f, 0)); box(Vec3(1.2f, 0.8f, 1.2f), Vec3(0, 0.4f, -3)); box(Vec3(3, 0.2f, 2), Vec3(-3, 2.5f, 3.5f));
+    Mesh m = mkGrid(12, 12, 24, 24); auto box = [&](Vec3 size, Vec3 at) { Mat34 x; x.m[0][3] = at.x; x.m[1][3] = at.y; x.m[2][3] = at.z; m.append(mkBox(size), x); }; box(Vec3(0.3f, 2, 5), Vec3(2, 1, 0)); box(Vec3(1, 0.3f, 1), Vec3(-2, 0.15f, 0)); box(Vec3(1.2f, 0.8f, 1.2f), Vec3(0, 0.4f, -3)); box(Vec3(3, 0.2f, 2), Vec3(-3, 2.5f, 3.5f)); for (int i = 0; i < 40; i++) box(Vec3(1, 0.01f, 1), Vec3(3.6f, 2.3f + 0.04f * (f32)i, -3.6f));      // 頭頂的招牌：筆畫很多，一條直線要穿過四十層
     Bvh B; B.build(m); const WalkMap w = walkMap(B, Box3{Vec3(-5, -1, -5), Vec3(5, 4, 5)}, {Vec3(0, 0.2f, 0)}); CHECK(!w.empty()); if (w.empty()) return; f32 top = 0; for (f32 h : w.h) top = mmax(top, h); CHECK(top < 0.4f, "爬到 %.2f 公尺高的地方去了（牆頂、橋上都走不到）", top);
     Vec3 p = w.move(Vec3(0, 0, 0), 4, 0); CHECK(p.x > 1.35f && p.x < 1.75f, "牆在 1.85，人停在 %.2f", p.x); p = w.move(Vec3(0, 0, 0), 3, 1.5f); CHECK(p.x < 1.75f && p.z > 1.2f, "斜斜撞牆要沿著滑：停在 %.2f, %.2f", p.x, p.z);
     p = w.move(Vec3(-0.8f, 0, 0), -1.2f, 0); CHECK(fabsf(p.y - 0.3f) < 0.02f && p.x < -1.8f, "台階 30 公分上得去：%.2f, %.2f", p.x, p.y); p = w.move(p, 1.4f, 0); CHECK(fabsf(p.y) < 0.02f, "再走下來 %.2f", p.y); p = w.move(Vec3(0, 0, -1), 0, -3); CHECK(p.z > -2.35f && p.y < 0.05f, "80 公分高的桌子過不去：%.2f, %.2f", p.z, p.y);
-    p = w.move(Vec3(0, 0, 3.5f), -3, 0); CHECK(p.x < -2.8f && p.y < 0.05f, "橋下淨高 2.4 公尺走得過去：%.2f, %.2f", p.x, p.y); const Vec3 q = w.near(Vec3(0, 5, 0)); CHECK(len(q) < 0.2f);
+    p = w.move(Vec3(0, 0, 3.5f), -3, 0); CHECK(p.x < -2.8f && p.y < 0.05f, "橋下淨高 2.4 公尺走得過去：%.2f, %.2f", p.x, p.y); const Vec3 q = w.near(Vec3(0, 5, 0)); CHECK(len(q) < 0.2f); f32 under = 9; CHECK(w.floor(Vec3(3.6f, 0, -3.6f), 0.3f, 0.3f, &under) && fabsf(under) < 0.02f, "筆畫很多的招牌底下應該走得到");
     const std::string s = packWalk(w); WalkMap u; CHECK(unpackWalk(s.data(), s.size(), u) && u.at == w.at && u.h.size() == w.h.size() && u.nx == w.nx && u.step == w.step); f32 e = 0; for (size_t i = 0; i < mmin(u.h.size(), w.h.size()); i++) e = mmax(e, fabsf(u.h[i] - w.h[i])); CHECK(e < 0.006f, "高度差 %.3f", e); LOG("    %zu 格 → %zu 個位元組", w.h.size(), s.size());
+}
+
+TEST(l_paving, "走進去 走路 鋪石的邊剛好落在格線上，平地中間也不會多一道看不見的牆") {
+    Mesh m = mkGrid(12, 12, 24, 24); for (int k = -7; k < 7; k++) for (int i = -7; i < 7; i++) { Mesh b = mkBox(Vec3(0.6f, 0.12f, 0.6f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.9333f; v.z *= 0.9333f; }      // 側面很陡：十二公分高、往內兩公分
+        Mat34 x; x.m[0][3] = 0.085f + 0.625f * (f32)i; x.m[1][3] = 0.06f; x.m[2][3] = 0.085f + 0.625f * (f32)k; m.append(b, x); }
+    { Mesh b = mkBox(Vec3(3, 0.12f, 1.5f)); for (Vec3& v : b.p) if (v.y > 0) { v.x *= 0.99f; v.z *= 0.98f; } Mat34 x; x.m[0][3] = -3; x.m[1][3] = 0.18f; x.m[2][3] = -1.625f - 0.7425f; m.append(b, x); }      // 人行道：十幾公分高，邊也剛好在格線上
+    Bvh B; B.build(m); const WalkMap w = walkMap(B, Box3{Vec3(-5, -1, -5), Vec3(5, 4, 5)}, {Vec3(0, 0.2f, 0)}); CHECK(!w.empty()); if (w.empty()) return;
+    int holes = 0; for (int k = 8; k < w.nz - 8; k++) for (int i = 8; i < w.nx - 8; i++) holes += w.level(i, k, 0.05f, 0.34f, 0.34f) > 1e8f; CHECK(holes == 0, "平地中間有 %d 格站不住", holes);
+    int stuck = 0; for (int q = 0; q < 64; q++) { const f32 a = 6.2831853f * (f32)q / 64, r = 3.2f; const Vec3 e = w.move(Vec3(0.3f, 0.05f, 0.2f), r * cosf(a), r * sinf(a)); stuck += sqrtf(sq(e.x - 0.3f) + sq(e.z - 0.2f)) < r * 0.98f; } CHECK(stuck == 0, "往 64 個方向走，%d 個方向被看不見的東西卡住", stuck);
 }
 
 TEST(l_area, "走進去 走路 沒寫範圍的時候，鏡頭跟著的人、站在鏡頭外面的角色腳下都走得到；太遠的不算") {
@@ -268,6 +277,14 @@ TEST(l_glass, "走進去 道具 玻璃罩裡的火苗還在；少了零件會講
     LiveLoad L; mats.clear(); CastSteps s2; CHECK(bakeCast(H, L.cast, mats, s2, o, &e), "%s", e.c_str()); for (auto& m : mats) { f32 b[24] = {}; memcpy(b, &m, 80); b[20] = (f32)m.kind; L.head.mats.insert(L.head.mats.end(), b, b + 24); }
     const auto mix = countLive(H, L, true); CHECK(mix.empty(), "融合的雕塑一個都沒少，卻說「%s」", mix.empty() ? "" : mix[0].c_str());
 
+}
+
+// 數零件的時候不能嚇人：給手對準用的隱形小球（"camera": false）影片裡本來就看不到；埋在地面下的那幾面打包時本來就會切掉
+TEST(l_quiet, "走進去 道具 少了零件：鏡頭看不到的、埋在地面下的都不算，整塊不見了還是會講") {
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"size":40,"noise":0,"hillHeight":0,"material":"concrete"},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,0,0],"fov":40}],"models":{"點":{"make":"shape","parts":[{"ball":0.02}]},"土":{"make":"shape","material":"stone","parts":[{"box":[1.3,0.1,1.3],"at":[0,0.02,0],"round":0}]}},"place":[{"model":"土"}],"actors":[{"id":"帶手","make":"prop","model":"點","at":[1,1,0],"camera":false,"shadow":false,"bounce":false}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    auto pack = [&](bool soil) { LiveLoad L; const Model& M = *F.models.at("土"); LiveSrcModel m; m.name = "土"; for (auto& q : M.mats) m.kinds.push_back((u8)q.kind); m.solid = M.mesh; for (auto& p : M.parts) m.solid.append(p.mesh, mtrs(p.pivot)); std::vector<u32> k; for (size_t i = 0; i < m.solid.idx.size(); i += 3) { const u32* t = &m.solid.idx[i]; const Vec3 g = cross(m.solid.p[t[1]] - m.solid.p[t[0]], m.solid.p[t[2]] - m.solid.p[t[0]]); if (g.y > -0.9f * len(g)) k.insert(k.end(), t, t + 3); }
+        CHECK(k.size() < m.solid.idx.size(), "底面沒有切掉"); m.solid.idx.swap(k); L.src.models.push_back(m); if (soil) { LiveSrcItem it; for (auto& f : F.items) if (f.id == "土") it.xf = f.xf; it.model = 0; L.src.items.push_back(it); } return countLive(F, L, true); };
+    const auto full = pack(true), less = pack(false); CHECK(full.empty(), "一個都沒少，卻說「%s」", full.empty() ? "" : full[0].c_str()); CHECK(less.size() == 1 && less[0].find("土") != std::string::npos, "整塊土不見了，講了 %zu 句：%s", less.size(), less.empty() ? "" : less[0].c_str());
 }
 
 // 封閉的殼播放時不畫背面；整個殼做反了的話（遺跡裡女子反摺的袖口、雨傘的傘面），畫出來的會是裡面那一層

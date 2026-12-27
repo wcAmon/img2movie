@@ -41,7 +41,7 @@ async function go(M, bytes) {                                                  /
   try {
     E = await Promise.race([late, boot(canvas(), { files: { engine: async () => wasm }, from: { list: async () => M, piece: async (p) => { const b = bytes.get(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } } })]); const X = E.X; X.layout(1280, 720, 1, 0); X.start(0, 0, 0);
     await Promise.race([late, new Promise((ok, no) => { E.done.then(ok); E.fail = no; if (E.broken) no(E.broken); })]); for (let i = 0; i < 6; i++) { X.frame(performance.now()); X.seek(i * 0.7); if (i === 3) X.go(1); } return "";
-  } catch (e) { return e instanceof WebAssembly.RuntimeError ? "當掉：" + e.message : String(e && e.message || e); } finally { clearTimeout(t); await new Promise((r) => setTimeout(r)); }
+  } catch (e) { return e instanceof WebAssembly.RuntimeError ? "當掉：" + e.message : String(e && e.message || e); } finally { clearTimeout(t); for (let i = 0; i < slow * 100 && (threads || !i); i++) await new Promise((r) => setTimeout(r, i ? 10 : 0)); }      // 背景那條可能還在開，開好了才收得掉：等它一下
 }
 console.error = (e) => said.push(String(e && e.stack || e)); console.warn = () => {};      // 引擎當掉時原來的訊息在這裡
 const MUD = /unreachable|out of bounds|RuntimeError|undefined|not a function|not iterable|Cannot |Invalid |null|table index|當掉|還沒有結果|NaN/; let bad = 0, all = 0, files = 0; const why = new Map(), fail = (s) => { bad++; console.log("✗ " + s); };
