@@ -55,7 +55,7 @@ description: 讓 img2movie 場景裡的人和東西動起來：挑內建動作�
 | `pickup` | 6 | 右手彎腰撿地上的東西：**2.2 秒手最低**，在 [0.14, 0.16, 0.40]；3.5 秒站直 |
 | `stroll` | 8 | 慢慢走。直接播：前 1 秒起步、7 秒後自己停下，停在正前方 7.5 公尺 |
 | `walk` | 8 | 一般走路。直接播：前 1 秒起步、7 秒後自己停下，停在正前方 9.3 公尺 |
-| `run` | 5 | 跑，正前方 12 公尺。**不會停**：第 5 秒定格在跨步的半空中，後面要接一段（抄下面的「跑過來停下」）或切鏡頭。不能走路線 |
+| `run` | 5 | 跑，正前方 12 公尺。**不會停**：第 5 秒播完，定格在跨步的半空中。後面要接一段（抄下面的「跑過來停下」）或換鏡頭。不能走路線 |
 
 ## 接起來
 
@@ -187,16 +187,16 @@ description: 讓 img2movie 場景裡的人和東西動起來：挑內建動作�
 
 ## 自己寫一個片段
 
-`motion` 和 `pose` 不能寫在同一個人身上。「跑到一半跳過去」「停下來撐膝蓋喘氣」「爬梯子」這種**現成的走路、跑步接上自己的姿勢**，用一支小程式做成片段（Python 3 和 numpy）：
+同一個人身上 `motion` 和 `pose` 只能寫一種，不能疊。所以「跑到一半跳過去」「停下來撐膝蓋喘氣」「爬梯子」這種**現成的走路、跑步接上自己的姿勢**，要用一支小程式做成片段（Python 3 和 numpy）。範例是 `examples/runner`：跑過來 → 跳過矮牆 → 停下 → 撐膝喘氣 → 站直。
 
 ```sh
-python3 tools/motion/run_jump_rest.py          # 範例，2 秒：跑過來 → 跳過矮牆 → 停下 → 撐膝喘氣 → 站直，給 examples/own-motion 用
-python3 tools/motion/rig.py run walk           # 看現成的片段：第幾格到第幾格哪隻腳踩著地、每半秒走多快
-./build/img2movie look examples/own-motion/film.json --t "1.5 1.87 2.1 2.4 3.2 4.9 6.6 8.5" --sheet --size 480x270 --spp 16
+./build/img2movie look examples/runner/film.json --t "1.6 1.87 2.1 2.4 3.4 4.4 5.2 8" --sheet --size 480x270 --spp 16      # 先看做出來的樣子
+python3 examples/runner/tools/make_motion.py      # 做片段（2 秒）；骨架、曲線、反算、釘腳都在 tools/motion/rig.py
+python3 tools/motion/rig.py run walk              # 看現成的片段：第幾格到第幾格哪隻腳踩著地、每半秒走多快
 ```
 
-只要其中一段，把 `examples/own-motion/motion/run-jump-rest` 整個複製到自己的 `films/名字/motion/`，用 `from`、`to` 切（3.6 秒以後是停下、彎腰撐膝、站直）。
-要做別的，把 `run_jump_rest.py` 複製成 `tools/motion/新名字.py` 改，執行時後面寫 `films/名字/motion/新名字`，影片裡寫 `"motion": "motion/新名字"`。照這個次序，一步看過再做下一步：
+- 只要其中一段：把 `examples/runner/motion/run-jump-rest` 整個複製到 `films/名字/motion/`，寫 `"motion": [ { "t": 0, "clip": "motion/run-jump-rest", "from": 3.6 } ]`（3.6 秒以後是停下、彎腰撐膝、站直）。
+- 要做別的：把 `make_motion.py` 複製到 `films/名字/tools/` 改，影片裡寫 `"motion": "motion/新名字"`。照這個次序，一步看過再做下一步：
 
 | | 用 `rig.py` 的什麼 | 要對的事 |
 |---|---|---|
@@ -204,7 +204,7 @@ python3 tools/motion/rig.py run walk           # 看現成的片段：第幾格�
 | 2. 騰空 | 骨盆等速往前，高低用 `GRAVITY` 的拋物線 | 在空中 T 秒，骨盆就升 1.2×T² 公尺（0.53 秒 34 公分）；兩個只能挑一個 |
 | 3. 身體、手臂 | `bend(q[n], "RightArm", x, y, z)`、`curve` | 三個數字和上面那張表一樣 |
 | 4. 每一步踩在哪裡 | `plant(hip, q, steps)` | 寫哪隻腳、第幾格踩下、第幾格離地。印出來「差幾公分才踩得到」超過 2，就把骨盆放低 |
-| 5. 騰空的腿 | 範例裡的 `in_air` | 三、四個關鍵格就夠，頭尾會接上踩地時的速度 |
+| 5. 騰空的腿 | `make_motion.py` 裡的 `in_air` | 三、四個關鍵格就夠，頭尾會接上踩地時的速度 |
 | 6. 手撐著、扶著 | `arm`、`palm` | 手掌中心放哪裡、手指往哪裡、手背朝哪裡；離膝關節 3.7 公分剛好貼著褲子 |
 | 7. 檢查 | `report`、`check --motion`、一整排的圖 | 踩著的腳每秒滑不到 20 公分 |
 

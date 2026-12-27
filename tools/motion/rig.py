@@ -8,7 +8,7 @@
 euler(x, y, z) 的三個數字和影片裡 "pose" 的一樣，docs/skills/motion/SKILL.md 那張表可以直接用。
 
 看一段現成的動作（哪幾格踩著地、走多快、骨盆多高）：python3 tools/motion/rig.py run
-做一段新的：照抄旁邊的 run_jump_rest.py
+做一段新的：照抄 examples/runner/tools/make_motion.py
 """
 import os
 import sys
