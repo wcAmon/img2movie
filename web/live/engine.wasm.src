@@ -35,14 +35,14 @@
 3024088644 10778 engine/web/gl.h
 1917780571 15791 engine/web/main.cpp
 3945430938 5933 engine/web/mat.h
-2898583411 1884 engine/web/names.h
+2289924513 1897 engine/web/names.h
 2051207210 3631 engine/web/pace.h
 267020802 434 engine/web/page.h
 2866531086 16528 engine/web/people.cpp
 3024147004 6609 engine/web/people.h
 1167158805 26312 engine/web/player.cpp
 3453231321 7937 engine/web/player.h
-3656808244 41846 engine/web/render.cpp
+788744220 41867 engine/web/render.cpp
 1976595540 7305 engine/web/render.h
 1391456581 10693 engine/web/stage.cpp
 1900403444 3149 engine/web/stage.h
@@ -68,7 +68,7 @@
 2435348675 127 web/live/glsl/full.vert.glsl
 17781973 2208 web/live/glsl/gbuf.glsl
 2162304372 837 web/live/glsl/glow.frag.glsl
-3948840098 3449 web/live/glsl/hair.frag.glsl
+4230138783 3463 web/live/glsl/hair.frag.glsl
 1557999179 1597 web/live/glsl/hair.vert.glsl
 2538116906 3015 web/live/glsl/hairpt.frag.glsl
 3886490133 380 web/live/glsl/hairsky.glsl
@@ -88,7 +88,7 @@
 3441847796 2404 web/live/glsl/post.frag.glsl
 4129350665 536 web/live/glsl/probe.frag.glsl
 407282081 142 web/live/glsl/screen.glsl
-3492175787 8499 web/live/glsl/shadow.glsl
+2982319237 8815 web/live/glsl/shadow.glsl
 597621124 202 web/live/glsl/skyl.glsl
 466289263 172 web/live/glsl/slab.frag.glsl
 4271436100 4079 web/live/glsl/solid.frag.glsl

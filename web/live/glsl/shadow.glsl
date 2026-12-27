@@ -59,9 +59,12 @@ float castVis(vec3 P, vec3 N, float rnd, int nb, int np, bool skin) {
     for (int i = 0; i < np; i++) { ivec2 t = clamp(ivec2((q.xy + vogel(i, np, a + 1.3) * r) * uCast.y), ivec2(0), top); float dz = (q.z + dot((vec2(t) + 0.5) / uCast.y - q.xy, slope) - texelFetch(tCastD, t, 0).r) * uCast.z; v += skin ? 1.0 - smoothstep(0.0045, 0.0045 + bias, dz) : step(dz, bias); }
     return v / float(np);
 }
-// 光要穿過多厚的頭髮才到得了這裡：越厚越暗（頭髮不是一片不透光的板子）
+#ifdef THICK
+// 光要穿過多厚的頭髮才到得了這裡：越厚越暗（頭髮不是一片不透光的板子）。tCastD 是頭髮連身體，tBody 只有身體：隔著鼻子、耳朵、下巴就照不到，它們再薄也不透光
+uniform highp sampler2D tBody;
 float castThick(vec3 P, float rnd, int np, float k) {
     if (uCast.y <= 0.0) return 1.0; vec3 q = (uCastVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.004))) || any(greaterThan(q.xy, vec2(0.996)))) return 1.0;
-    float a = rnd * 6.2831853, v = 0.0; for (int i = 0; i < np; i++) v += exp(-k * max(0.0, (q.z - textureLod(tCastD, q.xy + vogel(i, np, a) * (0.006 / (uCast.x * uCast.y)), 0.0).r) * uCast.z - 0.002)); return v / float(np);
+    float a = rnd * 6.2831853, v = 0.0, t = 0.003 + uCast.x; for (int i = 0; i < np; i++) { vec2 e = vogel(i, np, a) / (uCast.x * uCast.y); v += exp(-k * max(0.0, (q.z - textureLod(tCastD, q.xy + e * 0.006, 0.0).r) * uCast.z - 0.002)) * (1.0 - smoothstep(t, 2.0 * t, (q.z - textureLod(tBody, q.xy + e * max(0.002, uCast.x), 0.0).r) * uCast.z)); } return v / float(np);
 }
+#endif
 #endif
