@@ -5,6 +5,7 @@
 #include "hairsky.glsl"
 #include "volume.glsl"
 #define CAST
+#define THICK
 #include "shadow.glsl"
 #include "strand.glsl"
 #ifdef LAMPS

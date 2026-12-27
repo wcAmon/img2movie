@@ -78,5 +78,8 @@ std::string packCastTime(const LiveCast& c, CastTimeCost* cost = nullptr);      
 struct CastCost { f64 mesh = 0, skin = 0, basis = 0, glow = 0; };
 std::string packCastPart(const CastPart& p, f32 step, f32 bstep, CastCost* cost = nullptr);      bool unpackCastPart(const void* d, size_t n, CastPart& p);      // step：位置的一格；bstep：變形的一格（公尺）
 std::string packCastHair(const CastHair& h, f32 bstep);      bool unpackCastHair(const void* d, size_t n, CastHair& h);
+// 臉在哪裡：不必存，看唇色就知道。靜止的人是正的：臉朝 -z，嘴唇的正中間是 x = 0
+struct CastFace { i32 bone = -1, up = -1, low = -1; Vec3 eye; f32 shut = 0; };      // 跟著哪根骨頭（-1：這一塊沒有臉）；嘴唇正中間的上下兩點（-1：找不到）；兩眼中間往前四公分的那一點；嘴閉著的時候那兩點離多遠
+CastFace faceOf(const Mesh& M, const std::vector<u8>& skin, Vec3 at);       // skin：哪些頂點是皮膚；at：跟拍的代表點
 
 }  // namespace i2m

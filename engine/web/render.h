@@ -45,6 +45,7 @@ private:
     struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame; } held_;      // 上一次挑選時的鏡頭
     struct Seen { u32 b = 0, sync = 0, n = 0; M4 vp; D3 pos, R, U, F; f64 px, py; int w, h, frame; std::vector<Vec4> locks; } ring_[3], occ_; bool hasOcc_ = false; std::vector<u8> read_;      // 上一兩格的深度讀回來（不等顯示卡：好了才拿）
     struct Probe { Tex x; Fbo f; u32 b = 0, sync = 0; bool ask = false; f64 u = 0, v = 0; int who = 0; } pr_;
+    const Tex* look_ = nullptr;      // 播放時給人看的最後一張（在 T_ 裡）
     bool hasPrev_ = false; M4 prevVP_; D3 prevPos_; f64 prevT_ = 0, prevJ_[2] = {};
     void constants(const Box& b); void send() { U_.up(&D_, sizeof D_); } void lampsUp(View* v); void lampDraw(const Light& l, int f, View* v); void lampsAt(f64 t); void lampCast(); void envUp(); void envDraw(int k, int i); void wipe(Bufs& T); void castShadow(); void castMap(); void groundMap(); void lit(); void glassPass(); void occPoll(); void occSend(const M4& vp, const Cam& c, f64 px, f64 py); bool occNow(const Cam& c, const M4& P, Occ& o) const; void occForget();
     void cull(const Cam& c, const M4& V, const M4& P, f64 ppm, bool fine, bool moved, const Occ* o); bool unseen(size_t i, D3 c, const Occ& o) const; const Tex& lensDof(const Tex& src, const Cam& c, f64 ppm); Glass glass(const char* vs, const Defs& d, const std::vector<int>& g) const; bool has(const std::vector<int>& v, int k) const { return std::find(v.begin(), v.end(), k) != v.end(); }

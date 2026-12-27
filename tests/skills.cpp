@@ -245,6 +245,12 @@ TEST(cloth_color, "材質 布料只寫 color，織紋的第二個顏色跟著變
     CHECK(get(R"({"color":[0.2,0.1,0.05],"color2":[0.5,0.5,0.5]})", "cotton").base2.x == 0.5f, "自己寫了 color2 就照寫的"); CHECK(get(R"({"color":[0.2,0.1,0.05]})", "wood").base2.x == M.at("wood").base2.x, "本來就有顏色的材質不動");
 }
 
+TEST(ground_none, "地面 影片沒寫 ground：腳踩在看得到的地板上，不會被沒畫出來的地形墊高") {
+    Film F; F.world.useCache = false; F.world.simTo = 0.1f; const char* film = R"({"duration":1,"place":[{"id":"地","model":{"make":"shape","parts":[{"box":[300,0.2,300]}]},"at":[0,-0.1,0],"floor":true}]%s})";
+    CHECK(F.open(Json::parse(strf(film, "")), I2M_ROOT), "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來"); f32 top = 0; for (f32 r = 0; r < 120; r += 3) for (int k = 0; k < 8; k++) top = mmax(top, F.world.floor(r * cosf(k * PI / 4), r * sinf(k * PI / 4), 0.15f)); CHECK(top < 1e-3f, "板子在 0 公尺，腳踩到 %.3f 公尺高", top);
+    Film H; H.world.useCache = false; H.world.simTo = 0.1f; CHECK(H.open(Json::parse(strf(film, ",\"ground\":{}")), I2M_ROOT), "讀不進來"); CHECK(H.world.floor(60, 0, 3) > 1, "自己寫了 ground 的，遠處照樣有小丘");
+}
+
 TEST(place_repeat, "擺放 place 的 repeat：排成一片、一圈，貼著地面，每一份是獨立的一件") {
     Film F; F.world.useCache = false; F.world.simTo = 0.1f;
     CHECK(F.open(Json::parse(R"({"duration":1,"ground":{"noise":0.3,"hillHeight":0},"models":{"箱":{"make":"shape","parts":[{"box":[0.4,0.2,0.4]}]}},"place":[

@@ -154,7 +154,7 @@ bool Film::open(const Json& d, const std::string& p) {
     for (size_t i = 0; i < doc["materials"].k.size(); i++) { const std::string& k = doc["materials"].k[i]; const Json& j = doc["materials"][k]; std::string b = j.str("from", k); Material base = ctx.materials.count(b) ? ctx.materials[b] : Material(); if (j.has("from") && !ctx.materials.count(b)) ctx.error("materials." + k, "from 指到不存在的材質「" + b + "」"); ctx.materials[k] = parseMaterial(j, base, &ctx, "materials." + k); }
     for (size_t i = 0; i < doc["paths"].k.size(); i++) { const std::string& k = doc["paths"].k[i]; const Json& j = doc["paths"][k]; j.markAll(); std::vector<Vec3> q; for (auto& a : j.a) q.push_back(a.size() == 2 ? Vec3(a[0].f(), 0, a[1].f()) : a.vec3()); if (q.size() < 2) { ctx.error("paths." + k, "至少要兩點"); continue; } ctx.paths[k] = q; world.paths[k].build(q); }
     auto gm = std::make_unique<Model>();
-    if (doc.has("ground")) { ground.parse(doc["ground"], ctx); hasGround = true; }
+    if (doc.has("ground")) { ground.parse(doc["ground"], ctx); hasGround = true; } else ground.hillH = ground.noiseH = 0;      // 沒寫 ground 就是平的：不畫出來的地形，不能把走遠的人墊高，近處的起伏也會讓腳離地一兩公分
     ctx.ground = &ground; world.ground = &ground;
     if (hasGround) {
         ground.mesh(ctx, *gm); Item it; it.model = gm.get(); it.id = "ground"; it.seed = 1; it.tint = Vec3(1); it.wind = 0; it.mask = 7; items.push_back(it); models["#ground"] = std::move(gm);

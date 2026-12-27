@@ -11,13 +11,14 @@ in vec3 vO, vP, vN, vA, vB, vE, vF; in vec4 vC, vQ; in vec3 vX; in vec2 vU; flat
 #include "castlit.glsl"
 #include "surf.glsl"
 #if KIND == 0 || KIND == 6
-uniform vec4 uMouth;                                                          // 嘴巴在哪、張開幾成
+#include "throat.glsl"
 #endif
 void main() {
     Mat m = matOf(vM.x); vec3 V = normalize(uCam.xyz - vP), gx = dFdx(vP), gy = dFdy(vP), Ng = normalize(cross(gx, gy)); float dist = distance(uCam.xyz, vP); vec3 n = normalize(vN); if (dot(n, Ng) < 0.0) Ng = -Ng;
     Surf s; s.P = vP; s.front = dot(Ng, V) > 0.0 || dot(n, V) > 0.05; s.Ng = dot(Ng, V) > 0.0 ? Ng : -Ng; s.N = s.front ? n : -n; s.T = vec3(0, 1, 0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vU; s.kind = uint(m.k.x + 0.5); s.F0 = vec3(0.04) * m.b.y; s.rough = m.base.a; s.diff = m.base.rgb * vC.rgb;
 #if KIND == 6
-    if (!s.front) discard;                                                    // 皮膚沒有背面：衣服底下的身體是截斷的，不擋掉會從切口看進去，看到黑黑的裡面
+    if (!s.front && !throat(vP)) discard;                                     // 皮膚沒有背面：衣服底下的身體是截斷的，不擋掉會從切口看進去，看到黑黑的裡面
+    if (!s.front) { float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); castPut(vec3(0.0), vec3(0.0), s.diff, s.N, 1.0, rnd, vQ); return; }
 #elif KIND == 9
     bool inside = !s.front && vF.x < 0.0 && m.k.y > 0.5;                      // 跟著骨頭走的衣服是封閉的殼，背面本來就看不到：減面後內外兩層會互相穿過，穿出來的內層不要畫
 #ifdef LINING
