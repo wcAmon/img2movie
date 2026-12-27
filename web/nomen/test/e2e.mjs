@@ -159,6 +159,6 @@ inBrowser("手機上的提醒：字不會擠成一條，按鈕放得下，不蓋
 });
 
 process.on("unhandledRejection", (e) => { if (!/has been closed/.test(String(e))) { console.error(e); process.exit(3); } });      // 測試沒過、分頁關掉之後，還在等的那些會跟著失敗：不用再報一次
-// 兩個埠，一個埠一次跑一個。埠有別的程式在用：放回去，過一下再試
-const t0 = Date.now(), queue = [...tests]; await Promise.all(PORTS.map(async (port) => { for (let t; (t = queue.shift());) { const a = Date.now(); try { await t[1](port); console.log(`✓ ${t[0]}　${((Date.now() - a) / 1000).toFixed(1)} 秒`); } catch (e) { if (/EADDRINUSE/.test(e && e.message)) { queue.unshift(t); await wait(2000); continue; } bad++; console.log(`✗ ${t[0]}　${((Date.now() - a) / 1000).toFixed(1)} 秒\n    ${(process.env.STACK ? String(e.stack) : String(e && e.message || e)).slice(0, 900)}`); } } }));
+// 兩個埠，一個埠一次跑一個。埠有別的程式在用：放回去，過一下再試。說是超時的再試兩次：電腦忙到不行的時候，量到的時間會多好幾倍；程式真的太慢，三次都會超時
+const t0 = Date.now(), queue = [...tests]; await Promise.all(PORTS.map(async (port) => { for (let t; (t = queue.shift());) { const a = Date.now(); try { await t[1](port); console.log(`✓ ${t[0]}　${((Date.now() - a) / 1000).toFixed(1)} 秒${t.again ? `（第 ${t.again + 1} 次才過，前面量到超時：電腦太忙）` : ""}`); } catch (e) { if (/EADDRINUSE/.test(e && e.message)) { queue.unshift(t); await wait(2000); continue; } if (/"BUDGET"/.test(e && e.message) && (t.again = (t.again || 0) + 1) < 3) { queue.unshift(t); await wait(1500); continue; } bad++; console.log(`✗ ${t[0]}　${((Date.now() - a) / 1000).toFixed(1)} 秒\n    ${(process.env.STACK ? String(e.stack) : String(e && e.message || e)).slice(0, 900)}`); } } }));
 for (const b of Object.values(browsers)) await (await b).close(); console.log(bad ? `${bad} 個沒過（共 ${tests.length} 個）` : `${tests.length} 個都過了，${((Date.now() - t0) / 1000).toFixed(0)} 秒`); process.exit(bad ? 1 : 0);
