@@ -32,12 +32,18 @@ cmake -S . -B build && cmake --build build -j --target img2movie      # 要先�
 同一份原始碼做出來的套件每一個位元都一樣，所以雜湊沒變的檔不必重傳。放進房間前先讀 `LOG.md`，`put_room_files` 帶 `base_version` 和一行 `note`，做完在 `web/nomen/dev/LOG.md` 加一段。
 `server.js` 只可以新增表和欄位，不可以改或清掉舊的：資料庫不會跟著退回。
 
-本機測試（不連 Nomen Land；SDK 是平台的 `room.js`、`site.js`，自己放一份在資料夾裡）：
+本機測試（不連 Nomen Land）。先拿平台的 SDK，兩個檔，放哪裡都可以；不要放進版本庫，平台會直接修裡面的錯，所以每次重新拿：
 
 ```sh
-SDK_DIR=放SDK的資料夾 node web/nomen/test/room.mjs 出去/room --load a.i2m,b.i2m --rtt 60 --mbps 50      # 開 http://127.0.0.1:4612/?op=1
-SDK_DIR=… PLAYWRIGHT_DIR=… node web/nomen/test/e2e.mjs 出去/room --scenes 放.i2m的資料夾 --shots 截圖
+mkdir -p ../nomen-sdk && (cd ../nomen-sdk && curl -fsS -O https://rooms.nomen.land/sdk/v1/nomen/room.js -O https://rooms.nomen.land/sdk/v1/nomen/site.js)
 ```
+
+```sh
+SDK_DIR=../nomen-sdk node web/nomen/test/room.mjs 出去/room --load a.i2m,b.i2m --rtt 60 --mbps 50      # 開 http://127.0.0.1:4612/?op=1
+SDK_DIR=../nomen-sdk PLAYWRIGHT_DIR=裝了Playwright的資料夾 node web/nomen/test/e2e.mjs 出去/room --scenes 放.i2m的資料夾 --shots 截圖
+```
+
+第一行打開一間模擬的房間，用你自己的場景自己看一遍，做場景的人這樣就夠了。第二行是改了房間的程式才要跑的整套測試，要兩個檔：`ruins.i2m`（《遺跡》）和 `blender.i2m`（一個小的）。
 
 網址後面：`op=1` 屋主、`test=1` 測試訪客、`n=2` 兩個訪客、`to=場景~秒` 從分享連結來。
 
