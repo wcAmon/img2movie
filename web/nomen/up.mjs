@@ -40,7 +40,7 @@ function heard(f, a, run) {
   if (f.run !== run) return; if (a.t === "done") { f.step = "done"; f.left = 0; f.same = !!a.same; f.run = null; f.data = null; job = null; tell(); next(); return; }
   if (a.t === "no") { if (a.why === "NOJOB") return void begin(f); if (a.why === "ERROR") return again(f, run, 4000); return fail(f, WHY[a.why] || a.why); }
   if (a.t !== "ok") return; f.left = a.left; f.all = a.all; f.check = a.check; for (const [i, s, n] of a.r || []) for (let j = 0; j < n; j++) if (f.data.has(f.P[i][0])) f.work.push([i, s + j]);
-  const t = performance.now(); f.past.push([t, a.left]); while (f.past.length > 2 && t - f.past[0][0] > 25000) f.past.shift(); const [t0, l0] = f.past[0], v = t - t0 > 6000 && l0 > a.left ? (l0 - a.left) / (t - t0) * 1000 : 3.4; f.secs = a.left / v; tell();
+  const t = performance.now(); f.past.push([t, a.left]); while (f.past.length > 2 && t - f.past[0][0] > 25000) f.past.shift(); const [t0, l0] = f.past[0], v = t - t0 > 6000 && l0 > a.left ? (l0 - a.left) / (t - t0) * 1000 : 3.8; f.secs = a.left / v; tell();
   if (!f.work.length && !f.out) { setTimeout(() => { if (f.run === run && !f.work.length && !f.out) ask({ op: "more", k: f.k }).then((x) => heard(f, x, run), () => again(f, run)); }, a.left ? 1500 : 30); } else poke();      // 剩下的都在別人手上，或伺服器還在核對：過一下再問
 }
 // 一則訊息：一整列，或好幾包的尾巴湊在一起

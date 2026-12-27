@@ -14,7 +14,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS x_job(id TEXT PRIMARY KEY, k TEXT, title TEXT, list TEXT, meta TEXT, pieces TEXT, bytes INTEGER, at INTEGER)",      // 傳到一半的場景；內容已經在 piece 裡，但沒有人看得到
   "CREATE TABLE IF NOT EXISTS x_cam(who TEXT, scene TEXT, k TEXT, data TEXT, at INTEGER, PRIMARY KEY(who, scene, k))",           // 每個人自己存的鏡頭
 ];
-let ready = false, tidy = true, asked = 0;
+let ready = false, tidy = true, asked = 0, pace = 4;                          // pace：一次最多補核對幾列。剛開機時程式還沒跑熱，算得慢，先少算一點
 const jobs = new Map(), dirs = new Map(), recent = new Map();                 // 記憶體裡的：傳到一半的場景、還沒收齊的目錄、每個人最近送來幾則
 
 const all = async (sql, ...a) => { asked++; return (await db.prepare(sql).bind(...a).all()).results; };
@@ -113,7 +113,7 @@ const box = new Uint8Array(ROW + 8);
 function hash(P, d) { const n = toBytes(d, box, 0); if (P.next + 1 < P.rows) shaAdd(P.sha, box, 0, n); else if (shaEnd(P.sha, box, 0, n) === P.h) P.ok = true; else P.bad++; P.next++; }
 // 核對還沒對過的（照順序到的列，到的時候就算好了；這裡補算上次留下的、沒有照順序到的）。全部都對了就上架
 async function work(p, J, say, n) {
-  let rows = 20; for (const P of J.P) { if (P.ok || P.have < P.rows || rows <= 0) continue; if (P.next < P.rows) { const a = await all("SELECT seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? ORDER BY seq", P.h, P.next, P.next + rows); for (const x of a) if (x.seq === P.next) hash(P, x.data); rows -= Math.max(4, a.length); }
+  let rows = pace; pace = Math.min(20, pace + 2); for (const P of J.P) { if (P.ok || P.have < P.rows || rows <= 0) continue; if (P.next < P.rows) { const a = await all("SELECT seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? ORDER BY seq", P.h, P.next, P.next + rows); for (const x of a) if (x.seq === P.next) hash(P, x.data); rows -= Math.max(4, a.length); }
     if (P.next >= P.rows && !P.ok) { await batch([q("DELETE FROM piece WHERE hash = ? AND NOT EXISTS (SELECT 1 FROM uses WHERE hash = ?)", P.h, P.h)]); if (P.bad > 1) { await forget(J); return say({ t: "no", why: "HASH" }); } P.got.fill(0); J.left += P.have; P.have = P.next = 0; P.sha = shaNew(); } }      // 內容和名字對不上：這一包重傳一次；再不對就是檔案壞了
   if (J.P.every((P) => P.ok)) return finish(J, say); say(state(J, p.id, n));
 }

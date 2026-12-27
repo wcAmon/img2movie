@@ -32,7 +32,7 @@ function heard(m) {
   const now = performance.now(); if (m.q) { for (const s of slots) if (s.q <= m.q && s.until === Infinity) s.until = now + SPAN + 60; }      // 一條連線裡的訊息照順序到：收到第 q 則的回答，q 以前的都到了
   if (m.t === "hi") return join(m); if (m.t === "cat") { if (!m.k) cat = []; cat[m.k] = m.s; if (m.k + 1 === m.of) { N.scenes = cat.flat(); tell("scenes", N.scenes); } return; }
   if (m.f) { tell("free", m); return; }      // 伺服器主動送的（進場時的封面）
-  const j = flying.get(m.q); if (!j) return; if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); pump(); }
+  const j = flying.get(m.q); if (!j) return; if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); for (const x of [...flying.values()]) if (x.q < m.q) { land(x); back(x, "房間沒有回答"); } pump(); }      // 回答照順序到：後面的都答了，前面還沒答的就是掉了，馬上再問，不必等逾時
 }
 function join(m) {                                                            // 進場、重新連上、房間換了版本，都會收到這一則
   const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first) for (const a of m.sent || []) slots.push({ q: 0, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到

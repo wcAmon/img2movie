@@ -26,7 +26,7 @@ export function lobby(enter, peek) {
   function sending() {
     const F = up.files.filter((f) => !f.hidden); $("#sending").replaceChildren(...F.map((f) => {
       const l = el("li", f.step), t = el("div", "what"), done = f.all ? 1 - f.left / f.all : 0, bar = el("div", "bar"), i = el("i"); i.style.transform = `scaleX(${Math.max(0.01, done)})`; bar.append(i);
-      const say = { read: "檢查檔案", wait: "等前面的傳完", done: f.same ? "房間裡已經是這一份了" : "放好了，大廳看得到了", fail: f.why, send: !N.online ? "連線斷了，接上就會繼續" : f.left ? `${Math.floor(done * 100)}%，大約還要 ${long(f.secs ?? f.left / 3.4)}` : "核對內容" }[f.step];
+      const say = { read: "檢查檔案", wait: "等前面的傳完", done: f.same ? "房間裡已經是這一份了" : "放好了，大廳看得到了", fail: f.why, send: !N.online ? "連線斷了，接上就會繼續" : f.left ? `${Math.floor(done * 100)}%，大約還要 ${long(f.secs ?? f.left / 3.8)}` : "核對內容" }[f.step];
       t.append(el("b", "", f.title), el("small", "", say)); if (f.step === "send") t.append(bar); l.append(t); if (f.step === "send" || f.step === "wait") { const x = el("button", "", "取消"); x.addEventListener("click", () => { up.stop(f); setTimeout(again, 300); }); l.append(x); } else if (f.step !== "read") { const x = el("button", "", "收起來"); x.addEventListener("click", () => { up.files.splice(up.files.indexOf(f), 1); sending(); }); l.append(x); } return l;
     })); $("#stay").hidden = !up.busy(); $("#manage").textContent = up.busy() && !open ? `場景管理（上傳中 ${(() => { const f = F.find((x) => x.step === "send"); return f && f.all ? Math.floor((1 - f.left / f.all) * 100) : 0; })()}%）` : "場景管理";
   }
