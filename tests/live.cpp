@@ -252,6 +252,14 @@ TEST(l_glass, "走進去 道具 玻璃罩裡的火苗還在；少了零件會講
 
 }
 
+// 數零件的時候不能嚇人：給手對準用的隱形小球（"camera": false）影片裡本來就看不到；埋在地面下的那幾面打包時本來就會切掉
+TEST(l_quiet, "走進去 道具 少了零件：鏡頭看不到的、埋在地面下的都不算，整塊不見了還是會講") {
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"size":40,"noise":0,"hillHeight":0,"material":"concrete"},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,0,0],"fov":40}],"models":{"點":{"make":"shape","parts":[{"ball":0.02}]},"土":{"make":"shape","material":"stone","parts":[{"box":[1.3,0.1,1.3],"at":[0,0.02,0],"round":0}]}},"place":[{"model":"土"}],"actors":[{"id":"帶手","make":"prop","model":"點","at":[1,1,0],"camera":false,"shadow":false,"bounce":false}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    auto pack = [&](bool soil) { LiveLoad L; const Model& M = *F.models.at("土"); LiveSrcModel m; m.name = "土"; for (auto& q : M.mats) m.kinds.push_back((u8)q.kind); m.solid = M.mesh; for (auto& p : M.parts) m.solid.append(p.mesh, mtrs(p.pivot)); std::vector<u32> k; for (size_t i = 0; i < m.solid.idx.size(); i += 3) { const u32* t = &m.solid.idx[i]; const Vec3 g = cross(m.solid.p[t[1]] - m.solid.p[t[0]], m.solid.p[t[2]] - m.solid.p[t[0]]); if (g.y > -0.9f * len(g)) k.insert(k.end(), t, t + 3); }
+        CHECK(k.size() < m.solid.idx.size(), "底面沒有切掉"); m.solid.idx.swap(k); L.src.models.push_back(m); if (soil) { LiveSrcItem it; for (auto& f : F.items) if (f.id == "土") it.xf = f.xf; it.model = 0; L.src.items.push_back(it); } return countLive(F, L, true); };
+    const auto full = pack(true), less = pack(false); CHECK(full.empty(), "一個都沒少，卻說「%s」", full.empty() ? "" : full[0].c_str()); CHECK(less.size() == 1 && less[0].find("土") != std::string::npos, "整塊土不見了，講了 %zu 句：%s", less.size(), less.empty() ? "" : less[0].c_str());
+}
+
 // 封閉的殼播放時不畫背面；整個殼做反了的話（遺跡裡女子反摺的袖口、雨傘的傘面），畫出來的會是裡面那一層
 TEST(l_shell, "走進去 道具 裡外做反的殼會翻回來") {
     Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"shots":[{"name":"一","from":0,"to":1,"at":[0,2,3],"look":[0,0,0],"fov":40}],"models":{"兩把傘":{"make":"shape","parts":[{"lathe":[[0,0.2],[0.3,0.12],[0.5,0],[0.495,0],[0.3,0.11],[0,0.19]],"sides":12,"at":[-1,0,0],"material":"cloth"},{"lathe":[[0,0.19],[0.3,0.11],[0.495,0],[0.5,0],[0.3,0.12],[0,0.2]],"sides":12,"at":[1,0,0],"material":"cloth"}]}},"actors":[{"id":"a","make":"prop","model":"兩把傘","at":[0,0,0]}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }

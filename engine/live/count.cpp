@@ -35,10 +35,10 @@ std::vector<std::string> countLive(Film& F, LiveLoad& L, bool people) {
     // 影片
     if (people) for (auto& A : F.actors) {
         const auto k = kindsOf(A->mats); int i = -1; for (auto& P : A->parts()) { i++; if (!P.rest || P.rest->idx.empty()) continue; std::vector<Vec3> p(P.rest->p.size()); std::vector<Renderer::DynMap::A> a(p.size()); A->write(i, {p.data(), a.data()}); put(film, A->id, p, *P.rest, k, &S); }
-        const auto R = A->rigids(); for (size_t j = 0; j < R.size(); j++) { Mesh m = whole(*R[j].model); if (m.idx.empty()) continue; const Mat34 x = A->rigid((int)j); for (Vec3& p : m.p) p = x.pt(p); put(film, A->id, m.p, m, kindsOf(R[j].model->mats), &S); }
+        const auto R = A->rigids(); for (size_t j = 0; j < R.size(); j++) { if (!(R[j].mask & 1)) continue; Mesh m = whole(*R[j].model); if (m.idx.empty()) continue; const Mat34 x = A->rigid((int)j); for (Vec3& p : m.p) p = x.pt(p); put(film, A->id, m.p, m, kindsOf(R[j].model->mats), &S); }
     }
     std::map<const Model*, std::string> name; for (auto& m : F.models) name[&*m.second] = m.first; std::map<const Model*, bool> did;
-    if (F.items.size() <= 400) for (auto& it : F.items) { const Model& M = *it.model; size_t n = M.mesh.tris(); for (auto& p : M.parts) n += p.mesh.tris(); if (!n || n > 400000) continue; Mesh m = whole(M); for (Vec3& p : m.p) p = it.xf.pt(p); const auto k = kindsOf(M.mats); bool plant = false; for (u32 a : m.aux) plant |= (a & 255) < k.size() && k[a & 255] >= K_BARK && k[a & 255] <= K_GRASS; put(film, name[&M], m.p, m, k, plant || did[&M] ? nullptr : &S); did[&M] = true; }
+    if (F.items.size() <= 400) for (auto& it : F.items) { if (!(it.mask & 1)) continue; /* "camera": false：影片裡本來就看不到 */ const Model& M = *it.model; size_t n = M.mesh.tris(); for (auto& p : M.parts) n += p.mesh.tris(); if (!n || n > 400000) continue; Mesh m = whole(M); for (Vec3& p : m.p) p = it.xf.pt(p); const auto k = kindsOf(M.mats); bool plant = false; for (u32 a : m.aux) plant |= (a & 255) < k.size() && k[a & 255] >= K_BARK && k[a & 255] <= K_GRASS; put(film, name[&M], m.p, m, k, plant || did[&M] ? nullptr : &S); did[&M] = true; }
     // 包裡的
     if (LiveCast& C = L.cast; people && !C.parts.empty()) {
         C.solve(); CastFrame f; C.eval(t, f); size_t mv = 0;
@@ -57,7 +57,7 @@ std::vector<std::string> countLive(Film& F, LiveLoad& L, bool people) {
         f32 d[3] = {b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z}; std::sort(d, d + 3); const f32 tol = mclamp(d[1] * 0.25f, 0.003f, 0.03f); const int N = 40; int lost = 0; u32 what = 0;
         for (int i = 0; i < N; i++) {
             const u32 h = hash3((u32)n, (u32)i, 3); const u32 q = l.t[mmin(l.t.size() - 1, (size_t)(std::lower_bound(sum.begin(), sum.end(), s * ((f32)i + hashf(h)) / N) - sum.begin()))]; f32 u = hashf(h + 1), v = hashf(h + 2); if (u + v > 1) u = 1 - u, v = 1 - v; const u32 k = film.kind[q]; if (k == K_HAIR) continue; const auto near = by.find(k);
-            const Vec3 a = corner(q, 0), x = corner(q, 1) - a, y = corner(q, 2) - a, at = a + x * u + y * v, g = norm(cross(x, y)); Vec3 on, gn; if (near != by.end() && near->second.closest(at, tol, &on, &gn) < tol) continue;
+            const Vec3 a = corner(q, 0), x = corner(q, 1) - a, y = corner(q, 2) - a, at = a + x * u + y * v, g = norm(cross(x, y)); Vec3 on, gn; if (F.world.ground && at.y < F.world.ground->walk(at.x, at.z) - 0.002f) continue; /* 埋在地面下：打包時本來就會切掉 */ if (near != by.end() && near->second.closest(at, tol, &on, &gn) < tol) continue;
             int open = 0; for (u32 r = 0; r < 64 && open < 2; r++) { const u32 w = hash3(h, r, 7); const f32 z = 1 - 2 * hashf(w), c = sqrtf(mmax(0.0f, 1 - z * z)), an = hashf(w + 9) * TAU; const Vec3 dir(c * cosf(an), c * sinf(an), z); open += !wall.ray(at + g * (dot(dir, g) > 0 ? 0.0008f : -0.0008f), dir, 3.0f).ok(); } if (open > 1) lost++, what = k;
         }
         if (lost * 3 < N) return; gone[n] = s; const Vec3 c = b.center(); line[n] = strf("少了一個零件：「%s」的（%s，%.1f×%.1f×%.1f 公分，第 %.1f 秒在 %.2f %.2f %.2f）。影片裡看得到，打包後不在原來的地方", l.who.c_str(), kindName(what), d[0] * 100, d[1] * 100, d[2] * 100, t, c.x, c.y, c.z);
