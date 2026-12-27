@@ -314,6 +314,22 @@ TEST(l_pack, "顯示卡 走進去 整包：每一塊都解得開、內容一樣�
     for (auto& q : a.pieces) for (int i = 0; i < 6; i++) { std::string x = q.data; if (x.size() < 9) continue; x[(size_t)(hash3((u32)i, (u32)x.size(), 9) % x.size())] ^= 0x15; LiveLoad M = L; M.take(q.kind, q.index, x.data(), x.size()); } LOG("    %zu 塊、%.0f KB，第一眼 %.0f KB", a.pieces.size(), (f32)a.bytes(0, (u32)a.pieces.size()) / 1e3f, (f32)a.bytes(0, a.first) / 1e3f);      // 壞掉的資料可以解不開，不可以當掉
 }
 
+TEST(l_lamppost, "走進去 燈 靠著燈桿的東西要有影子：燈桿不畫進自己那盞燈的影子圖，擋掉的光算進每個方向剩幾成") {
+    // 影子圖每個方向只記得最近的一層：貼著燈的細桿佔滿正中間，靠在桿子上的板子就沒有影子。掛著壁燈的牆擋掉半邊，不能這樣拿掉
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
+      "lights":[{"at":[0,2.75,0],"color":"#ffb36b","power":9,"radius":0.14},{"at":[5,2.3,-0.8],"color":"#ffffff","power":9,"radius":0.1}],
+      "models":{"燈":{"make":"shape","material":"steel","parts":[{"cylinder":[0.05,2.6],"at":[0,1.3,0]},{"cylinder":[0.12,0.06],"at":[0,0.03,0]},{"ball":0.14,"at":[0,2.75,0],"material":"light"}]},
+        "屋":{"make":"shape","parts":[{"box":[3,3,1],"at":[0,1.5,-0.6]},{"box":[0.04,0.04,0.2],"at":[0,2.3,0]}]},"板":{"make":"shape","parts":[{"box":[0.9,0.6,0.05],"at":[0,0.3,0]}]}},
+      "place":[{"model":"燈"},{"model":"屋","at":[5,0,-1]},{"model":"板","at":[0,0,0.12]}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S; gatherLive(F, S, LiveGather()); lampsLive(F, S); CHECK(S.more.lamps.size() == 2); if (S.more.lamps.size() != 2) return; int n = 0; for (auto& t : S.items) { const std::string& m = S.models[t.model].name; const bool q = t.mask & LIVE_POST; n += q; CHECK(q == (m == "燈"), "%s %s", m.c_str(), q ? "被當成燈桿" : "沒有被當成燈桿"); } CHECK(n == 1);
+    auto left = [&](const LiveLamp& l, Vec3 to) { if (l.open.empty()) return 1.0f; int k = 0; f32 best = -2; for (int i = 0; i < 256; i++) { const f32 c = dot(octDec(Vec2(((f32)(i & 15) + 0.5f) / 8 - 1, ((f32)(i >> 4) + 0.5f) / 8 - 1)), to); if (c > best) best = c, k = i; } return l.open[(size_t)k] / 255.0f; };
+    const f32 down = left(S.more.lamps[0], Vec3(0, -1, 0)), side = left(S.more.lamps[0], Vec3(1, 0, 0)); CHECK(down > 0.5f && down < 0.95f && side > 0.97f, "桿子比燈球細：正下方還有大半的光（%.2f），旁邊沒有擋到（%.2f）", down, side);
+    // 從那盞燈看出去，桿子不畫、板子要畫；別的燈和太陽照過來，桿子照常有影子
+    LiveScene L; liveBuild(S, L); auto drawn = [&](Vec3 eye, u32 ortho) { LiveView V; memset((void*)V.pl, 0, sizeof V.pl); for (auto& q : V.pl) q[3] = 1e9f; V.eye = eye; V.bit = 2; V.ortho = ortho; LiveCull K; K.run(L, V); int post = 0, rest = 0; for (auto& i : K.inst) (L.items[i.item].mask & LIVE_POST ? post : rest)++; return std::make_pair(post > 0, rest > 0); };
+    CHECK(drawn(S.more.lamps[0].at, 0) == std::make_pair(false, true), "自己的燈"); CHECK(drawn(S.more.lamps[1].at, 0) == std::make_pair(true, true), "別的燈"); CHECK(drawn(S.more.lamps[0].at, 1) == std::make_pair(true, true), "太陽");
+    LiveSrc U; U.grid[0] = S.grid[0]; U.grid[1] = S.grid[1]; const std::string p = packItems(S); CHECK(unpackItems(p.data(), p.size(), U)); int m = 0; for (auto& t : U.items) m += (t.mask & LIVE_POST) != 0; CHECK(m == 1, "存進資料再讀回來，%d 件是燈桿", m);
+}
+
 // 才剛開始做的影片：什麼都還沒有，也要打得開
 TEST(l_bare, "顯示卡 走進去 整包 只有天空、沒有鏡頭、懸空的一樣東西，都打包得起來") {
     { Renderer R; std::string e; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } } const std::string f = joinPath(tmpDir(), "b.json");
