@@ -116,7 +116,7 @@ void mCloth(inout Surf s, Mat m, vec4 vc, vec4 aux, uint seed, float fp, vec3 Tu
     vec2 u = s.uv * m.a.y; float l0 = log2(max(fp * m.a.y * 16.0, 1e-6)), z = float(seed & 7u) * 0.9;
     vec4 c1 = nz(vec3(u.x * 74.0 + u.y * 5.0, u.y * 13.0, 0.5 + z), max(0.0, l0 + 6.2)), c2 = nz(vec3(u.x * 230.0, u.y * 34.0, 3.7 + z), max(0.0, l0 + 7.8));
     vec4 e = nz(vec3(u * 5.0, 8.5 + z), max(0.0, l0 + 2.3)), k = nz(vec3(u * 30.0, 5.5 + z), max(0.0, l0 + 4.9));
-    c1 *= 1.0 - m.c3.a; c2 *= 1.0 - m.c3.a;                 // x3：0 皺紗、1 平整的布
+    c1 *= 1.0 - m.c3.a; c2 *= 1.0 - m.c3.a; k.yzw *= 1.0 - 0.8 * m.c3.a;      // x3：0 皺紗、1 平整的布（真的皺褶在形狀裡；這裡留太多會像橘子皮）
     vec4 wa = nz(vec3(u.x * 1100.0, u.y * 60.0, 1.7), max(0.0, l0 + 10.1)), wb = nz(vec3(u.x * 60.0, u.y * 1100.0, 5.1), max(0.0, l0 + 10.1));
     vec3 bs = mix(m.base.rgb, m.base2.rgb, sat(0.5 + e.x * 0.45 + k.x * 0.16));
     if (m.b.w > 0.0) {                                       // 條紋：x2 寬度（公尺，沿布面直向），x1＝1 變成格子；顏色是 color3
