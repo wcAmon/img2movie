@@ -57,7 +57,8 @@ void LiveLoad::build(LiveScene& out) {
     std::vector<u32> nth(src.models.size(), 0); src.vert.clear(); for (auto& t : src.items) { t.light = LIVE_DARK; auto& l = lit[t.model]; const u32 k = nth[t.model]++; if (k < l.size() && l[k].size() == src.models[t.model].solid.verts()) { t.light = (u32)src.vert.size(); src.vert.insert(src.vert.end(), l[k].begin(), l[k].end()); } } out = LiveScene(); liveBuild(src, out);
 }
 u32 rgb9e5(Vec3 c) {
-    const f32 m = mmin(65408.0f, mmax(mmax(c.x, c.y), mmax(c.z, 0.0f))); if (!(m >= 1e-7f)) return 0; int e = mmax(0, (int)floorf(log2f(m)) + 16); f32 d = exp2f((f32)e - 24); if ((int)floorf(m / d + 0.5f) >= 512) { d *= 2; e++; } auto q = [&](f32 x) { return (u32)mclamp(floorf(mmax(0.0f, x) / d + 0.5f), 0.0f, 511.0f); }; return q(c.x) | q(c.y) << 9 | q(c.z) << 18 | (u32)e << 27;
+    const f32 m = mmin(65408.0f, mmax(mmax(c.x, c.y), mmax(c.z, 0.0f))); if (!(m >= 1e-7f)) return 0; u32 w; memcpy(&w, &m, 4); int e = mmax(0, (int)(w >> 23) - 111); w = (u32)(151 - e) << 23; f32 k; memcpy(&k, &w, 4); if (m * k + 0.5f >= 512) { k *= 0.5f; e++; }      // 二的幾次方直接從浮點數的位元拿：天空一張圖有兩百萬點
+    auto q = [&](f32 x) { return mmin(511u, (u32)(mmax(0.0f, mmin(x, 65408.0f)) * k + 0.5f)); }; return q(c.x) | q(c.y) << 9 | q(c.z) << 18 | (u32)e << 27;
 }
 std::string LiveLoad::json(const SkyMap& M) const {
     auto v3 = [](Vec3 v) { return strf("[%g,%g,%g]", v.x, v.y, v.z); }; auto arr = [](const f32* v, int n) { std::string s = "["; for (int i = 0; i < n; i++) s += strf("%s%g", i ? "," : "", v[i]); return s + "]"; };
