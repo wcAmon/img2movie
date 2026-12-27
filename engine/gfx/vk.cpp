@@ -17,6 +17,7 @@ void vkCheck(VkResult r, const char* what) {
     throw std::runtime_error(strf("%s：%s（%d）", what, n, (int)r));
 }
 
+#ifndef __APPLE__                                           // Mac 用 Metal：這一段的對應在 metal/vk.mm
 static VkDeviceSize deviceFree(VkPhysicalDevice pd, VkDeviceSize* total) {
     VkPhysicalDeviceMemoryBudgetPropertiesEXT bud{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT, nullptr, {}, {}};
     VkPhysicalDeviceMemoryProperties2 m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &bud, {}};
@@ -195,6 +196,7 @@ Img Vk::image(int w, int h, int d, VkFormat f, VkImageUsageFlags usage, int mips
     return r;
 }
 void Vk::free(Img& i) { if (i.i) { vkDestroyImageView(dev, i.v, nullptr); vkDestroyImage(dev, i.i, nullptr); release(i.blk); } i = Img(); }
+#endif
 VkCommandBuffer Vk::begin() {
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
     VkCommandBuffer cb; vkCheck(vkAllocateCommandBuffers(dev, &ai, &cb), "配置指令緩衝");

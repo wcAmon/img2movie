@@ -144,6 +144,8 @@ private:
     VkPipeline pipeline(const u32* code, size_t bytes);
     VkCommandBuffer cmd();                                  // 目前這一格的指令緩衝（需要時開始錄）
     void buildTlas(VkCommandBuffer cb, u32 n);
+    void traceSliced(int samples0, int count, bool clear);
+    std::vector<f32> bandMs_; int bandW_ = 0;               // 每 8 排畫素、每個取樣要幾毫秒（切小塊送的時候估多久用）
     void uploadImage(Img& im, const void* data, size_t bytes);
     void freeMesh(GMesh& g);
 };
