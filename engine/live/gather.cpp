@@ -156,6 +156,8 @@ struct Around {
     static void axes(Vec3 z, Vec3& x, Vec3& y) { x = norm(cross(z, fabsf(z.y) > 0.9f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))); y = cross(z, x); }
     bool back(const Hit& h, Vec3 d) const { const Vec3* T = &solid.tv[h.tri * 3]; return dot(cross(T[1] - T[0], T[2] - T[0]), d) > 0; }
     Look at(Vec3 p, Vec3 z, int step) const { Look l; Vec3 x, y; axes(z, x, y); for (int i = step / 2; i < K; i += step) { const Vec3 &e = dir[(size_t)i], d = x * e.x + y * e.y + z * e.z; const Hit h = solid.ray(p + z * 0.003f, d, FAR); l.n++; if (!h.ok()) { l.inv += 1 / FAR; continue; } l.in += back(h, d); l.close += h.t < NEAR; l.inv += 1 / mmax(h.t, 0.02f); } return l; }
+    // 這一點埋在實心的東西裡嗎：往七個方向一路數到底，穿出去的比穿進來的多就是在裡面。好幾個方塊疊成的樓也對（只看第一下打到什麼不行：裡面看得到地面和別的方塊的正面）；單片的布、地面只騙得了一兩個方向
+    bool buried(Vec3 p) const { int in = 0; for (int k = 0; k < 7; k++) { const f32 y = 0.8f - 0.2f * (f32)k, a = (f32)k * 2.39996323f + 0.3f, r = sqrtf(1 - y * y); const Vec3 d(r * cosf(a), y, r * sinf(a)); f32 at = 0; int w = 0; for (int i = 0; i < 200; i++) { const Hit h = solid.ray(p + d * at, d, 1e3f); if (!h.ok()) break; w += back(h, d) ? 1 : -1; at += h.t + 1e-3f; } in += w > 0; } return in > 3; }
     // 幾成的光線八公分內沒碰到葉子、草以外的東西。起點淺淺埋在別的東西裡：從另一面出來再看（和 bake.comp 一樣）
     f32 open(Vec3 p, Vec3 z) const { Vec3 x, y; axes(z, x, y); int n = 0, far = 0; for (const Vec3& e : dir) { const Vec3 d = x * e.x + y * e.y + z * e.z, o = p + z * 0.0005f; Hit h = solid.ray(o, d, NEAR); if (h.ok() && back(h, d)) h = solid.ray(o + d * (h.t + 0.001f), d, NEAR); if (h.ok() && back(h, d)) continue; n++; far += !h.ok() && !clear.ray(o, d, NEAR).ok(); } return n ? (f32)far / (f32)n : 0; }
 };
@@ -232,6 +234,14 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
           }
       } }
     Renderer R; if (!R.init(err)) return false; R.thrift = true; R.resize(64, 64); Stage St; if (!St.attach(R, F, err)) return false; Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1); std::vector<BakeLight> B; const f64 t1 = nowSec(); std::vector<BakeLight> C; R.bake(vp, mmax(32, o.rays / 3), C, ro); R.bake(pts, o.rays, B, ro); const f64 t2 = nowSec();
+    // 光點量光的時候，起點在一顆小球上隨機挪動。球有一半埋在牆裡，裡面那些是黑的，牆上就印出一塊一塊的污漬。碰到實心東西的光點：中心埋在裡面的照旁邊填（只有幾個起點從樓的側面探出去的，量到的是側面的光，不能拿來照正面）；中心在外面的，在球上固定挑十六個位置，埋在裡面的不要，其餘的重量一次
+    { if (A.dir.empty()) A.build(S); size_t N = 0; for (auto& g : S.grid) N += (size_t)g.nx * g.ny * g.nz; constexpr u32 SUB = 16; std::vector<u32> who; std::vector<u8> deep(N, 0); parallelFor(N, [&](size_t i) { if (B[i].inside > 0.02f) deep[i] = A.buried(pts[i].p) ? 2 : 1; }, 64); for (u32 i = 0; i < (u32)N; i++) if (deep[i] == 2) B[i].inside = 1; else if (deep[i]) who.push_back(i);
+      std::vector<BakePoint> all(who.size() * SUB), sub; std::vector<u8> in(all.size()); parallelFor(all.size(), [&](size_t i) { const u32 k = (u32)(i % SUB); const f32 y = 1 - ((f32)k + 0.5f) * 2 / SUB, a = (f32)k * 2.39996323f, r = sqrtf(1 - y * y); BakePoint& b = all[i]; b = pts[who[i / SUB]]; b.p += Vec3(r * cosf(a), y, r * sinf(a)) * b.r; b.r = 0; in[i] = A.buried(b.p); }, 64);
+      for (size_t i = 0; i < all.size(); i++) if (!in[i]) sub.push_back(all[i]);
+      std::vector<BakeLight> L; if (!sub.empty()) R.bake(sub, mmax(16, o.rays / 8), L, ro);
+      size_t at = 0; for (size_t i = 0; i < who.size(); i++) { BakeLight s; for (Vec3& c : s.c) c = Vec3(); s.open = 0; f32 n = 0, w = 0; for (u32 k = 0; k < SUB; k++) if (!in[i * SUB + k]) { const BakeLight& l = L[at++]; const f32 q = 1 - l.inside; n++; w += q; s.inside += l.inside; for (int c = 0; c < 4; c++) s.c[c] += l.c[c] * q; s.glow += l.glow * q; s.sky += l.sky * q; s.near += l.near * q; s.open += l.open * q; }
+          if (w <= 0) { B[who[i]].inside = 1; continue; } for (Vec3& c : s.c) c = c / w; s.glow = s.glow / w; s.sky /= w; s.near /= w; s.open /= w; s.inside /= n; B[who[i]] = s; }
+      if (o.verbose) printf("碰到牆的光點重量一次：%zu 個，起點 %zu 個裡有 %zu 個埋著\n", who.size(), all.size(), all.size() - sub.size()); }
     const bool lamps = !F.lamps.empty() || St.glowing(); if (lamps) {
         parallelFor((nv + 255) / 256, [&](size_t bl) { for (size_t i = bl * 256; i < mmin(nv, bl * 256 + 256); i++) calm(&C[i * VERT], VERT); }); for (auto& w : own) for (size_t i = 0; i < S.models[w.model].f.leaf.size(); i++) calm(&B[w.at + i * OWN + 1], OWN - 1);
         size_t at = 0; for (auto& g : S.grid) {                               // 光點：和上下左右前後的比
