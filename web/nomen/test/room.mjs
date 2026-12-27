@@ -53,7 +53,7 @@ export async function startRoom(opts = {}) {
       if (p === "/__room/out" && pid) {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         const old = conns.get(pid);
-        if (old) { H.disconnect(old.p); try { old.res.end(); } catch { /* 已經關了 */ } }
+        if (old) { H.kick(old.p, "REPLACED"); try { old.res.end(); } catch { /* 已經關了 */ } }      // 同一個帳號在另一個分頁打開：前一個停下來
         const c = { res, p: null, info: { name: u.searchParams.get("name") || "訪客", test: u.searchParams.get("test") === "1", operator: u.searchParams.get("op") === "1" }, sink: (msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`) };
         c.p = H.connect(pid, c.info, c.sink);
         conns.set(pid, c);

@@ -9,7 +9,7 @@ export const files = [];                                                      //
 const subs = new Set(); export const onUpload = (f) => subs.add(f); const tell = () => { for (const f of subs) f(); };
 let job = null; export const busy = () => !!job || files.some((f) => f.step === "read" || f.step === "wait");
 
-export function add(file) { const f = { name: file.name, title: file.name, step: "read", all: 0, left: 0, secs: null, why: "" }; files.push(f); tell(); read(f, file).then(next, (e) => fail(f, e.message)); }
+export function add(file) { const f = { name: file.name, title: file.name, step: "read", all: 0, left: 0, secs: null, why: "" }; files.push(f); tell(); read(f, file).then(next, (e) => fail(f, e instanceof DOMException ? "讀不到這個檔，它可能被搬走或改過了。請再選一次" : e.message)); }
 const fail = (f, why) => { f.step = "fail"; f.why = why; f.run = null; if (job === f) job = null; tell(); next(); };
 const next = () => { if (job) return; job = files.find((f) => f.step === "wait") || null; if (job) { job.step = "send"; begin(job); } tell(); };
 

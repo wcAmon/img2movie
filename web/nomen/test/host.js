@@ -23,7 +23,7 @@
     const f = { pid: (q.get("id") || "u-local") + "-" + (i + 1), el, port: null, ctx: new Map(), docs: 0, ctxAt: [], portAt: 0, started: false, q: Promise.resolve() };
     frames.push(f); wrap.appendChild(el);
     const es = new EventSource(`/__room/out?p=${encodeURIComponent(f.pid)}&name=${encodeURIComponent(q.get("name") || NAMES[i])}${q.get("test") ? "&test=1" : ""}${q.get("op") ? "&op=1" : ""}`);
-    es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.__host) { if (m.__host.version) version = m.__host.version; info.textContent = `本機房間 lr-local · 第 ${version} 版 · ${frames.map((x) => x.pid).join("、")}`; return; } if (f.port) f.port.postMessage(m); };
+    es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.__host) { if (m.__host.version) version = m.__host.version; info.textContent = `本機房間 lr-local · 第 ${version} 版 · ${frames.map((x) => x.pid).join("、")}`; return; } if (f.port) f.port.postMessage(m); if (m.t === "status" && m.state === "closed" && !m.reconnecting) es.close(); };      // 不會再連上的：不要讓瀏覽器自己重連
     es.onopen = () => { if (!f.started) { f.started = true; load(f); } };
   }
   window.addEventListener("message", (ev) => {

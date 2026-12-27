@@ -4,7 +4,7 @@
 // @code ← 匯出時換成 code.mjs（文字編碼、雜湊）
 
 const MOST = { rows: 11000, scenes: 40, pieces: 1200, piece: 2 << 20, list: 200000, jobs: 4, cams: 18, camsAll: 1200 };      // rows：資料庫上限 50 MB，一列大約 4.1 KB，留一點給鏡頭
-const KEEP = 14 * 86400000, PART = 3900, OUT = 12280, ALL = 65536, LEND = 36, MARKS = 80;                                       // 傳到一半的留幾天；文字一段幾個字；送出一則、一個 callback 幾個位元組；一次分幾列去傳；一句 SQL 幾個參數
+const KEEP = 14 * 86400000, PART = 3900, LEND = 36, MARKS = 80;                                       // 傳到一半的留幾天；文字一段幾個字；一次分幾列去傳；一句 SQL 幾個參數
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS engine(hash TEXT PRIMARY KEY, bytes INTEGER, data TEXT, at INTEGER)",                              // 和自己架的網站同一套表；房間的引擎在套件裡，這張表是空的
   "CREATE TABLE IF NOT EXISTS scene(id TEXT PRIMARY KEY, title TEXT, list TEXT, meta TEXT, bytes INTEGER, ord INTEGER, at INTEGER)",
@@ -52,7 +52,7 @@ async function rows(R, say, left, last) {
 }
 const get = (p, m, say) => rows(Array.isArray(m.r) ? m.r : [], say, ALL, { e: 1 });
 // 這幾包（[雜湊, 位元組數]）從頭開始，left 個位元組放得下哪幾列
-function fit(P, left) { const r = [], seen = new Set(); left -= 7 * 112; for (const [h, n] of P) { if (seen.has(h) || !HASH.test(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && left >= wideOf(sizeOf(n, k)) + 40) left -= wideOf(sizeOf(n, k++)) + 40; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
+function fit(P, left) { const r = [], seen = new Set(), into = crate(left); for (const [h, n] of P) { if (seen.has(h) || !HASH.test(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && into(wideOf(sizeOf(n, k)))) k++; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
 // 打開一個場景：目錄、這個人存的鏡頭、第一眼的前面幾包，一次給
 async function open(p, m, say) {
   const id = String(m.id), from = int(m.from || 0, 0, 1e4), [S, C] = (await batch([q("SELECT list FROM scene WHERE id = ?", id), q("SELECT k, data FROM x_cam WHERE who = ? AND scene = ? ORDER BY at LIMIT ?", p.id, id, MOST.cams)])).map((r) => r.results); if (!S.length || from < 0) return say({ t: "no", why: "NONE" });

@@ -43,3 +43,7 @@ export function shaEnd(S, b, from, to) {                                      //
   let s = ""; for (let i = 0; i < 3; i++) s += (S.h[i] >>> 0).toString(16).padStart(8, "0"); return s;
 }
 export const nameOf = (b) => shaEnd(shaNew(), b, 0, b.length);
+
+// 一次回答裝得下哪幾列：一則訊息最多 12 KiB、一次最多 64 KiB（平台的上限）。頁面要東西和伺服器回答用同一個算法，每一次才剛好裝滿
+export const OUT = 12280, ALL = 65536;
+export function crate(left = ALL) { let size = 48, sent = 0; return (w) => { w += 40; const next = size + w > OUT, s = next ? 48 : size, t = next ? sent + size + 64 : sent; if (t + s + w + 64 > left) return false; size = s + w; sent = t; return true; }; }

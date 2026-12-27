@@ -194,8 +194,8 @@ export function createRoomHost(opts = {}) {
     const now = Date.now() + H.ahead, win = (rate.get(p.id) || []).filter((t) => now - t < L.inWindow);
     win.push(now); rate.set(p.id, win);
     H.stats.maxInBytes = Math.max(H.stats.maxInBytes, bytes); H.stats.maxInWindow = Math.max(H.stats.maxInWindow, win.length);   // 頁面離上限多遠（上限 4096 位元組、20 則）
-    if (bytes > L.inMsg) { violation("TOO_LARGE", `${p.id} 送了 ${bytes} 位元組`); exit(p, { t: "status", state: "closed", reason: "TOO_LARGE", reconnecting: false }); p.closed = true; return; }
-    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則`); exit(p, { t: "status", state: "closed", reason: "RATE", reconnecting: false }); p.closed = true; return; }
+    if (bytes > L.inMsg) { violation("TOO_LARGE", `${p.id} 送了 ${bytes} 位元組`); H.kick(p, "TOO_LARGE"); return; }
+    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則`); H.kick(p, "RATE"); return; }
     H.stats.received++;
     if (H.net.dropIn > 0 && Math.random() < H.net.dropIn) { H.stats.droppedIn++; return; }
     if (!program || H.serverState !== "up") return;   // 伺服器沒在跑：訊息沒人收
@@ -205,7 +205,7 @@ export function createRoomHost(opts = {}) {
   H.disconnect = (p) => { exit(p, null); p.closed = true; p.sink = null; };
   // 斷線一下再回來（頁面會先收到 close、reconnecting: true）
   H.blip = (p, ms = 800) => { exit(p, { t: "status", state: "closed", reason: "NETWORK", reconnecting: true }); setTimeout(() => { if (!p.closed && p.sink) enter(p); }, ms); };
-  H.kick = (p, reason = "CLOSED") => { exit(p, { t: "status", state: "closed", reason, reconnecting: false }); p.closed = true; };
+  H.kick = (p, reason = "CLOSED") => { const sink = p.sink; exit(p, null); p.closed = true; if (sink) sink({ t: "status", state: "closed", reason, reconnecting: false }); };      // 直接送出去：不排在模擬的線路後面
   H.setServer = (state) => { H.serverState = state === "down" ? "down" : program ? "up" : "none"; toAll({ t: "server", state }); };
   // 空了 60 秒：程式停掉，記憶體沒了
   H.stopProgram = () => { chain = chain.then(() => { program = null; context = null; H.serverState = "none"; }); return chain; };

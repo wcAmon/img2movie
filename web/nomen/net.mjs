@@ -13,7 +13,7 @@ const wide = new TextEncoder(); export const sizeOfMessage = (m) => wide.encode(
 export const ask = (msg, each = null, first = false) => new Promise((ok, no) => { line[first ? "unshift" : "push"]({ msg, each, ok, no, tries: 0 }); pump(); });
 // 大批的東西（下載、上傳）：有名額的時候才來要下一則，make() 沒有要送的就回 null。輕重：數字小的先
 export const source = (rank, make, most) => { const s = { rank, make, most, busy: 0 }; sources.push(s); sources.sort((a, b) => a.rank - b.rank); return s; };
-export const poke = () => pump();
+let due = false; export const poke = () => { if (due) return; due = true; queueMicrotask(() => { due = false; pump(); }); };      // 一口氣登記很多包的時候，等都登記完再裝：每一則都要裝滿，名額才不會浪費
 
 const free = () => { const now = performance.now(); let k = 0; for (let i = slots.length; i--;) if (slots[i].until <= now) slots.splice(i, 1); else k++; return MOST - k; };
 function send(j) {

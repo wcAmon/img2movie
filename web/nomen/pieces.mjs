@@ -1,6 +1,6 @@
 // 收場景的內容：一包切成好幾列，一次問很多列（伺服器一次最多回 64 KiB），到齊了核對雜湊才交出去。
-import { ROW, rowsOf, sizeOf, wideOf, toBytes, nameOf } from "./code.mjs"; import { ask, source, poke, on } from "./net.mjs";
-const want = new Map(), COST = 65400, HEAD = 109;                             // HEAD：一則訊息除了內容以外的字，平台另外算 64
+import { ROW, rowsOf, sizeOf, wideOf, toBytes, nameOf, crate } from "./code.mjs"; import { ask, source, poke, on } from "./net.mjs";
+const want = new Map();
 export const got = { bytes: 0, asked: 0 }, spare = new Map();                  // spare：還沒有人要、伺服器就先送來的（封面、第一眼的開頭）
 
 export function piece(h, bytes, rank = 1) {
@@ -11,11 +11,12 @@ export const early = (m) => { let at = 0; for (const [h, s, n] of m.r) { if (wan
 const drop = (w, e) => { want.delete(w.h); w.no(e); };
 export const forget = (rank, but) => { for (const w of [...want.values()]) if (w.rank === rank && w.h !== but) drop(w, new Error("不要了")); };      // 改變主意（例如離開大廳，封面就不急了）
 
-for (const rank of [1, 2, 3]) source(rank, () => {                             // 1 第一眼、2 封面、3 其餘
-  let cost = 7 * HEAD, n = 0, full = false; const r = [], mine = [];
-  for (const w of want.values()) {
-    if (w.rank !== rank) continue; while (w.at < w.rows && w.got[w.at]) w.at++;      // got：0 還沒問、1 問了、2 收到
-    for (let s = w.at; s < w.rows && !full;) { if (w.got[s]) { s++; continue; } const a = s; while (s < w.rows && !w.got[s]) { const c = wideOf(sizeOf(w.bytes, s)) + 40; if (cost + c > COST || n >= 40) { full = true; break; } cost += c; n++; w.got[s] = 1; mine.push([w, s]); s++; } if (s > a) r.push([w.h, a, s - a]); if (r.length >= 16) full = true; } if (full) break;
+// rank：1 第一眼、2 封面、3 其餘。照這個順序裝，前面的裝不滿就拿後面的補
+source(1, () => {
+  let n = 0, full = false; const r = [], mine = [], into = crate();
+  for (const w of [...want.values()].sort((a, b) => a.rank - b.rank)) {
+    while (w.at < w.rows && w.got[w.at]) w.at++;      // got：0 還沒問、1 問了、2 收到
+    for (let s = w.at; s < w.rows && !full;) { if (w.got[s]) { s++; continue; } const a = s; while (s < w.rows && !w.got[s]) { if (n >= 40 || !into(wideOf(sizeOf(w.bytes, s)))) { full = true; break; } n++; w.got[s] = 1; mine.push([w, s]); s++; } if (s > a) r.push([w.h, a, s - a]); if (r.length >= 16) full = true; } if (full) break;
   }
   if (!r.length) return null; got.asked++; const undo = () => { for (const [w, s] of mine) if (w.got[s] === 1) { w.got[s] = 0; w.at = 0; } };
   return { msg: { op: "get", r }, each: take, ok: () => { const lost = new Set(); for (const [w, s] of mine) if (w.got[s] === 1) lost.add(w); undo(); for (const w of lost) if (++w.none > 4) drop(w, new Error("這個場景剛剛換過內容，重新載入就好")); poke(); }, no: () => { undo(); poke(); } };
