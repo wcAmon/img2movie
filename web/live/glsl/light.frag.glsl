@@ -53,8 +53,8 @@ void main() {
         if (vis > 0.0) vis *= castVis(P, nl > 0.0 ? N : -N, rnd, 5, 7, false); float ao = cls == 1 || mine ? 1.0 : min(texture(tAO, uv).r, under(P, N, vis)); /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * (DBG == 5 && mine ? 0.0 : ao);
 #ifdef LAMPS
         for (int k = 0; k < int(uLampN.x); k++) {
-            vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; float n2 = dot(N, L2); vec3 D2 = n2 > 0.0 ? diff * (n2 / PI) : tr * (-n2 / PI), S2 = n2 > 0.0 ? shine(F0, sqrt(al * al + sq(uLamp[k].at.w * 0.5 / dl)), N, V, L2, n2, nv) : vec3(0.0); vec3 e = E * (DBG == 4 ? D2 : DBG == 5 ? S2 : D2 + S2);      // 燈是一顆球，不是一個點：反光照它看起來多大散開
-            if (max(e.r, max(e.g, e.b)) > 1e-5) c += e * lampVis(k, P, n2 > 0.0 ? N : -N, dl, fract(rnd + float(k) * 0.618));
+            vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; float n2 = dot(N, L2); vec3 D2 = n2 > 0.0 ? diff * (n2 / PI) : tr * (-n2 / PI), S2 = n2 > 0.0 ? shine(F0, sqrt(al * al + sq(uLamp[k].at.w * 0.5 / dl)), N, V, L2, n2, nv) : vec3(0.0); vec3 e = E * (DBG == 4 ? D2 : DBG == 5 ? S2 : D2 + S2);      // 燈是一顆球，不是一個點：反光照它看起來多大散開。比這一點現在的亮度少太多（大太陽下的壁燈）就算了：看不出來，影子圖也不必查
+            if (max(e.r, max(e.g, e.b)) > max(1e-5, 0.004 * max(c.r, max(c.g, c.b)))) c += e * lampVis(k, P, n2 > 0.0 ? N : -N, dl, fract(rnd + float(k) * 0.618));
         }
 #endif
 #ifdef GLOSS

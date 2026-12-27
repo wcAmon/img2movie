@@ -16,9 +16,10 @@ bool envEdge(int k, vec3 d, float r) {                                        //
 #ifdef NOW
     return false;                                                             // 玻璃和水面每次取樣歪一點點，平均起來不會花；樹葉的邊當成撞到反而比較像
 #else
-    // 遠一點的東西，差五成以內也可能是輪廓（路燈柱、牆角：反射的線只是從後面經過）。沿著變得最快的方向看四格：斜斜的一面一路等量地變；輪廓是跳一階，外面兩邊都平，細的柱子則是又跳回原來的背景。樹葉每一格都不一樣，照舊
-    if (hi * r < 1.06 + 0.05 / r || hi - lo < 0.05 * hi) return false; vec2 g = vec2(v.y + v.w - v.x - v.z, v.z + v.w - v.x - v.y), c = (vec2(b) + 1.0) / float(m.x + 1); g /= max(max(abs(g.x), abs(g.y)), 1e-6) * float(m.x + 1);
-    for (int i = 0; i < 4; i++) v[i] = textureLod(tEnv, vec3(c + g * (float(i) - 1.5), float(k)), 0.0).a; float s = 0.2 * (v.z - v.y); return abs(v.y - v.x) < s && min(abs(v.w - v.z), abs(v.w - v.x)) < s;
+    // 遠一點的東西，差五成以內也可能是輪廓（路燈柱、牆角：反射的線只是從後面經過）。四格裡差最多的那一對，沿著同一條線再往兩邊各看一格：斜斜的一面，外面兩邊會照樣變下去；輪廓只跳這一階，外面有一邊是平的。樹葉每一格都不一樣，多半照舊
+    if (hi * r < 1.015 + 0.05 / r || hi - lo < 0.05 * hi) return false; vec4 e = vec4(v.y - v.x, v.w - v.z, v.z - v.x, v.w - v.y), z = abs(e); int i = z.x > z.y ? 0 : 1, j = z.z > z.w ? 2 : 3; if (z[j] > z[i]) i = j;
+    ivec2 s = i < 2 ? ivec2(1, 0) : ivec2(0, 1), p = b + (i == 1 ? ivec2(0, 1) : i == 3 ? ivec2(1, 0) : ivec2(0)); int o = p.x - b.x + (p.y - b.y) * 2; float n0 = v[o], n1 = v[o + (i < 2 ? 1 : 2)], w = sign(e[i]), d0 = w * (n0 - texelFetch(tEnv, ivec3(clamp(p - s, ivec2(0), m), k), 0).a), d2 = w * (texelFetch(tEnv, ivec3(clamp(p + 2 * s, ivec2(0), m), k), 0).a - n1);
+    return min(abs(d0), abs(d2)) < 0.25 * z[i] && max(d0, d2) < 0.3 * z[i];
 #endif
 }
 // 這個地方烘好的光（有接空間光點的那一道先填好；w 是 -1：不知道）。室內的玻璃，每一張環境圖都在外面：反射的線一離開看得到的範圍就不知道撞到什麼了，不能當成一路通到天空
@@ -89,6 +90,8 @@ vec4 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r, int
             vec3 E = Rn;
 #ifdef NOW
             if (rough < 0.1) E = D;
+#else
+            if (n == 1) { vec3 w = D - Rn, e = Rn + w * min(1.0, 2.0 * min(a, 0.03) / max(length(w), 1e-4)); if (dot(e, Ng) > 0.01) E = normalize(e); }      // 顏色已經照粗糙度糊過，可是撞到、沒撞到只有兩種，柱子、屋頂的輪廓會是硬的、一節一節。方向也照粗糙度歪一點點，前後幾格平均起來邊就是柔的
 #endif
             far.rgb = envSee(o + (T * (u.x - 0.5) + B * (u.y - 0.5)) * envJit, normalize(mix(E, N, a * a)), max(L0, envLod(a))) * occ; }
         c = mix(far, vec4(c.rgb, 1.0), c.a); s += c; q += sq1(luma(c.rgb));

@@ -47,7 +47,7 @@ void litOut(Surf s, vec3 V, vec3 n, Lv l, vec3 e0, vec3 E1, vec3 E2, float rnd, 
     D = D * uSunE.rgb * vis + Da; S = S * uSunE.rgb * vis + Sa;
 #ifdef LAMPS
     for (int k = 0; k < int(uLampN.x); k++) {
-        vec3 L2, D2, S2; float dl; vec3 E = lampE(k, s.P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = s.kind == K_HAIR ? s.rough : pow(sq1(max(0.03, s.rough * s.rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D2, S2); if (max(max(D2.r, D2.g), D2.b) + max(max(S2.r, S2.g), S2.b) < 1e-6) continue;
+        vec3 L2, D2, S2; float dl; vec3 E = lampE(k, s.P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = s.kind == K_HAIR ? s.rough : pow(sq1(max(0.03, s.rough * s.rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D2, S2); vec3 e = E * (D2 + S2), c = D + S; if (max(e.r, max(e.g, e.b)) < max(1e-6, 0.004 * max(c.r, max(c.g, c.b)))) continue;
         E *= lampVis(k, s.P, dot(s.Ng, L2) > 0.0 ? s.Ng : -s.Ng, dl, fract(rnd + float(k) * 0.618)); D += E * D2; S += E * S2;
     }
 #endif

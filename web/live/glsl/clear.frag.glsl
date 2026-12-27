@@ -50,7 +50,7 @@ void main() {
     float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
     Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, false);
 #ifdef LAMPS
-    for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); if (S.r > 1e-5) spec += E * S * lampVis(k, P, n, dl, rnd); }
+    for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); S *= E; if (max(S.r, max(S.g, S.b)) * uMisc.z > 2e-4) spec += S * lampVis(k, P, n, dl, rnd); }
 #endif
 #ifndef SOLID
     f = 2.0 * f / (1.0 + f); oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag

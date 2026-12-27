@@ -17,14 +17,21 @@ float lampTest(vec2 c, float layer, float w, vec4 m, float r0, float rnd, float 
     float b = sum / cnt, r = max(r0 * (w - b) / (w * b) * ks, px * 0.9); b0 -= r / ks * w * 0.3;
     for (int i = 0; i < 8; i++) v += step(b0, lampZ(textureLod(tLampD, vec3(c + ring(i, 8, a + 1.3) * r, layer), 0.0).r, m)); return v / 8.0;
 }
+// d：從燈到那一點。影子圖的第幾張、上面哪裡（c），離燈多遠（w）；貼著燈的不算
+bool lampOn(LampU l, vec3 d, out vec3 c, out float w) {
+    if (l.map.x < 0.0) return false; vec2 q; float f = 0.0; vec3 a = abs(d);
+    if (l.map.w < 0.0) { if (a.x >= max(a.y, a.z)) { w = a.x; q = d.yz; f = d.x > 0.0 ? 0.0 : 1.0; } else if (a.y >= a.z) { w = a.y; q = d.zx; f = d.y > 0.0 ? 2.0 : 3.0; } else { w = a.z; q = d.xy; f = d.z > 0.0 ? 4.0 : 5.0; } }      // 六張：看哪一個方向最長
+    else { vec3 F = l.dir.xyz, R = normalize(cross(F, abs(F.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0))); w = dot(d, F); q = vec2(dot(d, R), dot(d, cross(R, F))); }
+    c = vec3(q / w * abs(l.map.w) * 0.5 + 0.5, l.map.x + f); return w > abs(l.map.y);
+}
+bool lampWho(int k, int j, vec3 P, out vec2 c, out float w) { vec4 h = uLampC[j] * vec4(P, 1.0); c = h.xy / h.w; w = h.w; return float(k) == (j == 0 ? uLampN.z : uLampN.w) && w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0))); }      // 只放人物的那兩張
 float lampVis(int k, vec3 P, vec3 N, float dl, float rnd) {                   // N：朝著燈的那一面的法線
-    LampU l = uLamp[k]; vec3 d = P + N * (0.004 + dl * 0.003) - l.at.xyz; float v = 1.0;
-    if (l.map.x >= 0.0) {
-        vec2 q; float w, f = 0.0; vec3 a = abs(d);
-        if (l.map.w < 0.0) { if (a.x >= max(a.y, a.z)) { w = a.x; q = d.yz; f = d.x > 0.0 ? 0.0 : 1.0; } else if (a.y >= a.z) { w = a.y; q = d.zx; f = d.y > 0.0 ? 2.0 : 3.0; } else { w = a.z; q = d.xy; f = d.z > 0.0 ? 4.0 : 5.0; } }      // 六張：看哪一個方向最長
-        else { vec3 F = l.dir.xyz, R = normalize(cross(F, abs(F.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0))); w = dot(d, F); q = vec2(dot(d, R), dot(d, cross(R, F))); }
-        vec4 m = vec4(l.map.x, abs(l.map.yzw)); if (w > m.y) v = lampTest(q / w * m.w * 0.5 + 0.5, m.x + f, w, m, l.at.w, rnd, 0.008);
-    }
-    for (int j = 0; j < 2; j++) if (float(k) == (j == 0 ? uLampN.z : uLampN.w) && v > 0.0) { vec4 h = uLampC[j] * vec4(P + N * 0.003, 1.0); vec2 c = h.xy / h.w; if (h.w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0)))) v *= lampTest(c, uLampR[j].x, h.w, uLampR[j], l.at.w, rnd, 0.004); }
+    LampU l = uLamp[k]; vec3 c; float w, v = 1.0; if (lampOn(l, P + N * (0.004 + dl * 0.003) - l.at.xyz, c, w)) v = lampTest(c.xy, c.z, w, vec4(l.map.x, abs(l.map.yzw)), l.at.w, rnd, 0.008);
+    for (int j = 0; j < 2; j++) if (v > 0.0 && lampWho(k, j, P + N * 0.003, c.xy, w)) v *= lampTest(c.xy, uLampR[j].x, w, uLampR[j], l.at.w, rnd, 0.004);
     return v;
+}
+float lampVis1(int k, vec3 P) {                                               // 霧用的：只問一次，邊緣不必柔
+    LampU l = uLamp[k]; vec3 c; float w; if (lampOn(l, P - l.at.xyz, c, w) && lampZ(textureLod(tLampD, c, 0.0).r, vec4(l.map.x, abs(l.map.yzw))) < w * 0.996 - 0.008) return 0.0;
+    for (int j = 0; j < 2; j++) if (lampWho(k, j, P, c.xy, w) && lampZ(textureLod(tLampD, vec3(c.xy, uLampR[j].x), 0.0).r, uLampR[j]) < w * 0.996 - 0.004) return 0.0;
+    return 1.0;
 }

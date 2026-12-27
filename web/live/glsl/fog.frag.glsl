@@ -23,7 +23,7 @@ void main() {
 #ifdef LAMPS
     for (int k = 0; k < int(uLampN.x); k++) {                                // 燈旁邊的霧會亮起來。離燈越近越亮，所以取樣點照「從燈看過去的角度」平均分（每一段貢獻差不多）
         vec3 e = uLamp[k].at.xyz - o; float tc = dot(e, d), h = max(sqrt(max(0.0, dot(e, e) - tc * tc)), uLamp[k].at.w), a0 = atan(-tc / h), a1 = atan((L - tc) / h), pm = max(uLamp[k].power.r, max(uLamp[k].power.g, uLamp[k].power.b)); if (pm * (a1 - a0) / h * uFogA.x < 1e-4) continue; vec3 c = vec3(0.0);
-        for (int i = 0; i < 5; i++) { float an = mix(a0, a1, (float(i) + fract(r + float(k) * 0.618)) / 5.0), t = clamp(tc + h * tan(an), 0.0, L), dl; vec3 p = o + d * t, Ld, E = lampE(k, p, Ld, dl); if (E.r + E.g + E.b < 1e-6) continue; float ta = tan(an); c += min(E, vec3(60.0)) * (h * (1.0 + ta * ta)) * (0.8 * phase(dot(d, Ld), uFogA.w) + 0.2 / (4.0 * PI)) * uFogA.x * exp(-(p.y - uFogA.y) / uFogA.z) * exp(-fogOD(o, d, t)) * (lampVis(k, p, Ld, dl, 0.5)); }
+        for (int i = 0; i < 5; i++) { float an = mix(a0, a1, (float(i) + fract(r + float(k) * 0.618)) / 5.0), t = clamp(tc + h * tan(an), 0.0, L), dl; vec3 p = o + d * t, Ld, E = lampE(k, p, Ld, dl); if (E.r + E.g + E.b < 1e-6) continue; float ta = tan(an); c += min(E, vec3(60.0)) * (h * (1.0 + ta * ta)) * (0.8 * phase(dot(d, Ld), uFogA.w) + 0.2 / (4.0 * PI)) * uFogA.x * exp(-(p.y - uFogA.y) / uFogA.z) * exp(-fogOD(o, d, t)) * lampVis1(k, p); }
         sum += c * ((a1 - a0) / 5.0);
     }
 #endif
