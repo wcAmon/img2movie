@@ -24,7 +24,7 @@ async function start(mod, sock = null) {
 function packer(X) {
   return {
     take(kind, index, b) { const p = X.alloc(b.byteLength); new Uint8Array(X.memory.buffer).set(new Uint8Array(b), p); const ok = X.pk_take(kind, index, p, b.byteLength); X.release(p); if (!ok) throw new Error(`第 ${kind}-${index} 包解不開`); return 1; },
-    build() { const p = X.pk_build(); return X.memory.buffer.slice(p, p + X.pk_size()); },
+    build(fence) { const p = X.pk_build(fence); return X.memory.buffer.slice(p, p + X.pk_size()); },
   };
 }
 async function backstage(mod) {                                               // 開不了背景執行緒（有些內嵌的頁面不准）就在原地做，只是解開的時候畫面會頓
@@ -48,6 +48,6 @@ export async function boot(canvas, { files, from = fromWeb("data/"), quality = "
   // 照順序拿，同時拿六包；失敗的多試幾次
   const box = T.map(() => null), wake = [], pull = async () => { while (next < T.length) { const i = next++; for (let k = 0; ; k++) try { box[i] = await from.piece(T[i]); break; } catch (e) { if (k >= 3) { box[i] = e; break; } await new Promise((r) => setTimeout(r, 400 << k)); } E.got += T[i][4]; if (!P.doing && !P.up) on(DOING[0], Math.min(1, E.got / first)); if (E.more) E.more(E.got, all); if (wake[i]) wake[i](); } }, need = async (i) => { if (!box[i]) await new Promise((r) => { wake[i] = r; }); const b = box[i]; box[i] = null; if (b instanceof Error) throw b; return b; };
   for (let k = 0; k < 6; k++) pull(); work(0); (async () => {
-    const W = await backstage(mod); for (let i = 0; i < T.length; i++) { const [kind, index] = T[i], b = await need(i), way = X.route(i); if (way & 1) { if (!X.piece(kind, put(b), b.byteLength)) throw new Error(`第 ${kind}-${index} 包解不開`); } else await W.take(kind, index, b); if (way & 2) X.crate(put(await W.build())); work(0); } X.all(); work(0); W.end();
+    const W = await backstage(mod); for (let i = 0; i < T.length; i++) { const [kind, index] = T[i], b = await need(i), way = X.route(i); if (way & 1) { if (!X.piece(kind, put(b), b.byteLength)) throw new Error(`第 ${kind}-${index} 包解不開`); } else await W.take(kind, index, b); if (way & 2) X.crate(put(await W.build(way & 4))); work(0); } X.all(); work(0); W.end();
   })().catch(bad); await seen; return E;
 }
