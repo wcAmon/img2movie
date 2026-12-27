@@ -27,8 +27,9 @@ f32 fineRate(u32 aux, u32 kind);                                              //
 
 // 太長的邊對半切，切到每條邊都不超過兩端 lim 的平均：大片的平面才存得下光的變化。imp、hid、lim 跟著長（可以是空的）
 // lim 是 COVER 的頂點埋在別的東西裡：只看另一端。more(n)：第 n 個以後是新切出來的，重新量它們的 lim
+// bare(a, b)：兩端都是 COVER 的邊，中間有沒有露出來（兩張海報之間的那條牆）；有就切，切到露出來的地方有自己的頂點
 constexpr f32 COVER = 1e6f;
-void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most = 400000, const std::function<void(u32)>& more = nullptr);
+void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most = 400000, const std::function<void(u32)>& more = nullptr, const std::function<bool(u32, u32)>& bare = nullptr);
 // 細的網格上的數搬到粗的：細的每個頂點照它管的面積，分給它落在的那個粗三角形的三個角（只抄最近的一點，會抄到石縫裡的黑）
 struct MeshOnto {
     MeshOnto(const Mesh& fine, const Mesh& rough);

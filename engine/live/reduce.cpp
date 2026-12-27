@@ -121,12 +121,12 @@ void lookReduce(Mesh& m, f32 rate, const std::vector<u32>& kinds, const std::vec
     m = std::move(r);
 }
 
-void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most, const std::function<void(u32)>& more) {
+void splitLong(Mesh& m, std::vector<f32>& lim, std::vector<f32>& imp, std::vector<u8>& hid, size_t most, const std::function<void(u32)>& more, const std::function<bool(u32, u32)>& bare) {
     auto mix4 = [](u32 a, u32 b) { u32 o = 0; for (int s = 0; s < 32; s += 8) o |= (((a >> s & 255) + (b >> s & 255) + 1) >> 1) << s; return o; };
     for (int pass = 0; pass < 16 && m.p.size() < most; pass++) {
         std::unordered_map<u64, u32> mid; std::vector<u32> idx; idx.reserve(m.idx.size() * 2); const u32 no = ~0u, first = (u32)m.p.size(); bool any = false;
         auto cut = [&](u32 a, u32 b) {
-            if (len(m.p[a] - m.p[b]) <= (lim[a] >= COVER ? lim[b] : lim[b] >= COVER ? lim[a] : (lim[a] + lim[b]) * 0.5f)) return no; const u64 k = (u64)mmin(a, b) << 32 | mmax(a, b); const auto it = mid.find(k); if (it != mid.end()) return it->second; const u32 v = (u32)m.p.size(); mid[k] = v; any = true;
+            if (lim[a] >= COVER && lim[b] >= COVER ? !bare || !bare(a, b) : len(m.p[a] - m.p[b]) <= (lim[a] >= COVER ? lim[b] : lim[b] >= COVER ? lim[a] : (lim[a] + lim[b]) * 0.5f)) return no; const u64 k = (u64)mmin(a, b) << 32 | mmax(a, b); const auto it = mid.find(k); if (it != mid.end()) return it->second; const u32 v = (u32)m.p.size(); mid[k] = v; any = true;
             m.p.push_back((m.p[a] + m.p[b]) * 0.5f); m.n.push_back(norm(m.n[a] + m.n[b])); m.c.push_back(mix4(m.c[a], m.c[b])); m.aux.push_back((m.aux[a] & 255) | (mix4(m.aux[a], m.aux[b]) & ~255u)); if (!m.uv.empty()) m.uv.push_back((m.uv[a] + m.uv[b]) * 0.5f); lim.push_back((lim[a] + lim[b]) * 0.5f); if (!imp.empty()) imp.push_back((imp[a] + imp[b]) * 0.5f); if (!hid.empty()) hid.push_back(hid[a] && hid[b]); return v;
         };
         for (size_t t = 0; t < m.idx.size(); t += 3) {

@@ -43,3 +43,20 @@ TEST(hole_wall, "打包 石塊疊的牆、鋪地的石頭、空心的石牆，�
         CHECK(more < 1.1, "%s 是實心的，卻做成兩層（面積 %.2f 倍）", M.name.c_str(), more); CHECK(h.dark < 0.4, "%s：%.2f%% 的地方看到背面", M.name.c_str(), h.dark); CHECK(h.deep < (wall ? 0.6 : 0.25), "%s：%.2f%% 的視線穿過去", M.name.c_str(), h.deep); }
     CHECK(seen == 6, "只找到 %d 種東西", seen);
 }
+
+TEST(hole_strip, "顯示卡 打包 兩塊板子蓋住大半面牆：中間露出來的那一條，打包後和直接烘的一樣亮") {
+    // 板子離牆一、兩公分，或像《電影院門口》的相框，背板貼著牆；中間露出十三公分多。切細的額度給得很小，像《電影院門口》那樣切到最粗的一級：最細十五公分，中間那一條可能一個頂點都沒有
+    for (const char* gap : {"0.02", "0.01", "相框"}) {
+        const bool frame = gap[0] != '0'; const f32 z = frame ? 0 : (f32)atof(gap) + 0.0225f; std::string e; const char* part = frame ? R"({"box":[0.062,1.095,0.045],"at":[-0.359,0,0.0225],"round":0.008},{"box":[0.062,1.095,0.045],"at":[0.359,0,0.0225],"round":0.008},{"box":[0.78,0.062,0.045],"at":[0,0.5165,0.0225],"round":0.008},{"box":[0.78,0.062,0.045],"at":[0,-0.5165,0.0225],"round":0.008},{"box":[0.76,1.075,0.008],"at":[0,0,0.004],"round":0},{"box":[0.655,0.97,0.001],"at":[0,0,0.01],"round":0})" : R"({"box":[0.78,1.095,0.045],"round":0.008})";
+        const Json d = Json::parse(strf(R"({"duration":1,"sky":{"sunPower":0,"disc":false,"clouds":0,"skyPower":1,"zenith":[1,1,1],"horizon":[1,1,1]},"ground":{"size":12,"noise":0,"hillHeight":0,"material":"灰"},"materials":{"灰":{"from":"concrete","color":"#bcbcbc"}},"explore":{"area":[-3,0.5,3,5]},"models":{
+            "牆":{"make":"shape","material":"灰","parts":[{"box":[3.32,6.1,0.3],"round":0}]},"板":{"make":"shape","material":"灰","parts":[%s]}},
+            "place":[{"model":"牆","at":[0.245,2.95,-0.15]},{"model":"板","at":[-0.457,1.617,%.4f]},{"model":"板","at":[0.457,1.617,%.4f]}],"shots":[{"from":0,"to":1,"at":[0,1.6,4],"look":[0,1.5,0],"fov":40}]})", part, z, z), &e); CHECK(e.empty(), "%s", e.c_str());
+        Film F; F.world.useCache = false; F.world.simTo = 0.1f; if (!F.open(d, I2M_ROOT)) { CHECK(false, "%s", F.ctx.errors.size() ? F.ctx.errors[0].c_str() : "讀不進來"); return; } { Renderer R; if (!R.init(&e)) { LOG("  （跳過：%s）", e.c_str()); return; } }
+        LiveSrc S; LiveGather o; o.rays = 192; o.split = 1000; o.verbose = getenv("VERB") != nullptr; viewLive(F, S); gatherLive(F, S, o); focusLive(F, S, walkLive(F, S), o); CHECK(bakeLive(F, S, o, &e), "%s", e.c_str());
+        const LiveSrcItem* t = nullptr; for (auto& i : S.items) if (S.models[i.model].name == "牆") t = &i; CHECK(t, "找不到牆"); if (!t) return; const Mesh& w = S.models[t->model].solid; std::vector<Vec3> p; for (auto& q : w.p) p.push_back(t->xf.pt(q)); Bvh B; B.build(p, w.idx);
+        Renderer R; Stage St; if (!R.init(&e) || !St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.resize(64, 64); Camera cam; cam.exposure = 1; R.setCamera(cam); St.frame(0); RenderOpt ro; ro.bounces = mmax(1, F.bounces - 1);
+        std::vector<BakePoint> at; for (int j = 0; j < 12; j++) for (int i = 0; i < 5; i++) { BakePoint b; b.p = Vec3(-0.056f + 0.028f * (f32)i, 1.15f + 0.08f * (f32)j, 0); b.n = Vec3(0, 0, 1); at.push_back(b); } std::vector<BakeLight> b; R.bake(at, 256, b, ro);
+        f64 film = 0, live = 0, low = 9; for (size_t i = 0; i < at.size(); i++) { const Hit h = B.ray(at[i].p + Vec3(0, 0, 0.003f), Vec3(0, 0, -1), 0.02f); if (!h.ok()) { CHECK(false, "牆不見了"); return; } const u32* I = &w.idx[B.order[h.tri] * 3]; const f32 a = luma(b[i].c[0]), q = luma(S.vert[t->light + I[0]]) * (1 - h.u - h.v) + luma(S.vert[t->light + I[1]]) * h.u + luma(S.vert[t->light + I[2]]) * h.v; film += a; live += q; low = mmin(low, (f64)q / a); }
+        LOG("    %s：直接烘 %.3f，打包後 %.3f（%.0f%%），最暗的地方 %.0f%%；牆 %zu 個三角形", gap, film / at.size(), live / at.size(), 100 * live / film, 100 * low, w.tris()); CHECK(live > film * 0.9 && live < film * 1.1, "%s：中間那條牆打包後是直接烘的 %.0f%%", gap, 100 * live / film); CHECK(low > 0.6, "%s：最暗的地方只剩 %.0f%%", gap, 100 * low);
+    }
+}
