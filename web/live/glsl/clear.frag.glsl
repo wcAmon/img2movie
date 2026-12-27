@@ -19,6 +19,7 @@
 #include "lamps.glsl"
 #endif
 #define NOW
+#define WET 10                                                               // 水裡走幾步。每一步的起點每次不同，前後幾格平均起來是連續的；每多一步，《後院的水池》（水約佔半個畫面）一格多 0.01 毫秒
 #include "mirror.glsl"
 #ifdef MOVING
 #define MIRROR_N RAYS
@@ -55,8 +56,22 @@ void main() {
     f = 2.0 * f / (1.0 + f); oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag
 #else
     vec3 T1 = refract(-V, N, eta), seen, med = -log(clamp(tint, vec3(0.004), vec3(0.996))) / (m.b.w > 0.0 ? m.b.w : 1.0); if (dot(T1, T1) < 0.5) T1 = -V; float len;
-    if (water) {                                                             // 池底折射之後落在畫面上哪裡：假設池底大約和水面平行。那裡被前面的東西擋住時，用直直看過去的顏色、折射後的水深
-        vec3 Q = worldAt(uv, zb); len = zb >= 1.0 ? 8.0 : distance(P, Q) * max(0.05, dot(V, n)) / max(0.15, -dot(T1, n)); vec2 q = onScreen(P + T1 * len); float z = texelFetch(tDepth, ivec2(q * uRes.xy), 0).r; bool hid = linZ(z) < linZ(gl_FragCoord.z) + 0.01; seen = textureLod(tSeen, hid ? uv : q, 0.0).rgb; if (!hid) len = z >= 1.0 ? 30.0 : distance(P, worldAt(q, z));
+    if (water) {                                                             // 折射的線碰到什麼。先把直直看過去的那一面（池底、池壁）當成平面，算碰到它的地方；還沒碰到，就換成在那裡看到的那一面再算一次
+        vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(T1, 0.0), h; vec2 at = uv, e = uv; ivec2 c = px; float z = zb, dz = -1.0, down = max(0.15, -dot(T1, n)); len = 8.0;
+        for (int i = 0; i < 2 && z < 1.0 && dz < -0.02; i++) {
+            vec3 S = worldAt(e, z), m1 = octDec(texelFetch(tNr, c, 0).xy * 2.0 - 1.0); float k = dot(T1, m1), lv = max(0.0, dot(P - S, n)) / down; len = k < -0.05 ? clamp(dot(S - P, m1) / k, 0.0, 6.0 * lv) : lv;
+            h = a + b * len; e = clamp(h.xy / h.w * 0.5 + 0.5, uRes.zw, 1.0 - uRes.zw); c = ivec2(e * uRes.xy); z = texelFetch(tDepth, c, 0).r; dz = h.w - linZ(z);
+        }
+        if (z >= 1.0) { at = onScreen(P + T1 * len); len = 30.0; } else {    // 再從水面走過去，看路上有沒有先碰到細的東西（插在水裡的木棍）；越靠近水面走得越密，水面上下才接得起來。落點被前面的東西擋住時，用沿路最後一個看得到水底的地方
+            bool seenIt = dz < 0.03 + 0.003 * h.w; float t0 = 0.0; if (seenIt) at = e; for (int i = 0; i < WET; i++) {
+                float u = (float(i) + rnd) / float(WET), t = len * u * sqrt(u); h = a + b * t; vec3 g = h.xyz / h.w * 0.5 + 0.5; z = texelFetch(tDepth, ivec2(g.xy * uRes.xy), 0).r;
+                if (g.z <= z) { t0 = t; if (!seenIt) at = g.xy; } else if (h.w - linZ(z) < 0.05 + (abs(b.w) + 0.1) * (t - t0)) {
+                    for (int j = 0; j < 4; j++) { float m = 0.5 * (t0 + t), d; h = a + b * m; d = h.w - linZ(texelFetch(tDepth, ivec2((h.xy / h.w * 0.5 + 0.5) * uRes.xy), 0).r); if (d > 0.0) { t = m; g.xy = h.xy / h.w * 0.5 + 0.5; dz = d; } else t0 = m; }
+                    if (dz < 0.03) { at = g.xy; len = t; break; }           // 往回細找：一進到它的輪廓就已經在它後面了，那只是從後面經過
+                }
+            }
+        }
+        seen = textureLod(tSeen, at, 0.0).rgb;
     } else {                                                                 // 玻璃球、玻璃磚：從背面出去的時候再折一次
         vec4 b = texelFetch(tBack, px, 0); float w = linZ(gl_FragCoord.z); len = b.w > 0.0 ? max(0.0, b.z - w) : 0.02; for (int i = 0; i < 3; i++) { vec2 q = onScreen(P + T1 * len); vec4 h = texelFetch(tBack, ivec2(q * uRes.xy), 0); if (h.w <= 0.0) break; b = h; len = max(0.0, dot(behind(q, h.z) - P, T1)); }
         vec3 Nb = b.w > 0.0 ? octDec(b.xy) : n, X = P + T1 * len; if (dot(Nb, T1) < 0.0) Nb = -Nb; vec3 T2 = refract(T1, -Nb, ior); if (dot(T2, T2) < 0.5) T2 = reflect(T1, -Nb); if (rough > 0.02) T2 = normalize(T2 + (vec3(rnd, rn2, fract(rnd * 9.0 + rn2 * 5.0)) - 0.5) * rough * rough * 1.6); seen = look(X + T2 * 0.004, T2, T2, envLod(rough * rough * 0.5), 1.0, rnd).rgb;
