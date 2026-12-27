@@ -51,14 +51,16 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 播放器移動時用低取樣加去噪，暫停後會逐漸累積到接近成品的畫質。
 
-**走得進去的版本**是另一條路：`pack` 用影片版自己的程式把光、布料、頭髮先算好，壓成一塊一塊的資料；瀏覽器裡的引擎（WebGL2＋同一份 C++ 編的 WASM）只負責查表和畫，不需要會追光線的顯示卡；手機會自動用比較省的設定。內容和引擎分開，加一個場景只是多一包資料。
+**走得進去的版本**是另一條路：`pack` 用影片版自己的程式把光、布料、頭髮先算好，壓成一塊一塊的資料；瀏覽器裡的引擎只負責查表和畫，不需要會追光線的顯示卡；手機會自動用比較省的設定。內容和引擎分開，加一個場景只是多一包資料。
+
+瀏覽器裡的引擎是**一個 WASM 檔**（`web/live/engine.wasm.gz`，不到 300 KB，著色器也在裡面）：鏡頭、時間軸、走路、人物的姿勢、挑看得到的東西、每一格怎麼畫，都是 C++。瀏覽器不讓 WASM 自己碰顯示卡和網路，所以外面留一層很薄的 JS，只轉接 WebGL2、抓檔案、收滑鼠鍵盤和觸控、改按鈕上的字。改了 `engine/web/`、`engine/live/`、`web/live/glsl/` 或 `engine/gfx/shaders/{material,shade}.glsl` 之後要重編：`WASI_SDK=…/wasi-sdk web/live/build.sh`（[wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases)，十幾秒）；忘了的話測試會說。
 
 ## 目錄
 
 - `films/ruins`：完整例子，牽馬的女子走過羅馬遺跡
 - `examples/`：小例子。`objects` 物件、`night` 夜景、`water-glass` 水和玻璃、`vehicles` 車船、`motion-props` 會動的東西和拿在手上的東西、`blender` 接 Blender；人物有 `people` 六個人、`styles` 精靈到動畫臉、`outfits` 穿搭、`parts` 換零件
-- `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器、`live` 走得進去的版本（打包和解開）
-- `web/live/`：瀏覽器裡的引擎和播放頁
+- `engine/`：`core` 基礎、`geo` 網格、`gen` 生成器、`anim` 角色、`gfx` 算圖、`scene` 影片、`net` 播放器的伺服器、`live` 走得進去的版本（打包和解開）、`web` 瀏覽器裡的引擎（只編成 WASM）
+- `web/live/`：播放頁、著色器、編好的引擎（`engine.wasm.gz`）
 - `assets/`：人物底模、內建動作
 - [`AGENTS.md`](AGENTS.md)：**寫影片的人（或 agent）看這份**；做人另外看 [`docs/skills/person`](docs/skills/person/SKILL.md)
 - [`docs/design.md`](docs/design.md)：從照片到可以走進去的場景，整體設計和三個階段
@@ -88,7 +90,7 @@ cmake -S . -B build -G Ninja && cmake --build build
 
 ## 限制
 
-- 人是成人的底模，小孩目前做不好。大特寫的皮膚沒有毛孔和細紋，看得出是電腦做的。口型要自己寫，或用自動說話，不會照聲音對嘴。
+- 人可以寫幾歲（3 歲以上），更小的嬰兒做不出來。眼睛、嘴角的大特寫還是看得出是電腦做的。口型要自己寫，或用自動說話，不會照聲音對嘴。
 - `wear` 的衣服跟著身體動，不做布料模擬；很胖的人配動作很大的片段，手臂可能碰到身體。
 - 四足動物目前只有馬（走路）。
 - Blender 的貼圖會烘成頂點顏色，細字和精細圖樣會糊；形狀鍵、Draco 壓縮不支援。

@@ -1,6 +1,7 @@
-// 年紀（body.age）：小孩和老人的比例、衣服、動作
+// 人：年紀（body.age）的比例、衣服、動作；頭髮長在哪裡；皮膚和眼睛哪裡亮哪裡暗
 #include "../engine/anim/rig.h"
 #include "../engine/gen/human.h"
+#include "../engine/live/castbake.h"
 #include "test.h"
 
 static bool person(BodyShape& s, const char* def) { GenCtx c; const bool ok = s.build(c, J(def), "p"); CHECK(ok && c.errors.empty(), "%s：%s", def, c.errors.empty() ? "" : c.errors[0].c_str()); return ok; }
@@ -42,4 +43,37 @@ TEST(age6, "年紀 衣服合身：布在身體外面，離身體的距離和大�
         GenCtx c; c.materials = stdMaterials(); HumanBuild B; const bool ok = buildHuman(c, J(strf(R"({"hairStyle":"none","wear":["tshirt","jeans","sneakers"],%s})", who).c_str()), B, "p"); CHECK(ok && c.errors.empty(), "%s", c.errors.empty() ? "" : c.errors[0].c_str()); if (!ok) return; const Dummy& D = Dummy::get(); const std::vector<Vec3>& p = B.shape.me.p; Bvh b; b.build(p, D.tri); int in = 0, n = 0; f32 sum = 0, worst = 0; const Mesh& m = B.m.mesh;
         for (size_t i = B.fine.size(); i < m.p.size(); i++) { if (B.m.mats[m.aux[i] & 255].kind != K_CLOTH) continue; const Vec3 x = m.p[i]; if (x.y < 0.16f) continue; Vec3 q, g; const f32 d = b.closest(x, 0.2f, &q, &g); n++; sum += d; if (dot(x - q, g) < 0) { in += d > 0.0015f; worst = mmax(worst, d); } }
         const f32 mean = sum / mmax(1, n); if (base == 0) base = mean, in0 = in, deep = worst; CHECK(n > 2000 && in < 1.1f * in0 && worst < deep + 0.0005f, "%s：%d 個布的頂點有 %d 個在皮膚裡（大人 %d），最深 %.1f 公釐（大人 %.1f）", who, n, in, in0, worst * 1000, deep * 1000); CHECK(mean > 0.6f * base && mean < 1.6f * base, "%s：布離身體平均 %.1f 公釐（大人 %.1f）", who, mean * 1000, base * 1000); }
+}
+
+// 做一個人（不穿動作），連頭髮
+static bool made(HumanBuild& B, const std::string& def, bool hair = true) {
+    GenCtx c; c.materials = stdMaterials(); const Json j = J(def.c_str()); bool ok = buildHuman(c, j, B, "p"); if (ok && hair) buildHairdo(c, j, B, "p"); ok &= c.errors.empty(); CHECK(ok, "%s：%s", def.c_str(), c.errors.empty() ? "" : c.errors[0].c_str()); return ok;
+}
+static Vec3 along(const HairSet& H, const HairStrand& s, f32 t) {                // 這根髮絲從根部走到 t（0–1）的地方（還沒模擬的樣子）
+    const f32 x = t * s.len * (H.pts - 1); const int a = mmin((int)x, H.pts - 2); Vec3 p = s.off; for (int k = 0; k < 3; k++) { const Vec3* g = &H.rest[(size_t)s.g[k] * (size_t)H.pts]; p += lerp(g[a], g[a + 1], x - a) * s.w[k]; } return p;
+}
+TEST(hair1, "頭髮 短髮不長到耳朵上；額頭的髮際線由疏到密") {
+    for (const char* who : {R"("seed":3,"body":{"sex":"male"})", R"("seed":5,"body":{"age":8,"sex":"male"})", R"("seed":9,"body":{"age":76})"}) {
+        HumanBuild B; if (!made(B, strf(R"({"hairStyle":"short",%s})", who))) return; const HairSet& H = B.hair; const BodyShape& me = B.shape.me; const BodyBase& b = *me.b; const FaceShape& F = B.shape.face; const auto& ear = b.maskOf("ears"); std::vector<u32> tri;
+        for (size_t f = 0; f + 3 < b.quads.size(); f += 4) { const u32* q = &b.quads[f]; bool e = false; for (int k = 0; k < 4; k++) e |= b.headOf[q[k]] >= 0 && ear[(size_t)b.headOf[q[k]]] > 0.5f; if (e) for (u32 v : {q[0], q[1], q[2], q[0], q[2], q[3]}) tri.push_back(v); }
+        Bvh bv; bv.build(me.p, tri); size_t on = 0, edge = 0, deep = 0; for (const auto& s : H.strands) {
+            for (int k = 1; k <= 4; k++) { const Vec3 x = along(H, s, k / 4.0f), o(x.x > 0 ? 1.0f : -1.0f, 0, 0); if (bv.ray(x, -o, 0.012f).ok() && !bv.ray(x, o, 0.03f).ok()) { on++; break; } }      // 往裡面馬上碰到耳朵、往外面沒有：長在耳朵的外側
+            const Vec3 q = F.toQ(along(H, s, 0)); const f32 az = atan2f(fabsf(q.x), q.z), e = q.y - F.hairline(az); if (az < 0.6f) { edge += e > 0 && e < 0.004f; deep += e > 0.014f && e < 0.018f; } }
+        CHECK(H.strands.size() > 40000 && on < H.strands.size() / 150, "%s：%zu 根裡有 %zu 根蓋在耳朵上（以前是三十分之一；剩下的都在耳朵邊緣一公釐內）", who, H.strands.size(), on); CHECK(deep > 200 && edge < deep * 0.6f, "%s：髮際線上 %zu 根，往裡 1.5 公分 %zu 根", who, edge, deep); }
+}
+TEST(hair2, "頭髮 瀏海：小孩的齊耳預設有、大人沒有；寫了 fringe 就有，不蓋住眼睛") {
+    struct A { const char* def; bool want; }; for (const A& a : {A{R"({"seed":3,"hairStyle":"bob","body":{"age":8}})", true}, A{R"({"seed":3,"hairStyle":"bob","body":{"age":8},"fringe":0})", false}, A{R"({"seed":3,"hairStyle":"bob"})", false}, A{R"({"seed":3,"hairStyle":"bob","fringe":1})", true}}) {
+        HumanBuild B; if (!made(B, a.def)) return; int n = 0, low = 0; for (const auto& s : B.hair.strands) { const Vec3 q = B.shape.face.toQ(along(B.hair, s, 1)); if (q.z < 0.070f || fabsf(q.x) > 0.030f) continue; n += q.y < 0.050f; low += q.y < 0.014f; } CHECK(a.want ? n > 1500 && low < n / 50 : n < 60, "%s：額頭前面有 %d 根的髮尾，%d 根蓋到眼睛", a.def, n, low); }
+}
+TEST(hair3, "瀏覽器 短髮的髮絲跟影片一樣，多半跟著最近的那一束") {
+    Film F; if (!open(F, R"({"id":"a","make":"human","at":[0,0],"hairStyle":"short","hairSegs":4,"body":{"sex":"male"}})", R"(,"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,-1],"look":[0,1.5,0],"fov":30}])")) return; CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; std::string e; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); if (C.hairs.size() != 1) { CHECK(false, "%zu 叢頭髮", C.hairs.size()); return; }
+    f64 was = 0; size_t n = 0; for (auto& p : F.actors[0]->parts()) if (p.hair) for (auto& s : p.hair->strands) was += mmax(s.w[0], mmax(s.w[1], s.w[2])), n++; std::vector<CastStrand> R; C.hairs[0].roll((u32)n, R); f64 now = 0; for (auto& s : R) now += mmax(s.w[0], mmax(s.w[1], s.w[2])); was /= (f64)mmax((size_t)1, n); now /= (f64)mmax((size_t)1, R.size()); CHECK(!C.hairs[0].seed.empty() && was > 0.6 && fabs(was - now) < 0.03, "最近的那一束佔 %.3f，瀏覽器裡 %.3f（髮根 %zu 個）", was, now, C.hairs[0].seed.size());
+}
+TEST(skin1, "皮膚 油光在額頭和鼻子、下眼皮貼著眼球的那一條是濕的、上眼皮的影子落在眼球上") {
+    for (const char* who : {R"("seed":3)", R"("seed":5,"body":{"age":8})", R"("seed":7,"body":{"sex":"male"})"}) {
+        HumanBuild B; if (!made(B, strf(R"({"hairStyle":"none",%s})", who), false)) return; const Mesh& m = B.m.mesh; const FaceShape& F = B.shape.face; f64 oil[2] = {0, 0}; int n[2] = {0, 0}, wet = 0, far = 0; f64 shade[2] = {0, 0}; int k[2] = {0, 0}; f32 top = -9, bot = 9; std::vector<std::pair<f32, f32>> eye;
+        for (size_t i = 0; i < m.p.size(); i++) { const int kind = B.m.mats[m.aux[i] & 255].kind; const Vec3 q = F.toQ(m.p[i]); const f32 a = fabsf(q.x), x = (f32)(m.aux[i] >> 8 & 255) / 255, w = (f32)(m.aux[i] >> 24) / 255;
+            if (kind == K_SKIN) { if (a < 0.008f && q.y < -0.022f && q.y > -0.034f && q.z > 0.10f) oil[0] += x, n[0]++; if (a > 0.046f && a < 0.056f && q.y < -0.030f && q.y > -0.045f) oil[1] += x, n[1]++; if (w > 0.5f) { wet++; far += q.y > -0.022f && (a < 0.010f || a > 0.052f || q.y > 0.018f); } } else if (kind == K_EYE && q.z > F.skull(norm(Vec3(q.x, q.y, q.z))) - 0.02f && q.x > 0) { eye.push_back({q.y, x}); top = mmax(top, q.y); bot = mmin(bot, q.y); } }
+        for (auto& v : eye) { const int s = v.first > 0.0045f ? 0 : v.first < -0.001f && v.first > -0.006f ? 1 : -1; if (s >= 0) shade[s] += v.second, k[s]++; }
+        CHECK(n[0] > 4 && n[1] > 4 && oil[0] / n[0] > oil[1] / n[1] + 0.15, "%s：鼻頭的油光 %.2f（%d 點）、臉頰 %.2f（%d 點）", who, oil[0] / mmax(1, n[0]), n[0], oil[1] / mmax(1, n[1]), n[1]); CHECK(wet > 20 && far == 0, "%s：濕的有 %d 點，嘴巴以外有 %d 點不在眼睛旁邊", who, wet, far); CHECK(k[0] > 10 && k[1] > 10 && shade[0] / k[0] > shade[1] / k[1] + 0.3, "%s：眼球上半 %.2f（%d 點）、下半 %.2f（%d 點）", who, shade[0] / mmax(1, k[0]), k[0], shade[1] / mmax(1, k[1]), k[1]); }
 }

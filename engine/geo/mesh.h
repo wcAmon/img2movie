@@ -74,4 +74,6 @@ struct Bvh {
     Vec3 triN(u32 orderedTri) const { return norm(cross(tv[orderedTri * 3 + 1] - tv[orderedTri * 3], tv[orderedTri * 3 + 2] - tv[orderedTri * 3])); }
 };
 
+// 髮絲的根離引導髮的根多遠（距離的平方）→ 跟著它幾分。tight：短髮多半跟著最近的那一根，才會一撮一撮的。影片和瀏覽器都用這一條
+inline f32 hairPull(f32 d2, bool tight) { return tight ? 1 / sq(d2 + 1.5e-5f) : 1 / (d2 + 4e-5f); }
 }  // namespace i2m
