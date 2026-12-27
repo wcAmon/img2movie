@@ -7,6 +7,7 @@
 #include "../engine/live/dark.h"
 #include "../engine/live/foliage.h"
 #include "../engine/live/gather.h"
+#include "../engine/live/packer.h"
 #include "../engine/live/reduce.h"
 #include "../engine/scene/film.h"
 #include "test.h"
@@ -77,4 +78,10 @@ TEST(trim_many, "打包 減面：同一塊石頭擺兩百份，畫起來不會�
     const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,5],"look":[0,0.5,0],"fov":40}],"models":{"石":{"make":"rock","size":[1,0.6,0.8],"seed":3},"球":{"make":"shape","parts":[{"ball":0.3}]}},"place":[)" + items + R"({"model":"球","at":[0,1,2]}]})", &e); CHECK(e.empty(), "%s", e.c_str());
     Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; } LiveSrc S; gatherLive(F, S, LiveGather()); size_t all = 0, ball = 0; for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (M.name == "石") all += M.solid.tris(); if (M.name == "球") ball += M.solid.tris(); }
     CHECK(all > 20000 && all < 1000000, "兩百塊石頭加起來 %zu 個三角形", all); CHECK(ball > 300, "球只剩 %zu 個三角形", ball); LOG("    兩百塊石頭 %zu 個、球 %zu 個（交換率 %g）", all, ball, S.rate);
+}
+
+TEST(trim_told, "顯示卡 打包 沒加 -v 也會一步一步講做到哪裡，不會安靜好幾分鐘") {
+    const std::string dir = tmpDir() + "/told"; makeDirs(dir); const std::string f = dir + "/film.json"; writeFile(f, R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,0.5,0],"fov":40}],"models":{"球":{"make":"shape","parts":[{"ball":0.3}]}},"place":[{"model":"球","at":[0,0.3,0]}],"actors":[{"id":"a","make":"prop","model":"球","keys":[{"t":0,"at":[1,0.3,0]},{"t":1,"at":[1.5,0.3,0]}]}]})");
+    PackOpt o; o.scene.rays = 16; o.cast.glowRays = 8; std::vector<std::string> said; o.told = [&](const std::string& s) { said.push_back(s); }; LivePack P; std::string e; if (!packFilm(f, o, P, &e)) { CHECK(false, "%s", e.c_str()); return; }
+    CHECK(said.size() >= 5, "只講了 %zu 句", said.size()); for (auto& s : said) { CHECK(s.find("秒") != std::string::npos, "沒講過了幾秒：%s", s.c_str()); LOG("%s", s.c_str()); }
 }

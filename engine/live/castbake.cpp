@@ -328,7 +328,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
             for (size_t v = 0; v < n; v++) s.imp[v] *= mclamp(s.vis[v] * 6, 0.05f, 1.0f);
         }, 1);
     }
-    if (o.verbose) printf("  人物：%zu 塊、%zu 叢頭髮，看得到多少 %.1f 秒\n", S.size(), H.size(), nowSec() - t0);
+    if (o.verbose) printf("  人物：%zu 塊、%zu 叢頭髮，看得到多少 %.1f 秒\n", S.size(), H.size(), nowSec() - t0); if (o.told && !S.empty()) o.told("人物哪裡看得到算好了，接著減面");
     size_t heavy = 0; for (auto& s : S) heavy += s.mesh().tris(); if (!light()) return false;
     if (rig) { const f64 q = nowSec(); lightFirst(S, ts, *rig, put); if (heavy > 5000000) rig.reset(); if (o.verbose) printf("  先看光在哪裡變化 %.1f 秒\n", nowSec() - q); }      // 人很多：先還給系統，烘光的時候再接一次
     // 三、減面：主要的樣子之外，另外幾個姿勢的位置也當成屬性，關節和衣褶才留得住
@@ -376,7 +376,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
           parallelFor(now.size(), [&](size_t k) { shave(now[k]); }, 1); for (size_t i : now) S[i].at = {}; } }
     for (auto& s : S) { auto& I = s.m.idx; size_t n = 0; for (size_t i = 0; i < I.size(); i += 3) if (I[i] != I[i + 1] && I[i + 1] != I[i + 2] && I[i] != I[i + 2]) { for (size_t e = 0; e < 3; e++) I[n + e] = I[i + e]; n += 3; } I.resize(n); }      // 併點之後變成一條線的三角形
     size_t nv = 0, nt = 0; for (auto& s : S) { nv += s.m.p.size(); nt += s.m.tris(); if (o.verbose) { std::map<u32, size_t> k; for (size_t i = 0; i < s.m.idx.size(); i += 3) k[s.kind(s.m.aux[s.m.idx[i]] & 255)]++; printf("    %s/%d：%zu → %zu 三角形、%zu 頂點；種類", F.actors[(size_t)s.actor]->id.c_str(), s.rigid >= 0 ? 100 + s.rigid : s.part, s.mesh().tris(), s.m.tris(), s.m.p.size()); for (auto& e : k) printf(" %u×%zu", e.first, e.second); printf("\n"); } }
-    if (o.verbose) printf("  減面後 %zu 三角形、%zu 頂點（%.1f 秒）\n", nt, nv, nowSec() - t1);
+    if (o.verbose) printf("  減面後 %zu 三角形、%zu 頂點（%.1f 秒）\n", nt, nv, nowSec() - t1); if (o.told && !S.empty()) o.told(o.probe && o.glowRays > 0 ? "人物減好面了，接著把每一格變成資料、量身上的光" : "人物減好面了，接著把每一格變成資料");
     // 四、每一格都算一遍，記下留下來的頂點、骨頭和引導髮在哪裡。一個人十秒就要一百多 MB，所以一批一批角色來：這一批的變形（六）收好、頂點放掉，才換下一批。骨頭（五）要看全部的人，第一批的時候就一起記
     const f64 t2 = nowSec(); std::vector<std::vector<Mat34>> BM(NF); std::vector<Vec3> tmp; size_t nb = 0; std::vector<size_t> ab; for (auto& a : F.actors) { ab.push_back(nb); std::vector<Mat34> M; a->skinBones(M); nb += M.size(); } for (auto& s : S) if (s.rigid >= 0) s.bone0 = nb++; else s.bone0 = ab[(size_t)s.actor];
     C.path.resize(NF * F.actors.size()); std::vector<Vec3> head(NF * F.actors.size()); std::vector<std::vector<size_t>> lot; { f64 room = 0; std::vector<f64> big(F.actors.size(), 0); for (auto& s : S) big[(size_t)s.actor] += (f64)s.m.p.size() * NF * 12; for (auto& h : H) big[(size_t)h.actor] += (f64)h.n * NF * 12; for (size_t a = 0; a < big.size(); a++) { if (lot.empty() || big[a] > room) lot.push_back({}), room = o.room; lot.back().push_back(a); room -= big[a]; } }
