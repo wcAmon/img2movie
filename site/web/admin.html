@@ -1,0 +1,29 @@
+<header class="bar"><h1>管理</h1><nav><a href="/">看網站</a><button id="out">登出</button></nav></header>
+<main id="admin">
+{{{warn}}}
+<section aria-labelledby="t-up">
+<h2 id="t-up">上傳場景</h2>
+<label id="drop"><input id="pick" type="file" multiple><strong>選 .i2m 檔，或拖到這裡</strong><span>同一個場景再上傳一次就是更新，只會傳有變的部分。網路斷了會自己接著傳。</span></label>
+<ul id="ups" aria-live="polite"></ul>
+</section>
+<section aria-labelledby="t-list">
+<h2 id="t-list">場景</h2>
+<p id="none" hidden>還沒有場景。</p>
+<ol id="list"></ol>
+</section>
+<section aria-labelledby="t-space">
+<h2 id="t-space">空間</h2>
+<div id="meter" role="img"><i></i></div>
+<p id="space"></p>
+</section>
+<section id="s-cams" aria-labelledby="t-cams" hidden>
+<h2 id="t-cams">存在網站上的鏡頭</h2>
+<p>在播放頁擺好、按「存到網站」的鏡頭。下載下來就能用 <code>img2movie render 影片.json --shots 檔案</code> 算成影片。</p>
+<ul id="cams"></ul>
+</section>
+<section aria-labelledby="t-site">
+<h2 id="t-site">網站</h2>
+<form id="site"><label>名稱<input name="name" maxlength="40" placeholder="走進場景"></label><label>說明<textarea name="about" rows="2" maxlength="300" placeholder="顯示在首頁的名稱下面"></textarea></label><button>存起來</button></form>
+</section>
+</main>
+<p id="toast" role="status"></p>

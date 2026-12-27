@@ -55,11 +55,11 @@
         { "model": "狐狸尾巴", "on": "hips", "at": [0, 0.045, -0.105], "sway": 9 } ],
       "wear": [ { "kind": "shirt", "color": "#e6e2d6" }, { "kind": "vest", "color": "#2f4a3c" }, { "kind": "trousers", "color": "#4a3a2c" }, { "kind": "shoes", "color": "#3a2214" } ],
       "motion": "wave" },
-    { "id": "機械手", "make": "human", "at": [0, 0.1], "turn": 180, "height": 1.66, "seed": 5,
+    { "id": "機械手", "make": "human", "at": [0, 0.1], "turn": 180, "height": 1.66, "seed": 5, "face": { "from": { "woman-1": 0.6, "woman-2": 0.4 } },
       "hide": "foreArm.R", "parts": [ { "model": "機械前臂", "on": "RightForeArm" }, { "model": "機械手掌", "on": "RightHand" } ],
       "hairStyle": "bob", "hairColor": "#2a1c18", "wear": [ { "kind": "tshirt", "color": "#c9b38c" }, { "kind": "jeans" }, { "kind": "sneakers" } ],
       "expression": { "smile": 0.3 }, "gaze": [{ "t": 0, "at": "狐狸.head" }, { "t": 3, "at": "小惡魔.head" }], "motion": "idle" },
-    { "id": "小惡魔", "make": "human", "at": [1.15, 0], "turn": 195, "height": 1.58, "seed": 9, "skinTone": "#b4604c",
+    { "id": "小惡魔", "make": "human", "at": [1.15, 0], "turn": 195, "height": 1.58, "seed": 9, "face": { "from": "woman-3" }, "skinTone": "#b4604c",
       "parts": [
         { "model": "角", "on": "head", "at": [0.044, 0.078, 0.012], "turn": [-8, 0, -14], "mirror": true },
         { "model": "細尾巴", "on": "hips", "at": [0, 0.030, -0.100], "sway": 14, "swayPeriod": 1.6 } ],

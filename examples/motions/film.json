@@ -1,0 +1,49 @@
+// 動作的五個做法，一個鏡頭一個：走過來停下揮手、撿東西、拿杯子喝水、坐下、騎馬。說明在 docs/skills/motion/SKILL.md
+// 同一部片裡要在第 7 秒才開始的動作，就把那一段的 t 寫成 7；在那之前用 idle 站著等
+{
+  "title": "動作的做法", "size": [1280, 720], "fps": 24, "duration": 30,
+  "sky": { "azimuth": 220, "elevation": 42, "skyPower": 4, "clouds": 0.3 }, "grade": { "exposure": 0.5 },
+  "ground": { "size": 120, "noise": 0.02, "hillStart": 45, "hillHeight": 4, "material": "concrete" },
+  "models": {
+    "杯子": { "make": "shape", "material": "ceramic", "color": "#2f6f9e", "parts": [ { "cylinder": [0.035, 0.10] } ] },
+    "點": { "make": "shape", "parts": [ { "ball": 0.005 } ] },
+    "桌子": { "make": "shape", "material": "wood", "parts": [ { "box": [1.0, 0.04, 0.6], "at": [0, 0.73, 0], "round": 0.008 }, { "box": [0.05, 0.71, 0.05], "at": [0.45, 0.355, 0.25], "mirror": "xz" } ] },
+    "椅子": { "make": "shape", "material": "wood", "parts": [ { "box": [0.44, 0.04, 0.42], "at": [0, 0.43, 0], "round": 0.008 }, { "box": [0.04, 0.41, 0.04], "at": [0.19, 0.205, 0.18], "mirror": "xz" }, { "box": [0.44, 0.45, 0.03], "at": [0, 0.72, 0.2], "round": 0.008 } ] }
+  },
+  "place": [ { "model": "桌子", "at": [24.1, -0.62] }, { "model": "椅子", "at": [36, 0.44] } ],
+  "paths": { "馬走的路": [[-8, -20], [20, -20]] },
+  "actors": [
+    // 1. 走過來、停下、揮手：walk 的後 5 秒自己會停，走 5.9 公尺
+    { "id": "阿明", "make": "human", "at": [0, -6.6], "turn": 180, "height": 1.75, "seed": 7, "body": { "sex": "male" }, "wear": [ "jeans", { "kind": "shirt", "color": "#8c3a32" }, "sneakers" ],
+      "motion": [ { "t": 0, "clip": "walk", "from": 3 }, { "t": 5, "clip": "wave" }, { "t": 9.5, "clip": "idle", "loop": true } ] },
+    // 2. 撿東西：pickup 的第 2.2 秒手最低，杯子從那一刻起在手上
+    { "id": "小美", "make": "human", "at": [12, 0], "turn": 0, "height": 1.7, "seed": 3, "wear": [ "jeans", { "kind": "sweater", "color": "#b08a4a" }, "sneakers" ], "hairStyle": "bob",
+      "motion": [ { "t": 0, "clip": "idle" }, { "t": 7, "clip": "pickup" }, { "t": 12.6, "clip": "idle", "loop": true } ], "hands": { "right": { "grip": "fist" } } },
+    { "id": "地上的杯子", "make": "prop", "model": "杯子", "at": [12.14, 0.07, -0.40], "hold": { "of": "小美.hand.R", "upright": 1, "from": 9.2 } },
+    // 3. 喝水：看不見的「帶手」走到哪，手就跟到哪；杯子只有 14.1 到 18.2 秒在手上
+    { "id": "老陳", "make": "human", "at": [24, 0], "turn": 0, "height": 1.7, "seed": 12, "body": { "sex": "male", "weight": 0.3 }, "hairStyle": "short", "hairColor": "#8a8680", "wear": [ { "kind": "trousers", "color": "#4a4038" }, { "kind": "shirt", "color": "#5a7a8c" }, "shoes" ],
+      "motion": { "clip": "idle", "loop": true }, "gaze": [ { "t": 0, "at": "桌上的杯子" }, { "t": 15.9, "at": [0, 1.75, 4], "over": 0.8 }, { "t": 18.1, "at": "桌上的杯子" } ],
+      "hands": { "right": { "near": "帶手", "follow": 1, "grip": "fist", "weight": [[12.9, 0], [13.7, 1], [18.5, 1], [19.3, 0]] } } },
+    { "id": "帶手", "make": "prop", "model": "點", "camera": false, "shadow": false, "bounce": false, "keys": [
+      { "t": 0, "at": [24.18, 0.82, -0.36] }, { "t": 14.2, "at": [24.18, 0.82, -0.36] }, { "t": 15.5, "at": [24.05, 1.49, -0.15] }, { "t": 16.7, "at": [24.05, 1.49, -0.15] }, { "t": 18.1, "at": [24.18, 0.82, -0.36] } ] },
+    { "id": "桌上的杯子", "make": "prop", "model": "杯子", "at": [24.18, 0.80, -0.36], "hold": { "of": "老陳.hand.R", "upright": 0.8, "from": 14.1, "to": 18.2 } },
+    // 4. 坐下：腳留在原地，身體往後往下；椅子在背後 0.44 公尺
+    { "id": "小華", "make": "human", "at": [36, 0], "turn": 0, "height": 1.65, "seed": 5, "wear": [ { "kind": "dress", "color": "#4b6b57" }, "shoes" ], "seat": 0.45, "pose": [
+      { "t": 0, "base": "stand" }, { "t": 20.5, "base": "stand" },
+      { "t": 21.1, "base": "stand", "Hips": [-22, 0, 0], "LeftLeg": [74, 0, 0], "RightLeg": [74, 0, 0], "LeftShin": [-72, 0, 0], "RightShin": [-72, 0, 0], "LeftFoot": [20, 0, 0], "RightFoot": [20, 0, 0], "move": [0, -0.14, -0.2] },
+      { "t": 21.9, "base": "sit", "move": [0, 0, -0.42] } ] },
+    // 5. 騎馬：at 的高度是馬腳下，馬鞍的高度寫在 seat
+    { "id": "馬", "make": "horse", "path": "馬走的路", "start": -28, "speed": 1.4, "saddle": true },
+    { "id": "騎士", "make": "human", "on": "馬", "at": [0, 0, 0.02], "seat": 1.44, "height": 1.75, "seed": 21, "body": { "sex": "male" }, "hairStyle": "short",
+      "pose": { "base": "sit", "RightLeg": [26, 0, 20], "LeftLeg": [26, 0, -20], "RightShin": [-50, 0, 0], "LeftShin": [-50, 0, 0], "RightFoot": [22, 0, -8], "LeftFoot": [22, 0, 8] },
+      "hands": { "right": { "at": [0.07, 1.70, 0.36], "grip": "fist" }, "left": { "at": [-0.07, 1.70, 0.36], "grip": "fist" } }, "wear": [ { "kind": "trousers", "color": "#4a4038" }, { "kind": "shirt", "color": "#c8bca0" }, "boots" ] },
+    { "id": "韁繩", "make": "reins", "from": ["馬.bit.L", "馬.bit.R"], "hold": "騎士.L", "end": "騎士.R", "drape": 0.3, "loop": 0.4 }
+  ],
+  "shots": [
+    { "name": "走過來揮手", "from": 0, "to": 7, "at": [2.6, 1.5, 3.6], "look": [0, 0.95, -2.0], "fov": 42 },
+    { "name": "撿東西", "from": 7, "to": 12.5, "at": [14.2, 1.2, -2.0], "look": [12, 0.75, -0.1], "fov": 38 },
+    { "name": "喝水", "from": 12.5, "to": 19.5, "at": [25.7, 1.5, -1.8], "look": [24, 1.1, -0.2], "fov": 38 },
+    { "name": "坐下", "from": 19.5, "to": 24, "at": [38.6, 1.2, -1.6], "look": [36, 0.75, 0.1], "fov": 38 },
+    { "name": "騎馬", "from": 24, "to": 30, "keys": [ { "t": 24, "at": { "of": "馬", "offset": [3.4, 1.5, 3.4] }, "look": { "of": "馬", "offset": [0, 1.35, 0.2] }, "fov": 38 } ] }
+  ]
+}

@@ -1,7 +1,9 @@
 // img2movie：命令列工具。不帶參數會印出說明。
 #include <unistd.h>
 
+#include "../engine/core/os.h"
 #include "../engine/scene/export.h"
+#include "../engine/scene/moves.h"
 #include "cli.h"
 using namespace i2m;
 
@@ -12,7 +14,7 @@ int i2m::report(Film& f) {
     return f.ctx.errors.empty() ? 0 : 1;
 }
 bool i2m::save(const std::string& path, const Image& im) { if (writeImage(path, im)) return true; LOG("✗ 寫不了 %s", path.c_str()); return false; }
-std::string i2m::selfPath() { char b[4096]; ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1); return n > 0 ? std::string(b, (size_t)n) : "img2movie"; }
+std::string i2m::selfPath() { std::string s = exePath(); return s.empty() ? "img2movie" : s; }
 bool i2m::useShots(Film& F, const std::string& file) {
     Json j; std::string err; if (!Json::load(file, j, &err)) { LOG("%s", err.c_str()); return false; }
     std::vector<Shot> s; const Json& list = j.isObj() ? j["shots"] : j; if (!F.parseShots(list, s, file) || s.empty()) { LOG("%s 裡沒有可以用的鏡頭", file.c_str()); report(F); return false; }
@@ -102,32 +104,36 @@ static int cmdModel(const Args& a) {
     return 0;
 }
 // 整個場景寫成 .glb：在 Blender 裡看、量尺寸、調攝影機（調好再匯出，影片檔的鏡頭寫 "glb": "檔案.glb" 就能用）
-static int cmdExport(const Args& a) {
+static int cmdExportGlb(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie export-glb 影片.json [--t 秒] [--out 檔案.glb] [--still 不要動畫] [--keep 0.3 減面] [--only id,id] [--skip id,id] [--no-hair]"); return 2; }
     Film F; F.path = a.pos[0]; f32 t = a.num("t", 0); if (!a.has("full")) { F.world.simFrom = mmax(0.0f, t - 0.6f); F.world.simTo = t + 0.1f; } if (!F.load(a.pos[0])) return report(F); if (a.has("full") == false && t <= 0) t = 0;
     GlbExport o; o.t = t; o.anim = !a.has("still"); o.hair = !a.has("no-hair"); o.keep = mclamp(a.num("keep", 1), 0.005f, 1.0f); auto list = [](const std::string& s) { std::vector<std::string> v; for (size_t i = 0; i < s.size();) { size_t e = mmin(s.find(',', i), s.size()); if (e > i) v.push_back(s.substr(i, e - i)); i = e + 1; } return v; }; o.only = list(a.str("only")); o.skip = list(a.str("skip"));
     std::string out = a.str("out", "out/scene.glb"), err, sum; if (!exportGlb(F, out, o, &err, &sum)) { LOG("%s", err.c_str()); return 1; } LOG("→ %s（%s）", out.c_str(), sum.c_str()); return 0;
 }
 static int cmdCheck(const Args& a) {
-    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--full 連布料模擬一起跑]"); return 2; }
+    if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--motion 一格一格量每個人的動作：跳一下、打滑、懸空、穿過去] [--full 連布料模擬一起跑]"); return 2; }
     gVerbose = true; Film F; if (!a.has("full")) { F.world.simFrom = 0; F.world.simTo = 0.1f; }      /* 只檢查，不跑整段模擬 */
-    F.load(a.pos[0]); int r = report(F); LOG(r ? "有錯" : "可以拍"); return r;
+    F.load(a.pos[0]); int r = report(F);
+    if (!r && a.has("motion")) { int n = 0; auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
+    LOG(r ? "有錯" : "可以拍"); return r;
 }
 struct Cmd { const char* name; int (*fn)(const Args&); const char* opts; const char* help; };
 static const Cmd CMDS[] = {
     {"new", cmdNew, "ref title", "新影片：new 資料夾 [--ref 參考圖]"},
     {"palette", cmdPalette, "at count grid", "從參考圖取色：palette 圖 [--at \"x,y …\"]"},
-    {"list", cmdList, "", "列出能用的東西：list [make|actors|materials|motion]"},
-    {"check", cmdCheck, "full", "檢查影片檔，不算圖：check 影片.json"},
+    {"list", cmdList, "", "列出能用的東西：list [make|actors|faces|materials|motion]"},
+    {"check", cmdCheck, "full motion", "檢查影片檔，不算圖：check 影片.json [--motion]"},
     {"model", cmdModel, "views px spp out focus turns turn pitch sun sunpower sky elevation exposure nofloor size slices", "單獨看一個模型：model 影片.json 名稱"},
-    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic] [--ref 參考圖]"},
+    {"person", cmdPerson, "show expression ref box part marks turn pitch px spp out bare", "做人的工作台：person 影片.json 角色 [--show body,face,mood,basic,faces] [--ref 參考圖]"},
+    {"face", cmdFace, "out up turn marks px plain hair asym steps sex age name zh sheet size lines tall most fresh", "照著臉模（.glb、.obj）調整人臉：face fit 臉模.glb --out faces/阿明.face、face measure 臉模.glb"},
     {"look", cmdLook, "t size spp slices shutter cam on turn dist pitch fov compare exposure debug batch quick actors fresh set shots pick out", "算一格來看：look 影片.json --t 秒 [--on 角色.hand.R --dist 0.6 --turn 30] [--compare] [--pick \"x,y\"]"},
     {"play", cmdPlay, "port tailnet allow host t live full-spp out-dir web set fresh shots quick", "開互動播放器（瀏覽器）：play 影片.json"},
     {"render", cmdRender, "out from to size fps spp slices shutter shots crf audio fresh progress batch set quick", "輸出影片：render 影片.json --out 檔案.mp4"},
     {"pack", cmdPack, "out detail quick no-people", "做成可以走進去的網頁版：pack 影片.json"},
     {"walk", cmdWalk, "dir port host tailnet allow", "在本機打開網頁版，存鏡頭：walk 影片.json"},
+    {"export", cmdExport, "out dir about title id cover no-cover spp", "送出去：export scene 影片.json（一個場景一個檔）、export site（自己架的網站）、export nomen（Nomen Land 的房間）"},
     {"motion", cmdMotion, "prompt seconds seed steps cpu force", "用 kimodo.cpp 做一段人的動作：motion 資料夾 名稱 --prompt \"…\""},
-    {"export-glb", cmdExport, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
+    {"export-glb", cmdExportGlb, "t out still keep only skip no-hair full", "把場景匯出給 Blender：export-glb 影片.json"},
 };
 static bool goodOpts(const Cmd& c, const Args& a) {
     bool ok = true; for (auto& o : a.opt) { std::string l = std::string(" ") + c.opts + " "; if (o.first == "help" || l.find(" " + o.first + " ") != std::string::npos) continue; LOG("%s 沒有 --%s 這個選項。可以用：%s", c.name, o.first.c_str(), *c.opts ? c.opts : "（沒有選項）"); ok = false; } return ok;
@@ -136,7 +142,7 @@ int main(int argc, char** argv) {
     Args a; std::string cmd = argc > 1 ? argv[1] : "";
     for (int i = 2; i < argc; i++) { std::string s = argv[i]; if (s == "-v") { gVerbose = true; continue; } if (s.rfind("--", 0) == 0) { std::string v; size_t eq = s.find('='); if (eq != std::string::npos) { a.opt.push_back({s.substr(2, eq - 2), s.substr(eq + 1)}); continue; } if (i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) v = argv[++i]; a.opt.push_back({s.substr(2), v}); } else a.pos.push_back(s); }
     try {
-        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help")) a.pos.clear(); return c.fn(a); }
+        for (auto& c : CMDS) if (cmd == c.name) { if (!goodOpts(c, a)) return 2; if (a.has("help") && c.fn != cmdExport) a.pos.clear(); return c.fn(a); }
     } catch (std::exception& e) { LOG("失敗：%s", e.what()); return 1; }
     if (!cmd.empty() && cmd != "help" && cmd != "--help" && cmd != "-h") LOG("沒有「%s」這個指令", cmd.c_str());
     LOG("img2movie 指令 …（指令 --help 看用法；-v 多印一點）"); for (auto& c : CMDS) LOG("  %-11s %s", c.name, c.help);

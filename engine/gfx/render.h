@@ -4,6 +4,7 @@
 #include "../core/image.h"
 #include "../geo/mesh.h"
 #include "sky.h"
+#include "soft.h"
 #include "vk.h"
 
 namespace i2m {
@@ -115,6 +116,7 @@ private:
         Buf up[2];                                          // 動態：上傳區，兩格輪流
         bool hair = false; HairDesc hd; Buf strands, guide; // 髮絲
         Buf rest;                                           // 動態：靜止時的形狀。花紋從這裡取樣，才會跟著身體走
+        Buf node, tri, par[2]; std::vector<u32> level, ix; Box3 box;      // vk.soft：樹、照樹葉排好的三角形、更新時的參數；每一層的起點、三角形（重排樹要用）、這一刻的範圍
     };
     std::vector<GMesh> gm_;
     Buf mats_, insts_[2], tinst_[2], tlasBuf_, tlasScratch_, frameU_[2], out_, read_[2], instGpu_;
@@ -136,7 +138,12 @@ private:
     std::vector<Lamp> lamps_, glows_; Buf lampB_[2];
     Camera cam_, prevCam_; FogDesc fog_; GradeDesc grade_; SkyMap skyInfo_; f32 time_ = 0, sunSize_ = 0.6f;
     bool ready_ = false, dsDirty_ = true;
-    void uploadStatic(GMesh& g);
+    // vk.soft 用的：靜態網格的樹、動態網格這一格的包圍盒、上層的樹
+    VkPipeline refit_ = VK_NULL_HANDLE; Buf softNode_[2], softInst_[2], softTop_, softWho_; int softDeep_ = 0;
+    u64 softStatic(const std::vector<size_t>& ids);
+    void softShape(GMesh& g, SoftTree& t, const std::vector<Vec3>& p, const std::vector<u32>& ix);
+    bool softRefit(VkCommandBuffer cb);
+    void softPlace(VkCommandBuffer cb, const std::vector<RInst>& insts);
     void createImages();
     void makeNoise();
     void writeFrame(int samples0, int count, const RenderOpt& o, u32 seed, bool glow = false);
@@ -144,6 +151,8 @@ private:
     VkPipeline pipeline(const u32* code, size_t bytes);
     VkCommandBuffer cmd();                                  // 目前這一格的指令緩衝（需要時開始錄）
     void buildTlas(VkCommandBuffer cb, u32 n);
+    void traceSliced(int samples0, int count, bool clear);
+    std::vector<f32> bandMs_; int bandW_ = 0;               // 每 8 排畫素、每個取樣要幾毫秒（切小塊送的時候估多久用）
     void uploadImage(Img& im, const void* data, size_t bytes);
     void freeMesh(GMesh& g);
 };

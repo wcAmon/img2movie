@@ -1,4 +1,5 @@
 // Vulkan 的薄包裝：執行時才載入 libvulkan（沒有顯示卡也能跑不需要繪圖的指令）、挑卡、配記憶體、送指令。
+// Mac 沒有 Vulkan：同樣的函式由 metal/vk.mm 用 Metal 做出來，render.cpp 兩邊共用。
 #pragma once
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -9,7 +10,7 @@ namespace i2m {
 
 #define I2M_VK_GLOBAL(X) X(vkCreateInstance) X(vkEnumerateInstanceVersion)
 #define I2M_VK_INSTANCE(X) \
-    X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceMemoryProperties2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceMemoryProperties2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define I2M_VK_DEVICE(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkDeviceWaitIdle) X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkCreateBuffer) X(vkDestroyBuffer) \
@@ -43,6 +44,8 @@ struct Vk {
     VkDeviceSize allocated = 0, budgetCap = 0;              // 已配置；上限（和別人共用顯示卡時要自制）
     u32 scratchAlign = 128;
     VkPipelineCache pcache = VK_NULL_HANDLE;
+    bool soft = false;                                      // 這張卡沒有光追電路（或環境變數 I2M_SOFT=1）：自己走包圍盒樹（soft.h），畫面一樣，慢很多
+    f64 sliceMs = 0;                                        // 一次派工大約算幾毫秒就換氣（0：不切）。Mac 的桌面和我們用同一張顯示卡，派太久整個畫面會卡住
 
     bool init(std::string* err);                            // 環境變數 I2M_GPU＝編號可以指定用哪張卡
     void destroy();
@@ -54,6 +57,7 @@ struct Vk {
     void submit(VkCommandBuffer cb, VkFence fence);
     void endWait(VkCommandBuffer cb);                       // 送出並等它做完
     VkDeviceSize freeOnDevice() const;                      // 這張卡現在還剩多少顯存
+    f64 gpuMs(VkFence done) const;                          // 等到的那一批在顯示卡上跑了幾毫秒（排隊不算）。0：這個平台沒有記
 private:
     std::vector<std::unique_ptr<MemBlock>> blocks_;
     MemBlock* alloc(const VkMemoryRequirements& r, MemKind kind, VkDeviceSize& off, bool image);

@@ -3,6 +3,7 @@
 #include "bundle.h"
 #include "castbake.h"
 #include "gather.h"
+#include "parcel.h"
 
 namespace i2m {
 
@@ -15,6 +16,5 @@ struct LivePack {
     size_t bytes(u32 from, u32 to) const { size_t s = 0; for (u32 i = from; i < to && i < pieces.size(); i++) s += pieces[i].data.size(); return s; }
 };
 bool packFilm(const std::string& film, const PackOpt& o, LivePack& out, std::string* err);
-std::string pieceName(const std::string& data);                               // 用內容的雜湊命名：內容一樣，名字就一樣
 
 }  // namespace i2m

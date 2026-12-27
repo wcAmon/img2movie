@@ -17,6 +17,7 @@ void vkCheck(VkResult r, const char* what) {
     throw std::runtime_error(strf("%s：%s（%d）", what, n, (int)r));
 }
 
+#if !defined(__APPLE__) || defined(I2M_VULKAN)              // Mac 用 Metal：這一段的對應在 metal/vk.mm（-DI2M_VULKAN=ON：在 Mac 上用 MoltenVK 檢查這一段）
 static VkDeviceSize deviceFree(VkPhysicalDevice pd, VkDeviceSize* total) {
     VkPhysicalDeviceMemoryBudgetPropertiesEXT bud{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT, nullptr, {}, {}};
     VkPhysicalDeviceMemoryProperties2 m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &bud, {}};
@@ -29,11 +30,13 @@ static VkDeviceSize deviceFree(VkPhysicalDevice pd, VkDeviceSize* total) {
     return best;
 }
 VkDeviceSize Vk::freeOnDevice() const { return deviceFree(pd, nullptr); }
+f64 Vk::gpuMs(VkFence) const { return 0; }
 
 bool Vk::init(std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
-    void* so = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
-    if (!so) return fail("找不到 libvulkan.so.1（要安裝顯示卡驅動與 Vulkan loader）");
+    const char* lib = getenv("I2M_VULKAN_LIB"); if (!lib) lib = "libvulkan.so.1";
+    void* so = dlopen(lib, RTLD_NOW | RTLD_LOCAL);
+    if (!so) return fail(strf("找不到 %s（要安裝顯示卡驅動與 Vulkan loader）", lib));
     auto gipa = (PFN_vkGetInstanceProcAddr)dlsym(so, "vkGetInstanceProcAddr");
 #define X(n) n = (PFN_##n)gipa(nullptr, #n);
     I2M_VK_GLOBAL(X)
@@ -50,6 +53,7 @@ bool Vk::init(std::string* err) {
     vkEnumeratePhysicalDevices(inst, &n, pds.data());
     const char* need[] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
     int want = getenv("I2M_GPU") ? atoi(getenv("I2M_GPU")) : -1;
+    const bool force = getenv("I2M_SOFT") && atoi(getenv("I2M_SOFT"));
     f64 bestScore = -1;
     std::string seen;
     for (u32 i = 0; i < n; i++) {
@@ -59,18 +63,25 @@ bool Vk::init(std::string* err) {
         vkEnumerateDeviceExtensionProperties(pds[i], nullptr, &ne, nullptr);
         std::vector<VkExtensionProperties> ex(ne);
         vkEnumerateDeviceExtensionProperties(pds[i], nullptr, &ne, ex.data());
-        bool ok = true;
-        for (auto* q : need) { bool f = false; for (auto& e : ex) if (!strcmp(e.extensionName, q)) f = true; ok = ok && f; }
-        VkDeviceSize fr = deviceFree(pds[i], nullptr);
-        seen += strf("\n  [%u] %s：%s，剩 %.1f GB", i, p.properties.deviceName, ok ? "可以光追" : "不能光追", fr / 1e9);
+        bool rt = true;
+        for (auto* q : need) { bool f = false; for (auto& e : ex) if (!strcmp(e.extensionName, q)) f = true; rt = rt && f; }
+        bool ok = p.properties.apiVersion >= VK_API_VERSION_1_2; std::string lack = ok ? "" : "　要 Vulkan 1.2 以後";      // 不管有沒有光追都要有的
+        if (ok) {
+            VkPhysicalDeviceVulkan12Features g{}; g.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES; VkPhysicalDeviceFeatures2 f{}; f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2; f.pNext = &g; vkGetPhysicalDeviceFeatures2(pds[i], &f);
+            const std::pair<VkBool32, const char*> must[] = {{g.bufferDeviceAddress, "bufferDeviceAddress"}, {g.scalarBlockLayout, "scalarBlockLayout"}, {f.features.shaderInt64, "shaderInt64"}, {f.features.shaderStorageImageReadWithoutFormat, "shaderStorageImageReadWithoutFormat"}, {f.features.shaderStorageImageWriteWithoutFormat, "shaderStorageImageWriteWithoutFormat"}};
+            for (auto& m : must) if (!m.first) { ok = false; lack += strf("　缺 %s", m.second); }
+        }
+        const bool cpu = p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU; VkDeviceSize fr = deviceFree(pds[i], nullptr);
+        seen += strf("\n  [%u] %s：%s，剩 %.1f GB%s", i, p.properties.deviceName, !ok ? "不能用" : rt ? "硬體光追" : "沒有光追電路，可以自己走包圍盒樹（慢很多）", fr / 1e9, lack.c_str());
         if (!ok) continue;
-        f64 s = (f64)fr / 1e9 + (p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1000 : p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 0 : 500);
-        if (want >= 0 ? (int)i == want : s > bestScore) { bestScore = s; pd = pds[i]; name = p.properties.deviceName; tsPeriod = p.properties.limits.timestampPeriod; }
+        f64 s = (f64)fr / 1e9 + (cpu ? 0 : p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1000 : 500) + (rt && !cpu ? 10000 : 0);
+        if (want >= 0 ? (int)i == want : s > bestScore) { bestScore = s; pd = pds[i]; soft = force || !rt; name = p.properties.deviceName; tsPeriod = p.properties.limits.timestampPeriod; }
     }
-    if (!pd) return fail("沒有支援硬體光線追蹤（VK_KHR_ray_query）的顯示卡：" + seen);
+    if (!pd) return fail("沒有可以用的顯示卡：" + seen);
     VLOG("顯示卡：%s", seen.c_str());
+    if (soft) { if (!force) LOG("這張顯示卡（%s）沒有光追電路：改用自己走包圍盒樹的方法，畫面一樣，會慢很多", name.c_str()); sliceMs = 50; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m); }      // 慢的卡一次派太多，驅動會以為當掉了
     VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR, nullptr, 0, 0, 0, 0, 0, 0, 0, 0};
-    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &asp, {}};
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, soft ? nullptr : &asp, {}};
     vkGetPhysicalDeviceProperties2(pd, &p2);
     scratchAlign = mmax(asp.minAccelerationStructureScratchOffsetAlignment, 128u);
 
@@ -87,12 +98,12 @@ bool Vk::init(std::string* err) {
     VkPhysicalDeviceAccelerationStructureFeaturesKHR fas{};
     fas.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR; fas.pNext = &frq; fas.accelerationStructure = VK_TRUE;
     VkPhysicalDeviceVulkan12Features f12{};
-    f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES; f12.pNext = &fas;
+    f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES; if (!soft) f12.pNext = &fas;
     f12.bufferDeviceAddress = VK_TRUE; f12.scalarBlockLayout = VK_TRUE; f12.descriptorIndexing = VK_TRUE;
     VkPhysicalDeviceFeatures2 f2{};
     f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2; f2.pNext = &f12;
     f2.features.shaderInt64 = VK_TRUE; f2.features.shaderStorageImageReadWithoutFormat = VK_TRUE; f2.features.shaderStorageImageWriteWithoutFormat = VK_TRUE; f2.features.shaderStorageImageArrayDynamicIndexing = VK_TRUE; f2.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
-    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f2, 0, 1, &qci, 0, nullptr, 3, need, nullptr};
+    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f2, 0, 1, &qci, 0, nullptr, soft ? 0u : 3u, need, nullptr};
     vkCheck(vkCreateDevice(pd, &dci, nullptr, &dev), "建立裝置");
 #define X(n) n = (PFN_##n)vkGetDeviceProcAddr(dev, #n);
     I2M_VK_DEVICE(X)
@@ -169,7 +180,7 @@ void Vk::release(MemBlock*& b) {
     b = nullptr;
 }
 Buf Vk::buffer(VkDeviceSize size, VkBufferUsageFlags usage, MemKind kind) {
-    Buf r; r.size = mmax<VkDeviceSize>(size, 16);
+    Buf r; r.size = mmax<VkDeviceSize>(size, 16); if (soft) usage &= ~(VkBufferUsageFlags)(VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
     VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, r.size, usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
     vkCheck(vkCreateBuffer(dev, &ci, nullptr, &r.b), "建立緩衝區");
     VkMemoryRequirements mr; vkGetBufferMemoryRequirements(dev, r.b, &mr);
@@ -195,6 +206,7 @@ Img Vk::image(int w, int h, int d, VkFormat f, VkImageUsageFlags usage, int mips
     return r;
 }
 void Vk::free(Img& i) { if (i.i) { vkDestroyImageView(dev, i.v, nullptr); vkDestroyImage(dev, i.i, nullptr); release(i.blk); } i = Img(); }
+#endif
 VkCommandBuffer Vk::begin() {
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
     VkCommandBuffer cb; vkCheck(vkAllocateCommandBuffers(dev, &ai, &cb), "配置指令緩衝");
