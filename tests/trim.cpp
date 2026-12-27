@@ -136,3 +136,14 @@ TEST(trim_curve, "打包 圓頂的帽子、傘柄的彎鉤：減面以後近看�
     f32 head = 0; for (Vec3 x : A.p) if (fabsf(x.x) < 0.3f) head = mmax(head, x.y); size_t n1 = 0, n2 = 0; const f32 hat = off(Vec3(-0.2f, head - 0.08f, -0.2f), Vec3(0.2f, head + 0.01f, 0.2f), n1), hook = off(Vec3(0.97f, 1.27f, -0.03f), Vec3(1.07f, 1.42f, 0.03f), n2);
     printf("  帽頂差 %.2f 公釐（%zu 點）、彎鉤差 %.2f 公釐（%zu 點），一共 %zu 個三角形\n", hat, n1, hook, n2, tris); CHECK(n1 > 3000 && n2 > 1000, "%zu %zu", n1, n2); CHECK(hat < 1.0f, "帽頂 %.2f", hat); CHECK(hook < 0.8f, "彎鉤 %.2f", hook);
 }
+
+// 道具的模型做多大都可以，用 scale 調成要的大小（從別處拿來的 glb 常常差十倍、一百倍）。同一顆球、同一個彎鉤，做成十分之一、三十分之一再放大，減面後要和本來就做這麼大的一樣圓、差不多多的三角形。
+// 以前量「差幾個像素」的時候把模型裡的一公尺當成世界的一公尺：放大十倍的球剩 72 個三角形、差 5 個像素，放大三十倍的差 17 個；現在都是 736 個、差 0.35
+TEST(trim_sized, "打包 用 scale 放大的道具：減面以後和本來就做那麼大的一樣圓") {
+    const f32 size[4] = {1, 10, 30, 0.1f}; std::string M, A; for (int k = 0; k < 8; k++) { const f32 r = 0.1f / size[k / 2]; if (k) M += ",", A += ",";
+        M += k % 2 ? strf(R"("m%d":{"make":"shape","material":"木","parts":[{"tube":[[0,%g,0],[0,%g,0],[%g,%g,0],[%g,%g,0]],"r":%g}]})", k, 2 * r, -r, 0.2f * r, -1.3f * r, 0.45f * r, -1.1f * r, 0.09f * r) : strf(R"("m%d":{"make":"shape","material":"木","parts":[{"ball":%g}]})", k, r); A += strf(R"({"id":"%d","make":"prop","model":"m%d","at":[%g,1.5,0],"scale":%g})", k, k, (f32)k - 3.5f, size[k / 2]); }
+    Film F; if (!open(F, (R"({"title":"x","fps":24,"duration":0.2,"shots":[{"name":"一","from":0,"to":0.2,"at":[0,1.5,6],"look":[0,1.5,0],"fov":70}],"materials":{"木":{"base":"wood"}},"models":{)" + M + R"(},"actors":[)" + A + "]}").c_str())) return;
+    CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; std::string e; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); F.evalActors(0.1f); CastFrame f; C.eval(0.1f, f); f32 off[8] = {}; size_t tris[8] = {}; CHECK(C.parts.size() == 8, "應該有八樣道具，有 %zu 樣", C.parts.size());
+    for (auto& p : C.parts) { std::vector<Vec3> q; for (size_t i = 0; i < p.mesh.p.size(); i++) q.push_back(f.bone[p.mesh.skin[i].j[0]].pt(p.mesh.p[i])); Bvh b; b.build(q, p.mesh.idx); const Actor& H = *F.actors[(size_t)p.actor]; std::vector<f32> d; for (Vec3 x : H.rigids()[0].model->mesh.p) { Vec3 c, g; d.push_back(b.closest(H.rigid(0).pt(x), 0.2f, &c, &g) * 1000); } std::sort(d.begin(), d.end()); off[p.actor] = d.empty() ? 99 : d[d.size() * 95 / 100]; tris[p.actor] = p.mesh.tris(); }
+    for (int k = 0; k < 8; k++) { LOG("    %s做成 %g 分之一再放大：差 %.2f 公釐、%zu 個三角形", k % 2 ? "彎鉤" : "球", size[k / 2], off[k], tris[k]); CHECK(off[k] < 0.8f, "%s做成 %g 分之一再放大，減面後差 %.2f 公釐（鏡頭在兩公尺外，一個像素 1.3 公釐）", k % 2 ? "彎鉤" : "球", size[k / 2], off[k]); CHECK(tris[k] < tris[k % 2] * 2, "%s做成 %g 分之一再放大，有 %zu 個三角形；本來就做這麼大的 %zu 個", k % 2 ? "彎鉤" : "球", size[k / 2], tris[k], tris[k % 2]); }
+}

@@ -131,10 +131,10 @@ void unfold(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& a, in
 
 const int JIT = 8;                                                            // 量光的時候，每個頂點在它負責的範圍裡輪流取幾個地方
 struct Surf {
-    int actor = 0, part = 0, rigid = -1; bool skinned = false, cloth = false, crisp = false; int wraps = 0; u32 mat = 0; Mesh own; Mat34 undo; const Mesh* rest = nullptr;      // undo：形狀已經做進 own 的，算位置時要扣掉
+    int actor = 0, part = 0, rigid = -1; bool skinned = false, cloth = false, crisp = false; int wraps = 0; u32 mat = 0; f32 size = 1, most = 1; Mesh own; Mat34 undo; const Mesh* rest = nullptr;      // undo：形狀已經做進 own 的，算位置時要扣掉。size：道具的 scale，own 裡的一公尺現在是世界的幾公尺；most：抽樣的姿勢裡最大的
     const std::vector<Material>* mats = nullptr;
     std::vector<u8> shell, wrong;                                              // 每個材質槽：1 只用在封閉的殼上、2 有破口、0 沒用到；每個頂點：在裡外相反的殼上
-    std::vector<std::vector<Vec3>> at; std::vector<f32> imp, vis, lit, px;     // 幾個抽樣姿勢的世界座標（只有減面的時候有）；重要性；看得到多少；收到的光（開根號）；影片的鏡頭最近時一公尺是幾個像素
+    std::vector<std::vector<Vec3>> at; std::vector<f32> imp, vis, lit, px;     // 幾個抽樣姿勢的世界座標（只有減面的時候有）；重要性；看得到多少；收到的光（開根號）；影片的鏡頭最近時，網格裡的一公尺是幾個像素
     Mesh m; std::vector<Src> src, jit; std::vector<u8> flip; std::vector<std::pair<u32, u32>> twin; std::vector<Vec3> path, first, five, p0; size_t bone0 = 0;    // 減面後：網格、來源、每一格的世界座標（格 × 頂點；輪到這個角色才有）、其中的第一格、平均抽五格、變形之前的位置、骨頭從第幾根開始
     const Mesh& mesh() const { return rest ? *rest : own; } u32 kind(u32 slot) const { return slot < mats->size() ? (*mats)[slot].kind : (u32)K_PLAIN; }
 };
@@ -151,14 +151,14 @@ static std::vector<f32> rounder(const Surf& s, const std::vector<u32>& back, con
     much.resize(tris.size(), 1.0f); std::vector<u32> nw(n, ~0u); size_t was = 0, now = 0; f32 far0 = 0, far1 = 0; auto soften = [&](std::vector<f32>& z, size_t v, f32 g) { for (int e = 0; e < K; e++) if (e < 10 || e >= 10 + KP) z[v * k + (size_t)e] *= g; };
     for (size_t l = 1; l < tris.size(); l++) {
         std::vector<u32> of, i0, t0; std::vector<Vec3> p0; std::vector<f32> a0, w0; Box3 b; for (u32 v : tris[l]) { if (nw[v] == ~0u) { nw[v] = (u32)of.size(); of.push_back(v); p0.push_back(p[v]); b.add(p[v]); t0.push_back(tag[v]); w0.push_back(imp[v]); a0.insert(a0.end(), a.begin() + (std::ptrdiff_t)(v * k), a.begin() + (std::ptrdiff_t)((v + 1) * k)); } i0.push_back(nw[v]); }
-        std::vector<f32> px(of.size(), 0); for (size_t v = 0; v < of.size(); v++) if (s.vis[back[of[v]]] > SEEN) px[v] = mmax(s.px[back[of[v]]], NEAR);
+        std::vector<f32> px(of.size(), 0); for (size_t v = 0; v < of.size(); v++) if (s.vis[back[of[v]]] > SEEN) px[v] = mmax(s.px[back[of[v]]], NEAR * s.most);
         f32 f = 1, good = 0, x = 0; size_t first = 0, last = 0;
         for (int it = 0; it < 5; it++) {
             std::vector<Vec3> p1 = p0; std::vector<u32> i1 = i0, t1 = t0; std::vector<f32> a1 = a0, w1 = w0, d; for (size_t v = 0; v < of.size(); v++) { if (px[v] > 0) w1[v] *= f; soften(a1, v, 1 / sqrtf(f)); }
             reduceMesh(p1, i1, a1, K, t1, w1, q); Bvh Q; if (!i1.empty()) Q.build(p1, i1); const f32 all = len(b.hi - b.lo) * 0.5f;      // 整塊減到不見：差的就是它自己有多大
             for (size_t v = 0; v < of.size(); v++) if (px[v] > 0) { Vec3 c, m; d.push_back((i1.empty() ? all : Q.closest(p0[v], all, &c, &m)) * px[v]); }
             if (d.empty()) x = 0; else { const auto at = d.begin() + (std::ptrdiff_t)((d.size() - 1) * 95 / 100); std::nth_element(d.begin(), at, d.end()); x = *at / TURN; } last = i1.size() / 3; if (!it) first = last, far0 = mmax(far0, x * TURN);
-            if (x < 1.1f) good = good > 0 ? mmin(good, f) : f; if (x < 1.1f && (f <= 1 || x > 0.8f)) break; if (it < 4) f = mclamp(f * x * x * x, 1.0f, 4096.0f);
+            if (x < 1.1f) good = good > 0 ? mmin(good, f) : f; if (x < 1.1f && (f <= 1 || x > 0.8f)) break; if (it < 4) f = mclamp(f * x * x * x, 1.0f, 4096.0f * sq(sq(mmax(1.0f, s.most))));
         }
         const f32 m = much[l] = good > 0 ? good : f; was += first; now += last; far1 = mmax(far1, x * TURN); for (size_t v = 0; v < of.size(); v++) { const u32 u = of[v]; nw[u] = ~0u; tag[u] |= (u32)l << 8; if (px[v] > 0) imp[u] *= m; soften(a, u, 1 / sqrtf(m)); }
     }
@@ -377,7 +377,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
         std::vector<Camera> cam; std::vector<std::vector<Xf>> rt; const int KC = 96; for (int i = 0; i < KC; i++) { const f32 t = F.duration * ((f32)i + 0.5f) / KC; cam.push_back(F.camera(t)); std::vector<Xf> r; for (auto& a : F.actors) r.push_back(a->root(t)); rt.push_back(r); }
         std::vector<Vec3> P(all), N(all); Dark V;
         for (int k = 0; k < NS; k++) {
-            F.evalActors(ts[(size_t)k]); for (size_t i = 0; i < S.size(); i++) put(S[i], P.data() + lk[i].at, nullptr); V.build(P, k ? std::move(V.idx) : std::move(ix)); std::fill(N.begin(), N.end(), Vec3());
+            F.evalActors(ts[(size_t)k]); for (size_t i = 0; i < S.size(); i++) put(S[i], P.data() + lk[i].at, nullptr); for (auto& s : S) if (s.rigid >= 0) { s.size = cbrtf(fabsf((F.actors[(size_t)s.actor]->rigid(s.rigid) * s.undo).det())); s.most = k ? mmax(s.most, s.size) : s.size; } V.build(P, k ? std::move(V.idx) : std::move(ix)); std::fill(N.begin(), N.end(), Vec3());
             parallelFor(S.size(), [&](size_t i) { const Mesh& M = S[i].mesh(); const Vec3* p = P.data() + lk[i].at; Vec3* q = N.data() + lk[i].at; for (size_t t = 0; t < M.idx.size(); t += 3) { const u32 a = M.idx[t], b = M.idx[t + 1], c = M.idx[t + 2]; const Vec3 g = cross(p[b] - p[a], p[c] - p[a]); q[a] += g; q[b] += g; q[c] += g; } for (size_t v = 0; v < M.p.size(); v++) q[v] = norm(q[v]); }, 1);
             auto out = [&](Vec3 p, Vec3 d, Vec3 g) { return !V.hit(p + g * (dot(d, g) > 0 ? 0.0008f : -0.0008f), d, 3.0f); };
             for (size_t si = 0; si < S.size(); si++) {
@@ -390,7 +390,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
                 parallelFor((l.big.size() + 63) / 64, [&](size_t bl) { for (size_t j = bl * 64; j < mmin(l.big.size(), bl * 64 + 64); j++) { const u32* t = &M.idx[l.big[j]]; for (int e = k; e < 64; e += NS) { const u32 h = hash3(l.big[j], (u32)e, 9); f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v; const Vec3 a = p[t[0]], ab = p[t[1]] - a, ac = p[t[2]] - a; l.seen[j] += out(a + ab * u + ac * v, sphere(h), norm(cross(ab, ac))); } } }, 1);
                 // 鏡頭會多靠近：把每一刻的鏡頭搬到「跟這個角色一起走」的座標，看一公尺是幾個像素
                 if (k != NS / 2) continue; const Xf base = F.actors[(size_t)s.actor]->root(ts[NS / 2]); struct Eye { Vec3 p, f; f32 k, c; }; std::vector<Eye> E; for (int i = 0; i < KC; i++) { const Xf q = base * inverse(rt[(size_t)i][(size_t)s.actor]); const Camera& c = cam[(size_t)i]; const f32 th = tanf(c.fovy * DEG * 0.5f); E.push_back({q.pt(c.pos), q.dir(c.fwd()), 540 / th, 1 / sqrtf(1 + th * th * 4.2f)}); }
-                s.imp.assign(n, 0); if (!s.cloth) s.px.assign(n, 0); parallelFor((n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(n, bl * 1024 + 1024); v++) { f32 m = 0; for (auto& e : E) { const Vec3 d = p[v] - e.p; const f32 l2 = len(d); if (l2 > 0.05f && dot(d, e.f) > l2 * e.c) m = mmax(m, e.k / l2); } s.imp[v] = (s.cloth ? o.cloth : o.body) * mclamp(sq(m / 770), 1.0f, 8.0f); if (!s.cloth) s.px[v] = m; } }, 1);
+                s.imp.assign(n, 0); if (!s.cloth) s.px.assign(n, 0); parallelFor((n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(n, bl * 1024 + 1024); v++) { f32 m = 0; for (auto& e : E) { const Vec3 d = p[v] - e.p; const f32 l2 = len(d); if (l2 > 0.05f && dot(d, e.f) > l2 * e.c) m = mmax(m, e.k / l2); } s.imp[v] = (s.cloth ? o.cloth : o.body) * mclamp(sq(m / 770), 1.0f, 8.0f); if (!s.cloth) s.px[v] = m * s.size; } }, 1);
             }
         }
         parallelFor(S.size(), [&](size_t si) {
