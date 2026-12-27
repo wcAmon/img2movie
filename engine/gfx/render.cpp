@@ -109,7 +109,7 @@ Renderer::~Renderer() {
     vkDeviceWaitIdle(vk.dev);
     for (auto& g : gm_) freeMesh(g);
     if (tlas_) vkDestroyAccelerationStructureKHR(vk.dev, tlas_, nullptr);
-    for (Buf* b : {&mats_, &insts_[0], &insts_[1], &tinst_[0], &tinst_[1], &tlasBuf_, &tlasScratch_, &frameU_[0], &frameU_[1], &lampB_[0], &lampB_[1], &out_, &read_[0], &read_[1], &instGpu_, &softNode_[0], &softNode_[1], &softInst_[0], &softInst_[1], &softTop_, &softWho_}) vk.free(*b);
+    for (Buf* b : {&mats_, &insts_[0], &insts_[1], &tinst_[0], &tinst_[1], &tlasBuf_, &tlasScratch_, &scratch_, &frameU_[0], &frameU_[1], &lampB_[0], &lampB_[1], &out_, &read_[0], &read_[1], &instGpu_, &softNode_[0], &softNode_[1], &softInst_[0], &softInst_[1], &softTop_, &softWho_}) vk.free(*b);
     for (auto& i : img_) vk.free(i);
     vk.free(noiseN_); vk.free(noiseW_); vk.free(sky_);
     for (VkSampler s : {sampRepeat_, sampSky_, sampClamp_}) if (s) vkDestroySampler(vk.dev, s, nullptr);
@@ -211,9 +211,10 @@ int Renderer::addMesh(const Mesh& m, bool dynamic) {
     if (!g.nt) throw std::runtime_error("空的網格");
     if (dynamic) {
         const VkBufferUsageFlags geo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        g.pos = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); g.pos2 = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU);
+        g.pos = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); if (!thrift) g.pos2 = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU);
         g.attr = vk.buffer((VkDeviceSize)g.nv * 16, geo, MEM_GPU); g.idx = vk.buffer((VkDeviceSize)g.nt * 12, geo, MEM_GPU); g.rest = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU);
         for (auto& u : g.up) {
+            if (thrift && &u != &g.up[slot_]) continue;
             u = vk.buffer((VkDeviceSize)g.nv * 28, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_UPLOAD);
             memcpy(u.map, m.p.data(), (size_t)g.nv * 12);
             DynMap::A* a = (DynMap::A*)(u.map + (size_t)g.nv * 12);
@@ -223,7 +224,7 @@ int Renderer::addMesh(const Mesh& m, bool dynamic) {
         memcpy(s.map, m.idx.data(), (size_t)g.nt * 12);
         VkCommandBuffer cb = vk.begin();
         VkBufferCopy c{0, 0, (VkDeviceSize)g.nt * 12}; vkCmdCopyBuffer(cb, s.b, g.idx.b, 1, &c);
-        VkBufferCopy c2{0, 0, (VkDeviceSize)g.nv * 12}; vkCmdCopyBuffer(cb, g.up[0].b, g.pos.b, 1, &c2); vkCmdCopyBuffer(cb, g.up[0].b, g.pos2.b, 1, &c2); vkCmdCopyBuffer(cb, g.up[0].b, g.rest.b, 1, &c2);
+        VkBufferCopy c2{0, 0, (VkDeviceSize)g.nv * 12}; const VkBuffer up = g.up[slot_].b; vkCmdCopyBuffer(cb, up, g.pos.b, 1, &c2); if (g.pos2) vkCmdCopyBuffer(cb, up, g.pos2.b, 1, &c2); vkCmdCopyBuffer(cb, up, g.rest.b, 1, &c2);
         barrierAll(cb); vk.endWait(cb); vk.free(s);
         g.dirty = true; if (vk.soft) g.ix = m.idx;
     } else g.host = std::make_unique<Mesh>(m);
@@ -235,13 +236,13 @@ int Renderer::addHair(const HairDesc& d) {
     GMesh g; g.dynamic = g.hair = true; g.hd = d; size_t S = d.strands.size(), row = (size_t)(d.segs + 1) * 2; if (!S || d.segs < 1 || d.segs > 39) throw std::runtime_error("髮絲的段數要在 1–39");
     g.nv = (u32)(S * row); g.nt = (u32)(S * d.segs * 2);
     const VkBufferUsageFlags geo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    g.pos = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); g.pos2 = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); g.attr = vk.buffer((VkDeviceSize)g.nv * 16, geo, MEM_GPU); g.idx = vk.buffer((VkDeviceSize)g.nt * 12, geo, MEM_GPU);
+    g.pos = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); if (!thrift) g.pos2 = vk.buffer((VkDeviceSize)g.nv * 12, geo, MEM_GPU); g.attr = vk.buffer((VkDeviceSize)g.nv * 16, geo, MEM_GPU); g.idx = vk.buffer((VkDeviceSize)g.nt * 12, geo, MEM_GPU);
     g.strands = vk.buffer(S * sizeof(HairStrandGpu), geo, MEM_GPU); VkDeviceSize gb = 256 + (VkDeviceSize)d.guides * sizeof(HairRootGpu) + (VkDeviceSize)d.guides * d.pts * 12; g.guide = vk.buffer(gb, geo, MEM_GPU);
     for (auto& u : g.up) { u = vk.buffer(gb, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_UPLOAD); memset(u.map, 0, gb); }
     Buf st = vk.buffer((VkDeviceSize)g.nt * 12 + S * sizeof(HairStrandGpu), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_UPLOAD); std::vector<u32> tri((size_t)g.nt * 3); u32* ix = tri.data();
     parallelFor(S, [&](size_t s) { u32 b = (u32)(s * row); for (u32 k = 0; k < d.segs; k++) { u32 a = b + k * 2; u32* q = ix + (s * d.segs + k) * 6; q[0] = a; q[1] = a + 1; q[2] = a + 3; q[3] = a; q[4] = a + 3; q[5] = a + 2; } }, 256);
     memcpy(st.map, ix, (size_t)g.nt * 12); memcpy(st.map + (size_t)g.nt * 12, d.strands.data(), S * sizeof(HairStrandGpu));
-    VkCommandBuffer cb = vk.begin(); VkBufferCopy c{0, 0, (VkDeviceSize)g.nt * 12}, c2{(VkDeviceSize)g.nt * 12, 0, S * sizeof(HairStrandGpu)}; vkCmdCopyBuffer(cb, st.b, g.idx.b, 1, &c); vkCmdCopyBuffer(cb, st.b, g.strands.b, 1, &c2); vkCmdFillBuffer(cb, g.pos.b, 0, VK_WHOLE_SIZE, 0); vkCmdFillBuffer(cb, g.pos2.b, 0, VK_WHOLE_SIZE, 0); barrierAll(cb); vk.endWait(cb); vk.free(st);
+    VkCommandBuffer cb = vk.begin(); VkBufferCopy c{0, 0, (VkDeviceSize)g.nt * 12}, c2{(VkDeviceSize)g.nt * 12, 0, S * sizeof(HairStrandGpu)}; vkCmdCopyBuffer(cb, st.b, g.idx.b, 1, &c); vkCmdCopyBuffer(cb, st.b, g.strands.b, 1, &c2); vkCmdFillBuffer(cb, g.pos.b, 0, VK_WHOLE_SIZE, 0); if (g.pos2) vkCmdFillBuffer(cb, g.pos2.b, 0, VK_WHOLE_SIZE, 0); barrierAll(cb); vk.endWait(cb); vk.free(st);
     if (vk.soft) g.ix = std::move(tri); else g.hd.strands.clear();      // 自己走樹的話，排樹時要知道每條髮絲大概在哪裡
     g.dirty = true; gm_.push_back(std::move(g)); return (int)gm_.size() - 1;
 }
@@ -430,9 +431,9 @@ void Renderer::frameScene(const std::vector<RInst>& insts, bool changed, bool st
     // 動態網格：上傳，然後重建（不用「更新」：可以從任何時間跳過來，樹的品質不會越來越差）
     std::vector<VkAccelerationStructureGeometryKHR> gs; std::vector<VkAccelerationStructureBuildGeometryInfoKHR> bi; std::vector<VkAccelerationStructureBuildRangeInfoKHR> rg;
     size_t nd = 0; for (auto& g : gm_) nd += g.dynamic && g.dirty;
-    gs.reserve(nd); bi.reserve(nd); rg.reserve(nd); int born = 0; bool anyHair = false;
+    gs.reserve(nd); bi.reserve(nd); rg.reserve(nd); int born = 0; bool anyHair = false; std::vector<VkDeviceSize> need; VkDeviceSize most = 0;
     for (auto& g : gm_) if (g.dynamic && g.dirty) {
-        std::swap(g.pos, g.pos2);                           // pos2 變成「上一格的位置」
+        if (g.pos2) std::swap(g.pos, g.pos2);               // pos2 變成「上一格的位置」
         if (g.hair) {
             const HairDesc& d = g.hd; u64 r = g.guide.addr + 256; HairPar q{g.strands.addr, r, r + (u64)d.guides * sizeof(HairRootGpu), g.pos.addr, g.attr.addr, g.nv / ((d.segs + 1) * 2), d.pts, d.segs, d.mat, d.mat2, d.clump, d.waveLen, d.width, d.taper};
             memcpy(g.up[slot_].map, &q, sizeof q); VkBufferCopy c{0, 0, g.up[slot_].size}; vkCmdCopyBuffer(cb, g.up[slot_].b, g.guide.b, 1, &c); anyHair = true; continue;
@@ -454,7 +455,7 @@ void Renderer::frameScene(const std::vector<RInst>& insts, bool changed, bool st
             VkAccelerationStructureBuildSizesInfoKHR sz{}; sz.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
             vkGetAccelerationStructureBuildSizesKHR(vk.dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &b, &g.nt, &sz);
             g.blas = vk.buffer(sz.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, MEM_GPU);
-            g.scratch = vk.buffer(mmax(sz.buildScratchSize, sz.updateScratchSize) + vk.scratchAlign, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_GPU);
+            g.need = (mmax(sz.buildScratchSize, sz.updateScratchSize) + vk.scratchAlign - 1) / vk.scratchAlign * vk.scratchAlign; if (!thrift) g.scratch = vk.buffer(g.need + vk.scratchAlign, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_GPU);
             VkAccelerationStructureCreateInfoKHR ci{}; ci.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR; ci.buffer = g.blas.b; ci.size = sz.accelerationStructureSize; ci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
             vkCheck(vkCreateAccelerationStructureKHR(vk.dev, &ci, nullptr, &g.as), "加速結構");
             VkAccelerationStructureDeviceAddressInfoKHR ai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, nullptr, g.as};
@@ -463,20 +464,24 @@ void Renderer::frameScene(const std::vector<RInst>& insts, bool changed, bool st
         // 相鄰的時間只更新包圍盒（快很多）；重建的時機錯開，免得同一格全部一起重建而頓一下
         if (fresh) g.refits = maxRefit > 1 && g.refits < (1 << 19) ? (born++ * 3) % maxRefit : 0; else { g.refits++; b.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR; b.srcAccelerationStructure = g.as; }
         b.dstAccelerationStructure = g.as; b.scratchData.deviceAddress = (g.scratch.addr + vk.scratchAlign - 1) / vk.scratchAlign * vk.scratchAlign;
-        bi.push_back(b); rg.push_back({g.nt, 0, 0, 0});
+        bi.push_back(b); rg.push_back({g.nt, 0, 0, 0}); need.push_back(g.need); most = mmax(most, g.need);
         g.built = true; g.dirty = false;
     }
     if (!bi.empty()) {
         barrierAll(cb);
         std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> rp; for (auto& r : rg) rp.push_back(&r);
-        vkCmdBuildAccelerationStructuresKHR(cb, (u32)bi.size(), bi.data(), rp.data());
+        if (!thrift) vkCmdBuildAccelerationStructuresKHR(cb, (u32)bi.size(), bi.data(), rp.data());
+        else {                                              // 暫存共用一塊：塞得下的一起建，塞不下的等前面建完
+            if (scratch_.size < most + vk.scratchAlign) { vk.free(scratch_); scratch_ = vk.buffer(most + vk.scratchAlign, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_GPU); } const VkDeviceAddress sa = (scratch_.addr + vk.scratchAlign - 1) / vk.scratchAlign * vk.scratchAlign;
+            for (size_t k = 0, e; k < bi.size(); k = e) { VkDeviceSize u = 0; for (e = k; e < bi.size() && u + need[e] <= most; e++) bi[e].scratchData.deviceAddress = sa + u, u += need[e]; if (k) barrierAll(cb); vkCmdBuildAccelerationStructuresKHR(cb, (u32)(e - k), &bi[k], &rp[k]); }
+        }
         barrierAll(cb);
     }
     if (changed || !bi.empty() || grown) {
         GInst* gi = (GInst*)insts_[slot_].map; auto* ti = (VkAccelerationStructureInstanceKHR*)tinst_[slot_].map;
         parallelFor(n, [&](size_t i) {
             const RInst& r = insts[i]; const GMesh& g = gm_[(size_t)r.mesh];
-            GInst q; q.pos = g.pos.addr; q.prev = g.dynamic && !still ? g.pos2.addr : g.pos.addr; q.attr = g.attr.addr; q.idx = g.idx.addr; q.rest = g.rest.size ? g.rest.addr : g.pos.addr; q.pad8 = 0; q.matBase = r.matBase; q.seed = r.seed; q.flags = g.dynamic && g.rest.size; q.pad = 0; q.tint = Vec4(r.tint, 1);
+            GInst q; q.pos = g.pos.addr; q.prev = g.pos2 && !still ? g.pos2.addr : g.pos.addr; q.attr = g.attr.addr; q.idx = g.idx.addr; q.rest = g.rest.size ? g.rest.addr : g.pos.addr; q.pad8 = 0; q.matBase = r.matBase; q.seed = r.seed; q.flags = g.dynamic && g.rest.size; q.pad = 0; q.tint = Vec4(r.tint, 1);
             memcpy(&q.p0, r.prev.m, 48);
             gi[i] = q;
             VkAccelerationStructureInstanceKHR t{}; memcpy(t.transform.matrix, r.xf.m, 48); t.instanceCustomIndex = (u32)i & 0xffffff; t.mask = r.mask; t.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR; t.accelerationStructureReference = g.asAddr;
@@ -650,7 +655,7 @@ void Renderer::traceSliced(int s0, int count, bool clear) {
     }
     lane.drain(); stats.msTrace = (nowSec() - t0) * 1e3;
 }
-void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o) {
+void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o, size_t first) {
     const size_t N = pts.size(); out.assign(N, BakeLight()); if (!N) return; static_assert(sizeof(BakePoint) == 32);
     if (!bake_) bake_ = vk.soft ? pipeline(SPV_bake_soft, sizeof SPV_bake_soft) : pipeline(SPV_bake, sizeof SPV_bake);
     if (!w_) resize(16, 16);
@@ -660,7 +665,7 @@ void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<
     memcpy(in.map, pts.data(), N * 32);
     const u32 set = (u32)slot_; { VkCommandBuffer cb = cmd(); vk.submit(cb, fence_[slot_] = (vkResetFences(vk.dev, 1, &fence_[slot_]), fence_[slot_])); recording_ = false; inflight_[slot_] = true; wait(); }      // 先把加速結構建好
     auto run = [&](VkCommandBuffer cb, size_t a, size_t k, int s, int ns) {                 // 第 a 點起的 k 點，各算第 s 條起的 ns 條
-        struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr, acc.addr, (u32)a, (u32)k, (u32)s, (u32)mmin(ns, samples - s)};
+        struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr - (u64)first * 32, acc.addr - (u64)first * 80, (u32)(first + a), (u32)k, (u32)s, (u32)mmin(ns, samples - s)};      // 著色器用全部裡面的編號，所以位址往前退
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1);
     };
     if (vk.sliceMs > 0) {                                                               // 幾點一段照量到的時間調整，不影響結果；每段幾條要固定，加起來的順序才會每次都一樣

@@ -39,7 +39,6 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 ./build/img2movie person film.json 阿明 --show body,face     # 只看這兩張；還有 mood（常用表情）、basic（68 個基本表情）、none（只印數字）
 ./build/img2movie person film.json 阿明 --bare               # 先拿掉帽子再看
 ./build/img2movie person '{"make":"human","seed":7,"height":1.75}' --show face      # 不用影片檔，直接試一段 JSON
-./build/img2movie person '{"make":"human"}' --show faces     # 16 張預設臉排在一起（正面和斜面），挑臉用
 ./build/img2movie person film.json 阿明 --ref 圖.jpg --box 1040,330,320,760 --turn -38   # 和照片裡的人並排
 ```
 
@@ -100,7 +99,9 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 
 ## 臉：先挑一張（`face.from`）
 
-內建 16 張臉（都是生成的虛構人物）：`man-1`–`4`、`woman-1`–`4`、`boy-1`／`2`、`girl-1`／`2`、`oldman-1`／`2`、`oldwoman-1`／`2`，用 `person … --show faces` 看樣子。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+內建 16 張臉（都是生成的虛構人物），名字寫在圖上。**先挑一張接近的，再用公分數補差別**，比從零開始寫尺寸快，也好看得多。
+
+![16 張預設臉](faces.jpg)
 
 ```jsonc
 "face": { "from": "woman-1" }
@@ -151,7 +152,7 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 
 ## 換零件、戴東西：`hide` 和 `parts`
 
-動物頭、角、尾巴、機械手、眼鏡、領結、項鍊：做一個模型，用 `"parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104] } ]` 裝到骨頭上，跟著身體動。寫法、每個點在哪裡、拿掉原來的頭或手：[`parts.md`](parts.md)。
+眼鏡、領結、珍珠項鍊直接抄 `examples/outfits` 的模型和位置。動物頭、角、尾巴、機械手：做一個模型，用 `"parts": [ { "model": "領結", "on": "Chest", "at": [0, 0.246, 0.104] } ]` 裝到骨頭上，跟著身體動。寫法、每個點在哪裡、拿掉原來的頭或手：[`parts.md`](parts.md)。
 
 ## 頭髮、皮膚、眼睛
 
@@ -168,10 +169,14 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 | 大波浪 | `"hairStyle": "long", "hairLength": 0.5, "hairVolume": 1.3, "hairWave": 0.022, "hairWaveLength": 0.14` |
 | 馬尾、包頭、光頭 | `"hairStyle": "ponytail"`、`"bun"`、`"none"` |
 
+![照上表的次序：平頭、旁分、亂的短髮、短捲髮、齊耳；長直髮、大波浪、馬尾、包頭、旁分（往另一邊）](hair.jpg)
+
+上排：平頭、旁分、亂的短髮、短捲髮、齊耳。下排：長直髮、大波浪、馬尾、包頭、旁分往另一邊（`hairPart` 寫負的）。
+
 - `hairLength`（公尺，0–1.5）、`hairVolume`（蓬度 0–4，1 是一般）、`hairWave` 和 `hairWaveLength`（捲的幅度、一個波多長，公尺）、`hairFrizz`（每根亂翹幾公尺，0–0.1：0.002 很順、0.004 自然、0.012 剛睡醒）。
 - `hairPart`：分線離中間幾公尺（−0.1–0.1）。短髮是往哪邊撥：**負的往他自己的右邊**（正面看是畫面左邊），正的往左邊。
 - `fringe`：瀏海 0–1，短髮和齊耳才有，1 蓋到眉毛上緣（小孩預設就有，大人預設 0）。`hairline`：髮際線往上幾公分，正的＝額頭高。
-- `beard`：鬍子長度，公尺（0.004 鬍渣、0.03 短鬍、0.05 長鬍），哪一種髮型都能配；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面；0.015 到嘴角，0.03 往下垂過嘴角）、goatee（嘴唇上面和下巴）；`beardColor`。
+- `beard`：鬍子長度，公尺（0.01 短鬍、0.03、0.05 長鬍），哪一種髮型都能配。寫得再短也是一整片濃的；只要一點鬍渣就不要寫，臉挑 `man-4`（下巴本來就帶青）；`beardStyle`：full（落腮，預設）、mustache（只有嘴唇上面；0.015 到嘴角，0.03 往下垂過嘴角）、goatee（嘴唇上面和下巴）；`beardColor`。
 - 顏色：`skinTone`、`blush`、`lips`、`eyeColor`、`hairColor`、`browColor`。眉毛和睫毛會自動比頭髮深（白髮、金髮也看得到），要別的顏色才寫 `browColor`。
 - 顏色用 `palette 圖.jpg --at "x,y"` 從照片取，挑中間調，不要取反光或陰影。
 
@@ -201,7 +206,7 @@ description: 用 img2movie 從照片或文字描述做出一個人（大人、�
 "gaze": [{ "t": 0, "at": "小美.head" }, { "t": 3, "at": [0, 1.6, 4], "over": 0.6 }]      // t 一樣是看到的時間；over 沒寫是 1.1
 ```
 
-- 常用：smile、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic` 看樣子，`img2movie list expressions` 印全名），例如張嘴喘氣是 `jaw_drop` 0.2–0.4。
+- 常用：smile（0.7 以上看一眼嘴角，老人的牙齒可能露出一塊）、laugh、surprise、angry、sad、fear、disgust、doubt、kiss、blink。名字後加 `.L`／`.R` 只動一邊。另有 68 個基本表情（`--show basic` 看樣子，`img2movie list expressions` 印全名），例如張嘴喘氣是 `jaw_drop` 0.2–0.4。
 - 自然的強度是 0.2–0.6；1.0 是舞台劇。`expression` 整個沒寫，會帶一點點笑意（0.12）；真的要面無表情就寫 `"expression": {}`。
 - `gaze` 可以看人、馬、別人或自己的手（`"小美.hand.R"`）、手上拿的東西（`"杯子"`）、世界上的一點（`{ "world": [x, y, z] }`；照時間換的時候和 `t` 寫在一起：`{ "t": 3, "world": [x, y, z] }`）。目標繞到**背後**時，頭會慢慢放掉、看回前面，`check` 會提醒；要他回頭，先轉身。
 - 眨眼、細微的眼動、頭跟著視線轉都是自動的；`"blink": false` 關掉。拍靜態圖剛好閉眼時，換一個 `t`；結尾的特寫就關掉，在 `expression` 裡自己寫 `blink`。

@@ -20,7 +20,7 @@ void level(const Skeleton& sk, Raw& r, int i0, int i1) {
     std::sort(v.begin(), v.end()); const f32 m = v[v.size() / 2], swing = v[v.size() * 9 / 10] - v[v.size() / 10], want = m > 3 ? 3 : m < -6 && swing < 8 ? -6 : m, d = (want - m) * DEG; if (fabsf(d) < 0.01f) return;
     for (int t = 0; t < r.n; t++) { const Xf* a = &w[(size_t)t * 30]; const Vec3 ax = rot(qy(yawOf(a[HB_CHEST].q)), Vec3(1, 0, 0)); Quat up = a[sk.b[HB_NECK1].parent].q; for (auto& e : {std::pair<int, f32>{HB_NECK1, 0.25f}, {HB_NECK2, 0.60f}, {HB_HEAD, 1.0f}}) { const Quat q = norm(qaxis(ax, d * e.second) * a[e.first].q); Quat& o = r.q[(size_t)(t * 30 + e.first)]; const Quat l = norm(conj(up) * q); o = dot(l, o) < 0 ? Quat(-l.x, -l.y, -l.z, -l.w) : l; up = q; } }
 }
-struct Seg { Raw raw; f32 t = 0, from = 0, to = 0, speed = 1, blend = 0.35f; bool loop = false, placed = false; Vec3 at; f32 turn = 0; Xf al; Vec3 o; f32 y0 = 0, lift = 0; };
+struct Seg { Raw raw; f32 t = 0, from = 0, to = 0, speed = 1, blend = 0.35f; bool loop = false, placed = false, turned = false, arrive = false; Vec3 at; f32 turn = 0; Xf al; Vec3 o; f32 y0 = 0, lift = 0; };
 }  // namespace
 
 std::string motionDir(const std::string& dir, const std::string& name) { std::string a = joinPath(dir, name); if (fileExists(joinPath(a, "root_positions.f32"))) return a; std::string b = joinPath(joinPath(I2M_ROOT, "assets/motion"), name); return fileExists(joinPath(b, "root_positions.f32")) ? b : a; }
@@ -44,14 +44,18 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
     if (j.has("motion")) {
         std::vector<Seg> S; auto one = [&](const Json& m, const std::string& at) {
             Seg s; std::string name = m.isStr() ? m.str() : m.str("clip", ""), err; if (!readRaw(motionDir(w.dir, name), s.raw, &err)) { c.error(at, err); return; } f32 L = (s.raw.n - 1) / 30.0f; s.to = L;
-            if (m.isObj()) { s.t = m.f("t", 0); s.from = mclamp(m.f("from", 0), 0.0f, L); s.to = mclamp(m.f("to", L), s.from + 0.02f, L); s.speed = mmax(0.01f, m.f("speed", 1)); s.blend = mmax(0.0f, m.f("blend", 0.35f)); s.loop = m.boolean("loop", false); s.lift = m.f("lift", 0) / sc; if (m.has("at") || m.has("turn")) { s.placed = true; Vec3 v = m["at"].size() == 2 ? Vec3(m["at"][0].f(), 0, m["at"][1].f()) : m["at"].vec3(Vec3()); s.at = Vec3(v.x, v.y, -v.z) * (1 / sc); s.turn = m.f("turn", 0) * DEG; } m.str("note", ""); }
+            if (m.isObj()) { s.t = m.f("t", 0); s.from = mclamp(m.f("from", 0), 0.0f, L); s.to = mclamp(m.f("to", L), s.from + 0.02f, L); s.speed = mmax(0.01f, m.f("speed", 1)); s.blend = mmax(0.0f, m.f("blend", 0.35f)); s.loop = m.boolean("loop", false); s.lift = m.f("lift", 0) / sc; s.arrive = m.boolean("arrive", false); s.turned = m.has("turn"); if (s.arrive && !S.empty() && !m.has("at")) c.error(at + ".arrive", "第二段以後要一起寫 at：走到哪裡停");
+                if (m.has("at") || s.turned) { s.placed = m.has("at"); Vec3 v = m["at"].size() == 2 ? Vec3(m["at"][0].f(), 0, m["at"][1].f()) : m["at"].vec3(Vec3()); s.at = Vec3(v.x, v.y, -v.z) * (1 / sc); s.turn = m.f("turn", 0) * DEG; } m.str("note", ""); }
             int i0 = mclamp((int)(s.from * 30), 0, s.raw.n - 1); level(sk, s.raw, i0, mclamp((int)(s.to * 30), i0, s.raw.n - 1)); s.o = xz(s.raw.root[(size_t)i0]) * LR; s.y0 = yawOf(s.raw.q[(size_t)i0 * 30]);
             {   // 走路的片段本來就有一點歪（走 8 公尺偏 40 公分）：照「起點到停下的地方」擺正，停的地方才會在正前方。本來就要轉彎的不動
-                const Vec3 v = xz(s.raw.root[(size_t)mclamp((int)(s.to * 30), i0, s.raw.n - 1)] - s.raw.root[(size_t)i0]); f32 d = atan2f(-v.x, -v.z) - s.y0; d -= TAU * roundf(d / TAU); if (len(v) > 1.2f && fabsf(d) < 12 * DEG) s.y0 += d;
+                // 走路時骨盆左右扭十幾度：和「整段平均面向哪裡」比，不是和開始的那一格比
+                const int i1 = mclamp((int)(s.to * 30), i0, s.raw.n - 1); const Vec3 v = xz(s.raw.root[(size_t)i1] - s.raw.root[(size_t)i0]); const f32 dir = atan2f(-v.x, -v.z); f32 m = 0; for (int i = i0; i <= i1; i++) { const f32 e = yawOf(s.raw.q[(size_t)i * 30]) - dir; m += e - TAU * roundf(e / TAU); } if (len(v) > 0.4f && fabsf(m / (f32)(i1 - i0 + 1)) < 15 * DEG) s.y0 = dir;
             }
             // 地面：腳趾慢下來的時候應該剛好踩在地上
             for (auto& r : s.raw.root) r = r * LR; std::vector<f32> hs; Xf a[30], b[30]; for (int t = 1; t < s.raw.n; t++) { fk(sk, s.raw.root[(size_t)t - 1], &s.raw.q[(size_t)(t - 1) * 30], a); fk(sk, s.raw.root[(size_t)t], &s.raw.q[(size_t)t * 30], b); for (int z : {HB_TOEL, HB_TOER}) if (dist(a[z].p, b[z].p) * 30 < 0.25f) hs.push_back(b[z].p.y); }
-            f32 up = G; if (hs.size() > 8) { std::nth_element(hs.begin(), hs.begin() + (long)(hs.size() / 8), hs.end()); up = mclamp(TOE - hs[hs.size() / 8], -0.15f, 0.15f); } for (auto& r : s.raw.root) r.y += up + s.lift; S.push_back(std::move(s));
+            f32 up = G; if (hs.size() > 8) { std::nth_element(hs.begin(), hs.begin() + (long)(hs.size() / 8), hs.end()); up = mclamp(TOE - hs[hs.size() / 8], -0.15f, 0.15f); } for (auto& r : s.raw.root) r.y += up + s.lift;
+            if (s.arrive) s.at -= rot(qy(s.turn - s.y0), xz(s.raw.root[(size_t)mclamp((int)(s.to * 30), i0, s.raw.n - 1)]) - s.o);      // at 是走完停下來的地方：往回推出發點
+            S.push_back(std::move(s));
         };
         if (j["motion"].isArr()) for (size_t i = 0; i < j["motion"].size(); i++) one(j["motion"][i], where + strf(".motion[%zu]", i)); else one(j["motion"], where + ".motion"); if (c.errors.size() != bad) return false; if (S.empty()) { c.error(where + ".motion", "沒有任何片段"); return false; }
         std::stable_sort(S.begin(), S.end(), [](const Seg& a, const Seg& b) { return a.t < b.t; });
@@ -63,7 +67,8 @@ bool Take::load(GenCtx& c, const Json& j, const World& w, const Skeleton& sk, co
         // 兩隻腳的腳趾在哪裡；回傳哪一隻踩穩了（1：左、2：右；沒踩穩＝還在走、在空中）
         auto feet = [&](const Seg& s, f32 t, Vec3* o) { Vec3 h; Quat q[30]; Xf a[30], b[30]; sample(s, t, h, q); fk(sk, h, q, a); sample(s, t + 0.1f, h, q); fk(sk, h, q, b); int on = 0; for (int m = 0; m < 2; m++) { const int z = m ? HB_TOER : HB_TOEL; o[m] = a[z].p; if (a[z].p.y < s.al.p.y + TOE + 0.06f && dist(a[z].p, b[z].p) < 0.03f) on |= 1 << m; } return on; };
         for (size_t i = 1; i < S.size(); i++) {
-            Seg &s = S[i], &p = S[i - 1]; if (s.placed) { s.al = Xf(s.at, qy(s.turn)); continue; } Vec3 h; Quat q[30]; sample(p, s.t, h, q); s.al = Xf(xz(h) + Vec3(0, p.al.p.y, 0), qy(yawOf(q[0])));      // 接著上一段結束的地方與方向繼續
+            Seg &s = S[i], &p = S[i - 1]; if (s.placed) { s.al = Xf(s.at, qy(s.turn)); continue; } Vec3 h; Quat q[30]; sample(p, s.t, h, q); const f32 was0 = yawOf(q[0]); f32 dy = s.turn - was0; dy -= TAU * roundf(dy / TAU); s.al = Xf(xz(h) + Vec3(0, p.al.p.y, 0), qy(s.turned ? s.turn : was0));      // 接著上一段結束的地方與方向繼續；只寫 turn 就在原地轉過去
+            if (s.turned && s.blend == 0.35f) s.blend = mclamp(0.35f + fabsf(dy) * 0.32f, 0.35f, 1.2f);
             // 兩段的腳常常站在不一樣的地方（走路停下來是一前一後，發呆是併著的）。直接混合，腳會貼著地滑過去。
             // 真人是一隻腳不動，另一隻抬起來跨過去：位置差比較少的那隻對齊（整個人跟著挪幾公分），另一隻在混合的時候跨一小步
             // 下一段馬上要走的話，只有踩著的那隻要對齊，另一隻本來就會抬起來

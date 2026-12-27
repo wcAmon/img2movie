@@ -34,8 +34,8 @@ function place(w, s, d) {
 export async function openScene(id) {
   const parts = [], cams = [], cam = (m) => { if (m.t === "cam") cams.push([m.k, JSON.parse(m.j)]); }; let many = 0, bad = 0;
   for (let from = 0, of = 1; from < of;) {
-    let no = ""; await ask({ op: "open", id, from }, (m) => { if (m.t === "no") no = m.why; else if (m.t === "list") { parts[m.k] = m.d; of = m.of; from = m.k + 1; } else if (m.t === "cams") many = m.n; else if (m.t === "d") early(m); else cam(m); }, true);
-    if (no === "NONE") throw new Error("這個場景已經不在了"); if (no) { if (++bad > 3) throw new Error("房間的程式出了點問題，等一下再試"); await new Promise((r) => setTimeout(r, 400 * bad)); }
+    let no = ""; const was = from; await ask({ op: "open", id, from }, (m) => { if (m.t === "no") no = m.why; else if (m.t === "list") { parts[m.k] = m.d; of = m.of; from = m.k + 1; } else if (m.t === "cams") many = m.n; else if (m.t === "d") early(m); else cam(m); }, true);
+    if (no === "NONE") throw new Error("這個場景已經不在了"); if (no || from === was) { if (++bad > 3) throw new Error("房間的程式出了點問題，等一下再試"); await new Promise((r) => setTimeout(r, 400 * bad)); }
   }
   for (let from = 0; many && from >= 0;) { const a = await ask({ op: "cams", id, from }, cam, true); from = a.t === "ok" && a.more > from ? a.more : -1; } return { list: JSON.parse(parts.join("")), cams };
 }

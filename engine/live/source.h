@@ -23,6 +23,7 @@ inline f32 liveGrassAO(f32 h) { return 0.75f + 0.35f * msat(h * 3.3f); }      //
 enum LiveCode : u8 { LC_WEAR, LC_GRAIN, LC_FLAT, LC_LEAF, LC_FUR };
 inline LiveCode liveCode(u32 kind) { return kind == 16 ? LC_GRAIN : kind == 9 || kind == 12 ? LC_FLAT : kind == 4 || kind == 5 ? LC_LEAF : kind == 7 || kind == 8 ? LC_FUR : LC_WEAR; }
 inline bool liveClear(u32 kind) { return kind >= 18 && kind <= 20; }          // 玻璃、水、發光體：不擋光，另外放一份
+inline bool liveStop(u32 kind) { return !(kind == 4 || kind == 5 || kind == 7 || kind == 15 || kind == 19 || kind == 20); }      // 擋得住鏡頭的：葉子、草、毛髮、花瓣撥得開，水和光穿得過；玻璃和走路的時候一樣會擋
 // 用哪一個程式畫（web/live/glsl/solid.frag.glsl 的 KIND）：算法接近的放一起。m：材質總表的一筆（24 個數）
 inline u32 liveGroup(u32 kind, const f32* m) {
     switch (kind) {

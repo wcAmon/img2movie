@@ -21,6 +21,6 @@
 ## 做出來的東西
 
 - `film.json`：影片本身。`motion/run-jump-rest/`：自己寫的動作（282 格、每秒 30 格）。
-- 改動作：改 `tools/make_motion.py` 的數字 → `python3 films/runner/tools/make_motion.py`（2 秒）→ 它會印矮牆該放在起點前面幾公尺、停在幾公尺；`tools/motion.json` 有同樣的數字。人的 `at` 和矮牆的位置要跟著改。
+- 改動作：改 `tools/make_motion.py` 的數字 → `python3 examples/runner/tools/make_motion.py`（2 秒）→ 它會印矮牆該放在起點前面幾公尺、停在幾公尺（標準身材的數字）。這個人的鞋尖在哪裡，用 `./build/img2movie check examples/runner/film.json --at "2.1"` 量；人的 `at` 和矮牆的位置要跟著改。
 - 起跳 1.87 秒、落地 2.40、開始彎腰 4.00、手撐好 4.90、開始起身 6.60、站直 7.53。鏡頭、視線、表情都是照這幾個時間排的。
 - 圖裡沒有、自己想的：整個廣場、背面（頭髮後面、鞋後跟、後領的滾邊）、四周的房子和樹。
