@@ -68,7 +68,7 @@ bool People::pose(f64 t, bool jump) {
 }
 bool People::turn(int k) { bool ch = false; all_ = k > 0; for (auto& h : hairs) for (Lock& l : h.locks) { const int a = l.n < l.max ? (int)((i64)k * l.n % l.max) : 0; if (a != l.from) { l.from = a; ch = true; } } return ch; }      // 疊起來就等於擲好的全部都畫了（少少幾根加寬的，看起來像稻草）
 void People::light(Prog* p) {
-    if (litAt_ == t_) return; litAt_ = t_; to(litF_); state(ST_COLOR); bind(tGlow, glow_); p->use().set(uGN, gk_, gr_, CAST_GLOW, 0);
+    if (litAt_ == t_) return; litAt_ = t_; over(litF_); bind(tGlow, glow_); p->use().set(uGN, gk_, gr_, CAST_GLOW, 0);
     if (gk_) { std::vector<f32> v(C.glows * 3 + 1); C.light((f32)t_, v.data()); Gl_.assign((size_t)gk_, Vec4()); for (u32 k = 0; k < C.glows; k++) Gl_[k] = Vec4(v[k * 3], v[k * 3 + 1], v[k * 3 + 2], 0); if (p->loc[uGlow]) gl_uniform4fv(p->loc[uGlow], &Gl_[0].x, gk_ * 4); } full();
 }
 void People::hair(Prog* p, const Hair& h) { p->set(uH0, h.pts, h.segs, h.per, h.row).set(uH1, h.guide, h.root, h.at, h.bone); }
