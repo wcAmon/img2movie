@@ -193,6 +193,18 @@ static void lookIn(Surf& s, const CastFace& f, const std::vector<Vec3>& p, Vec3 
     std::vector<u32> up2(n); for (u32 v = 0; v < n; v++) up2[v] = v; const std::vector<u32> rep = weldIds(M.p); auto top = [&](u32 v) { v = rep[v]; while (up2[v] != v) v = up2[v] = up2[up2[v]]; return v; }; for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (s.kind(M.aux[t[0]] & 255) == K_SKIN) for (int e = 1; e < 3; e++) { const u32 a = top(t[0]), b = top(t[e]); up2[a] = b; } }
     const u32 lip = top((u32)f.up); for (u32 v = 0; v < n; v++) { if (!in[v]) continue; if (s.kind(M.aux[v] & 255) == K_SKIN && wetIn(M.aux[v], M.p[v], rest) && top(v) == lip) now[v] = mmax(now[v], 0.02f); if (now[v] <= s.vis[v]) continue; s.imp[v] *= mclamp(now[v] * 6, 0.05f, 1.0f) / mclamp(s.vis[v] * 6, 0.05f, 1.0f); s.vis[v] = now[v]; }
 }
+// 嘴唇後面幾公釐，影子圖分不出來，張開嘴時直射的光會整個照進去，舌頭就像一片粉紅色擋在牙齒前面；影片裡它在影子裡，幾乎全黑。照離嘴唇多深把顏色收暗（對照影片定的）：
+// 上排門牙剩六成，越裡面越暗；下排在下唇後面，再暗一半；舌頭、牙齦、口腔的內壁過了半公分只剩百分之幾。嘴唇內側（閉著時從外面看不到的，在靜止的樣子上打線量）跟著口腔暗，不然大片的三角形會從唇色一路暗過去，嘴裡一片暗紅
+static void dimIn(Mesh& R, const std::vector<u8>& kind, Vec3 mouth, bool gape) {
+    Bvh B; if (gape) { std::vector<u32> I; for (size_t i = 0; i < R.idx.size(); i += 3) if (kind[R.idx[i]] != K_HAIR && dist(R.p[R.idx[i]], mouth) < 0.09f) I.insert(I.end(), &R.idx[i], &R.idx[i] + 3); B.build(R.p, I); }
+    for (size_t v = 0; v < R.p.size(); v++) {
+        const u32 x = R.aux[v]; const Vec3 in = R.p[v] - mouth; const f32 d = len(in), z = in.z; const bool tooth = kind[v] == K_PLAIN && d < 0.06f, wet = kind[v] == K_SKIN && x >> 24 > 127 && (x >> 16 & 255) < 102 && d < 0.09f && in.y < 0.035f; f32 k = 1;      // 喉嚨口離嘴五、六公分；眼角也是濕的，但是在嘴上面四公分以外
+        if (tooth) k = mlerp(0.6f, 0.08f, msmooth(0.007f, 0.026f, z)) * mlerp(1.0f, 0.45f, msmooth(-0.0015f, -0.0035f, in.y));
+        else if (wet) k = mlerp(0.4f, 0.05f, msmooth(0.0005f, 0.005f, z)) * mlerp(1.0f, 0.4f, msmooth(0.014f, 0.030f, z));
+        else if (gape && kind[v] == K_SKIN && (x >> 16 & 255) >= 102 && d < 0.035f) { int out = 0; for (u32 e = 0; e < 32; e++) { const u32 h = hash3((u32)v, e, 57); const f32 c = 1 - 2 * hashf(h), r = sqrtf(mmax(0.0f, 1 - c * c)), a = hashf(hash32(h + 1)) * TAU; out += !B.ray(R.p[v] + R.n[v] * 0.0006f, norm(Vec3(r * cosf(a), c, r * sinf(a)) * 0.9f + Vec3(0, 0, -1)), 0.1f).ok(); } k = mlerp(0.1f, 1.0f, msmooth(0.0f, 0.2f, (f32)out / 32)); }
+        if (k >= 1) continue; u32 c = R.c[v] & 0xff000000u; for (int e = 0; e < 3; e++) c |= (u32)(linToSrgb(srgbToLin((f32)(R.c[v] >> (e * 8) & 255) / 255) * k) * 255 + 0.5f) << (e * 8); R.c[v] = c;
+    }
+}
 typedef std::function<void(Surf&, Vec3*, Vec3*)> PutFn;                       // 這一塊現在的每個頂點在哪裡（、法線）
 struct Rig { Renderer R; Stage St; RenderOpt ro; };                           // 追光用的：和影片同一個算圖器、同一套路徑追蹤
 struct Near { std::vector<u32> at, to; };                                     // 每個頂點隔壁有誰
@@ -551,12 +563,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
             for (auto& h : hair) { auto T = [&](u32 v) { return (M.aux[v] >> 8) & 255; }; auto& V2 = h.second; std::sort(V2.begin(), V2.end(), [&](u32 a, u32 b) { return T(a) != T(b) ? T(a) < T(b) : a < b; }); if (V2.size() < 3) continue; const u32 a = V2[0], b = V2[1], e = V2.back(); std::vector<u32> k{a, b}; u32 was = 0; for (int want : {85, 170}) { u32 m = 0; for (u32 v = 2; v + 1 < (u32)V2.size(); v++) if (T(V2[v]) == T(V2[v + 1]) && T(V2[v]) > was && T(V2[v]) < 250 && (!m || abs((int)T(V2[v]) - want) < abs((int)T(V2[m]) - want))) m = v; if (m && abs((int)T(V2[m]) - want) < 60) { k.push_back(V2[m]); k.push_back(V2[m + 1]); was = T(V2[m]); } } k.push_back(e);
                 const u32 b0 = (u32)R.p.size(); for (u32 v : k) { R.p.push_back(P0[v]); R.n.push_back(M.n[v]); R.c.push_back(M.c[v]); R.aux.push_back(M.aux[v]); R.uv.push_back(M.uv[v]); s.src.push_back({{v, v, v}, {1, 0, 0}}); for (int e2 = 0; e2 < JIT; e2++) s.jit.push_back(s.src.back()); } const u32 n2 = (u32)k.size() / 2; for (u32 i = 0; i < n2; i++) s.twin.push_back({b0 + i * 2, b0 + i * 2 + 1}); for (u32 i = 0; i + 1 < n2; i++) { const u32 z = b0 + i * 2; R.tri(z, z + 1, z + 3); R.tri(z, z + 3, z + 2); } R.tri(b0 + n2 * 2 - 2, b0 + n2 * 2 - 1, b0 + n2 * 2); }
         }
-        // 嘴唇後面幾公釐，影子圖分不出來，張開嘴時直射的光會整個照進去，舌頭就像一片粉紅色擋在牙齒前面；影片裡它在影子裡，幾乎全黑。照離嘴唇多深把顏色收暗（對照影片定的）：
-        // 上排門牙照舊，越裡面越暗；下排在下唇後面，再暗一半；舌頭、牙齦、口腔的內壁過了一公分只剩百分之幾。認嘴裡的方法和網頁一樣（cast.frag.glsl）：濕的、又不是嘴唇
-        if (bite.any) for (size_t v = 0; v < R.p.size(); v++) {
-            const u32 x = R.aux[v], kd = s.kind(x & 255); const Vec3 in = R.p[v] - bite.mouth; const f32 d = len(in), z = in.z; const bool tooth = kd == K_PLAIN && d < 0.06f; if (!tooth && !(kd == K_SKIN && x >> 24 > 127 && (x >> 16 & 255) < 102 && d < 0.05f)) continue;
-            const f32 k = tooth ? mlerp(1.0f, 0.12f, msmooth(0.007f, 0.026f, z)) * mlerp(1.0f, 0.45f, msmooth(-0.0015f, -0.0035f, in.y)) : mlerp(1.0f, 0.07f, msmooth(0.002f, 0.010f, z)) * mlerp(1.0f, 0.4f, msmooth(0.014f, 0.030f, z));
-            u32 c = R.c[v] & 0xff000000u; for (int e = 0; e < 3; e++) c |= (u32)(linToSrgb(srgbToLin(U(R.c[v], e * 8)) * k) * 255 + 0.5f) << (e * 8); R.c[v] = c; }
+        if (bite.any) { std::vector<u8> kd(R.p.size()); for (size_t v = 0; v < kd.size(); v++) kd[v] = (u8)s.kind(R.aux[v] & 255); dimIn(R, kd, bite.mouth, s.gape); }
     };
     // 減面的帳本一個頂點要一千多個位元組，一個人就要好幾百 MB：從大的開始，記憶體夠才多一塊一起做。要用的姿勢（主要的樣子、另外四個）那時候才擺
     { const f64 ROOM = 1.5e9; std::vector<f64> need(S.size(), 0); parallelFor(S.size(), [&](size_t i) { const Surf& s = S[i]; const Mesh& M = s.mesh(); std::vector<u8> on(M.p.size(), 0); size_t v = 0, t = 0; for (size_t q = 0; q < M.idx.size(); q += 3) { const u32* c = &M.idx[q]; if (s.vis[c[0]] <= 0 && s.vis[c[1]] <= 0 && s.vis[c[2]] <= 0) continue; t++; for (int e = 0; e < 3; e++) if (!on[c[e]]) on[c[e]] = 1, v++; } need[i] = (f64)v * 1250 + (f64)t * 150 + (f64)M.p.size() * 150; }, 1);

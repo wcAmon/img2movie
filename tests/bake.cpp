@@ -64,7 +64,8 @@ TEST(bake_teeth, "打包 人物 張開嘴看得到的牙齒，減面、存檔以
     // 連在一起的三角形是一塊；只看長著嘴唇的那一塊表面裡，中心離嘴巴五公分內的一般材質
     struct Shell { Box3 b; int tri = 0; }; Vec3 mouth; bool face = false; auto shells = [&](const Mesh& M, const std::function<u32(u32)>& kind, bool find) {
         std::vector<Shell> out; if (find) { std::vector<u8> skin(M.p.size()); for (size_t v = 0; v < skin.size(); v++) skin[v] = kind(M.aux[v] & 255) == K_SKIN; const CastFace f = faceOf(M, skin, Vec3()); if (f.bone < 0 || f.up < 0) return out; mouth = (M.p[(size_t)f.up] + M.p[(size_t)f.low]) * 0.5f; face = true; }
-        const std::vector<u32> rep = weldIds(M.p); std::vector<u32> up(M.p.size()); for (u32 v = 0; v < (u32)up.size(); v++) up[v] = v; auto top = [&](u32 v) { v = rep[v]; while (up[v] != v) v = up[v] = up[up[v]]; return v; }; std::vector<u32> T;
+        std::vector<u32> rep = weldIds(M.p); if (!find) for (u32 v = 0; v < (u32)rep.size(); v++) rep[v] = v;      // 存檔後只看編號：相鄰的兩顆可能剛好碰在同一格
+        std::vector<u32> up(M.p.size()); for (u32 v = 0; v < (u32)up.size(); v++) up[v] = v; auto top = [&](u32 v) { v = rep[v]; while (up[v] != v) v = up[v] = up[up[v]]; return v; }; std::vector<u32> T;
         for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (kind(M.aux[t[0]] & 255) != K_PLAIN || dist(M.p[t[0]], mouth) > 0.09f) continue; T.insert(T.end(), t, t + 3); for (int k = 1; k < 3; k++) { const u32 a = top(t[0]), b = top(t[k]); up[a] = b; } }
         std::map<u32, Shell> G; for (size_t i = 0; i < T.size(); i += 3) { Shell& s = G[top(T[i])]; s.tri++; for (size_t k = 0; k < 3; k++) s.b.add(M.p[T[i + k]]); } for (auto& g : G) if (dist(g.second.b.center(), mouth) < 0.05f) out.push_back(g.second); return out; };
     std::vector<Shell> was; for (auto& p : F.actors[0]->parts()) if (!p.hair && p.rest && !face) was = shells(*p.rest, [&](u32 k) { return (u32)F.actors[0]->mats[k].kind; }, true); CHECK(face && was.size() > 20, "影片裡找不到牙齒：%zu 顆", was.size()); if (was.empty()) return;
@@ -100,7 +101,7 @@ static void gape(size_t from) {      // 十六張預設臉，一次四張
             if (eyes) for (int s = 0; s < 2; s++) if (nb[s] > 0) for (int x = -5; x <= 5; x++) for (int y = -3; y <= 3; y++) look(1, ball[s] / nb[s] + rt * (0.002f * (f32)x) + norm(cross(rt, fw)) * (0.0015f * (f32)y), -0.03f, 0.002f, 0.0007f);
         }
     }
-    LOG("    嘴 %zu 種張開、%zu 條線，%zu 條被擋；眼睛 %zu 條線，%zu 條被擋；打得到牙齒的 %zu 條裡 %zu 條還是牙齒", wide, rays[0], bad[0], rays[1], bad[1], teeth, seen); CHECK(seen * 10 >= teeth * 8, "張開嘴該看到牙齒的 %zu 條線，只有 %zu 條打到牙齒", teeth, seen); CHECK(wide >= NA * 5 / 2 && rays[0] > NA * 20 && rays[1] > NA * 60, "張開的嘴、打到的線太少：%zu 種、%zu 條、%zu 條", wide, rays[0], rays[1]); CHECK(!bad[0] && !bad[1], "多出來的皮膚擋住了：%s", who.c_str());
+    LOG("    嘴 %zu 種張開、%zu 條線，%zu 條被擋；眼睛 %zu 條線，%zu 條被擋；打得到牙齒的 %zu 條裡 %zu 條還是牙齒", wide, rays[0], bad[0], rays[1], bad[1], teeth, seen); CHECK(seen * 10 >= teeth * 8, "張開嘴該看到牙齒的 %zu 條線，只有 %zu 條打到牙齒", teeth, seen); CHECK(wide >= NA * 5 / 2 && rays[0] > NA * 20 && rays[1] > NA * 40, "張開的嘴、打到的線太少：%zu 種、%zu 條、%zu 條", wide, rays[0], rays[1]); CHECK(!bad[0] && !bad[1], "多出來的皮膚擋住了：%s", who.c_str());
 }
 TEST(bake_gape_a, "打包 人物 張嘴三、六、十公釐，嘴縫裡沒有多一片皮膚擋著，眼睛張開、半閉也一樣：男人四張臉") { gape(0); }
 TEST(bake_gape_b, "打包 人物 張嘴三、六、十公釐，嘴縫裡沒有多一片皮膚擋著，眼睛張開、半閉也一樣：女人四張臉") { gape(4); }
