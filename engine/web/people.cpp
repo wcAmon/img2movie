@@ -79,7 +79,8 @@ void People::points(Prog* p, int most) {
     }
 }
 void People::begin() { bindArray(va_); bind(tBone, bone_[cur_]); bind(tMove, move_[cur_]); bind(tBone0, bone_[prev_]); bind(tMove0, move_[prev_]); bind(tLit, lit_); }
-void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); if (r.kind == 6) { const D3 &h = mids_[(size_t)p.actor], &n = necks_[(size_t)p.actor]; q->set(uHead, h.x, h.y, h.z).set(uNeck, n.x, n.y, n.z); } if (r.kind == 0 || r.kind == 6) { const Lips& l = lips_[(size_t)p.actor]; q->set(uMouth, l.at.x, l.at.y, l.at.z, l.part < 0 ? 2 : l.open); } gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
+void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[(size_t)p.actor]; q->use().set(uPart, p.first, p.moving, p.move, p.cloth).set(uMat, p.mat).set(uBack, p.back, w.p.x, w.p.z); if (r.kind == 6) { const D3 &h = mids_[(size_t)p.actor], &n = necks_[(size_t)p.actor]; q->set(uHead, h.x, h.y, h.z).set(uNeck, n.x, n.y, n.z); } if (r.kind == 0 || r.kind == 6) { const Lips& l = lips_[(size_t)p.actor]; q->set(uMouth, l.at.x, l.at.y, l.at.z, &p - parts.data() == l.part ? l.open : 2); }      // 嘴裡沒有光，只管長著嘴的那一塊：眼鏡的下緣離嘴巴也不到六公分，一起算的話會黑一段
+    gl_drawElements(GL_TRIANGLES, (int)r.n, GL_UNSIGNED_INT, r.at * 4); gCalls++; }
 void People::ribbon(Prog* p, const Hair& h, const Lock& l, int n, int step) { p->set(uH2, step, l.at, l.from, l.max); gl_drawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((h.segs + step - 1) / step + 1) * 2, n); gCalls++; }
 static void bare() { static u32 none = gl_createVertexArray(); bindArray(none); }      // 沒有頂點資料：每一點都從貼圖拿
 void People::strands(Prog* p) {

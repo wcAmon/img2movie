@@ -6,6 +6,7 @@
 #include "../engine/gen/font.h"
 #include "../engine/gen/model.h"
 #include "../engine/live/gather.h"
+#include "../engine/live/keep.h"
 #include "../engine/live/pack.h"
 #include "../engine/live/reduce.h"
 #include "../engine/scene/film.h"
@@ -65,6 +66,12 @@ TEST(text_fuzz, "字型檔被改壞：幾千次亂改，不能當掉、不能卡
         for (size_t k = 1 + rnd(12); k > 0; k--) { const size_t at = rnd(rnd(3) ? s.size() : mmin<size_t>(s.size(), 600)); switch (rnd(5)) { case 0: s[at] = (char)rnd(256); break; case 1: s[at] = (char)255; if (at + 1 < s.size()) s[at + 1] = (char)255; break; case 2: s[at] = 0; break; case 3: if (rnd(6) == 0) s.resize(at); break; default: { const size_t b = rnd(s.size()), l = mmin(rnd(40), s.size() - mmax(at, b)); if (l) memmove(&s[at], &s[b], l); } } if (s.empty()) return; }
         const FontRef f = Font::parse(s, 0); if (!f) return; read++; for (u32 q : {0x4Fu, 0x6Fu, 0x56DEu, 0x20BB7u, 0x41u, 0x67u}) { const u32 g = q == 0x41 ? (u32)rnd(70000) : f->glyph(q); (void)f->wide(g); (void)f->tall(g); Rings r; if (!f->outline(g, f->em * 0.002f, r)) continue; size_t c = 0; for (auto& v : r) c += v.size(); big = mmax<size_t>(big, c); if (c > 3000) continue; const Region a = region(r); if (!a.empty()) { drawn++; if (c < 300 && openEdges(mkPrism(a, 0, 1))) CHECK(false, "第 %zu 次：亂改出來的字有破面", n); } } }, 16);
     LOG("  %zu 種字型改 %zu 次：%zu 次還讀得出來、畫了 %zu 個字形、最多 %zu 點，%.1f 秒", seed.size(), N, read.load(), drawn.load(), big.load(), nowSec() - t0); CHECK(read > N / 20 && drawn > N / 20 && big <= 20001, "改壞之後 %zu 次讀得出來、%zu 個字形、最多 %zu 點", read.load(), drawn.load(), big.load());
+}
+// 字型是用 mmap 讀的，不經過 readFile：打包的快取看「這次讀過哪些檔案」看不到它
+TEST(text_keep, "打包 招牌的字型檔換了內容、檔名沒變：上次烘好的光不可以拿來用") {
+    const std::string d = tmpDir() + "/換字型", f = d + "/film.json", font = d + "/fonts/小.ttf"; std::filesystem::create_directories(d + "/fonts"); writeFile(f, R"({"title":"t","fps":12,"duration":1,"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,1,0],"fov":40}],"models":{"招牌":{"make":"shape","parts":[{"text":"O","size":0.5,"font":"小.ttf"}]}},"place":[{"model":"招牌","at":[0,1,0]}]})");
+    auto keep = [&](bool save) { FileLog log; Film G; G.only = {"nobody"}; CHECK(G.load(f), "影片檔讀不進來"); KeptScene K; const std::string k = keyScene(G, LiveSrc(), Box3{Vec3(-1, 0, -1), Vec3(1, 1, 1)}, WalkMap(), LiveGather()); if (save) keepSave(G, "scene", k, log, K); return save || keepLoad(G, "scene", k, log, K); };
+    writeFile(font, miniTtf()); keep(true); CHECK(keep(false), "什麼都沒改，上次的要拿得到"); writeFile(font, miniOtf()); CHECK(!keep(false), "字型換了，招牌的形狀不一樣了，卻還是拿到上次的光"); writeFile(font, miniTtf()); keep(true); CHECK(keep(false), "換回來重做一次，又拿得到");
 }
 TEST(text_shape, "shape 的 text：大小、位置、方向、直排、弧形、雕刻；少了字型或字要說清楚") {
     const std::string d = tmpDir() + "/字"; std::filesystem::create_directories(d + "/fonts"); writeFile(d + "/fonts/小.ttf", miniTtf()); writeFile(d + "/小.otf", miniOtf()); auto T = [&](const std::string& t, const char* more) { return J(("{\"make\":\"shape\",\"parts\":[{\"text\":\"" + t + "\"," + more + "}]}").c_str()); };

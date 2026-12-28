@@ -54,6 +54,7 @@ struct Player {
     // 每一格：算好鏡頭；回傳要畫幾次（0：停著而且已經修到最細）。fineDone：細修過幾次了
     void begin(f64 now) { at_ = last_ = woke_ = now; } int tick(f64 now, int fineDone); u32 paint();      // paint：從上一次以來，哪些東西要網頁重畫
     bool ask(f64* u, f64* v, int* who); void far(int who, f64 z);              // 想知道畫面上某一點有多遠；有答案了（z < 0：天空）
+    void meet(const LiveCast* c, const CastFrame* f);                         // 人物到了：之前看的是猜的地方，從這裡接到真的那個人
     void know(const LiveCast* c, std::vector<Lump> v);                        // 每個角色一塊一塊佔多大，已經量好了（沒給的話，第一次用到才量）
     bool held() const { return mode == GO_WALK && met_ > 0 && !soft_; }       // 走路正被門或車擋著（網頁拿來說為什麼過不去）
     Cam camera(f64 dt); const Lump& lumpOf(int actor) { static const Lump none; lumps(); for (auto& q : lump_) if (q.actor == actor) return q; return none; }      // lumpOf：檢查用

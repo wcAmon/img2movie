@@ -33,6 +33,10 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
     await sendScene(H, scene("blender"), { fast: true }); const B = Array.from({ length: 6 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) b.hello(); await H.idle(); for (let i = 0; i < 18; i++) for (const b of B) b.send({ op: "hi", q: i + 1 }); await H.idle(); const lost = H.stats.lost; ok(lost > 20 && lost <= 6 * 18 - 64 && H.faults.filter((f) => f.code === "QUEUE").length === lost, `丟了 ${lost} 則`); H.ahead += 6000; B[5].clear(); B[5].send({ op: "hi", q: 99 }); await H.idle(); ok(B[5].msgs("hi").length === 1, "再問也沒有");
   }));
 
+  inBrowser("人多：手指在大廳捲過卡片，不會替他排一個號碼；真的點下去才去要", ["ruins", "blender"], async ({ H, visit }) => {      // 排了不來的號碼會佔住位子。大廳安靜的時候沒有別的訊息推著隊伍走，後面真的要看的人就白等
+    const opens = () => H.calls.filter((c) => (c.tag || "").includes('"op":"open"')).length, p = await visit("", { w: 390, h: 844, touch: true }), r = p.room(); await r.waitForSelector(".card img:not([hidden])");
+    await r.evaluate(() => { for (const c of document.querySelectorAll(".card")) for (const t of ["pointerdown", "pointercancel"]) c.dispatchEvent(new PointerEvent(t, { pointerType: "touch", isPrimary: true, bubbles: true })); }); await wait(700); await H.idle(); ok(opens() === 0, `捲了一下就去要了 ${opens()} 個場景`); await r.tap('.card:has(.name:text-is("Blender 來回"))'); await playing(r); ok(opens() === 1, `點了一個，要了 ${opens()} 次`); clean(H);
+  });
   inBrowser("人多的時候，說大約要等幾秒；輪到了就開始", ["ruins"], async ({ H, visit }) => {
     H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;      // 四十五個人點了就不動：排在前面的
     const sizes = [["手機直", 390, 844], ["手機橫", 844, 390], ["", 1280, 800]]; for (const [n, w, h] of sizes) {
