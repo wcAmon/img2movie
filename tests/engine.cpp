@@ -269,6 +269,9 @@ TEST(w_swap, "引擎 換一個人看：第一眼只看新的這個人，不受�
         const f64 d = fabs(turnTo(got[0], got[1])) / RAD; off += d > 1; most = fmax(most, d); }
     CHECK(!off, "十六個地方有 %d 個挑到不同的角度，最多差 %.0f 度：還記得上一個人正往哪裡走", off, most);
 }
+TEST(w_short, "引擎 影片只有一格、不到半秒：播放著繞著看，畫面不會一路是黑的") {
+    for (f64 sec : {0.04, 0.2, 0.4}) { Room r; r.person(Vec3(0, 0.5f, 0), 1.6f); r.P.seconds = sec; r.open(GO_ORBIT); int black = 0; for (int i = 0; i < 300; i++) { r.run(1); black += r.P.seen.fade < 0.3; } CHECK(!black, "影片 %.2f 秒：五秒裡有 %d／300 格暗到三成以下", sec, black); }
+}
 TEST(w_folk, "引擎 跟著人走、繞著人看：剛開始那一眼不能被旁邊的馬擋住，馬走過來擋住了會換角度") {
     struct Stage : Room {                                                     // 一個人，和一匹身長兩公尺、站在他旁邊的馬（一個方塊就夠了）；馬背上撐一把傘：傘面下是空的
         void beast(Vec3 foot, f32 along, Vec3 size, bool shade = false) { CastPart p; p.actor = (i32)C.actors.size(); auto put = [&](Vec3 z, Vec3 at) { Mesh m = mkBox(z); for (auto& v : m.p) v += at; const u32 n = (u32)p.mesh.p.size(); for (u32 i : m.idx) p.mesh.idx.push_back(i + n); for (auto& v : m.p) { p.mesh.p.push_back(v); Skin4 k; memset(&k, 0, sizeof k); k.j[0] = (u16)now.bone.size(); k.w[0] = 1; p.mesh.skin.push_back(k); } }; if (shade) { put(Vec3(3, 0.05f, 3), Vec3(0, 2.6f, 0)); put(Vec3(0.04f, 2.6f, 0.04f), Vec3(1.4f, 1.3f, 1.4f)); } else put(size, Vec3(0, size.y / 2 + 0.4f, 0)); C.actors.push_back({"馬", (i32)now.bone.size(), Vec3(0, 1.6f, 0)}); now.root.push_back(Xf()); now.bone.push_back(Mat34()); C.bones.resize(now.bone.size()); C.parts.push_back(p); now.root.back().p = foot; now.bone.back() = mtrs(foot, qaxis(Vec3(0, 1, 0), along)); }
