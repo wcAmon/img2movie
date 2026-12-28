@@ -28,6 +28,18 @@ TEST(bake_keep, "顯示卡 打包 內容和上次一樣就直接用上次的光�
     std::error_code ec; int n = 0; for (auto& x : std::filesystem::directory_iterator(dir + "/cache", ec)) if (x.path().extension() == ".keep") { std::string d; readFile(x.path().string(), d); if (n++ % 2) d.resize(d.size() * 2 / 3); else d[d.size() - 9] ^= 4; writeFile(x.path().string(), d); } CHECK(n >= 4, "只留了 %d 份", n); pack(0, "留下來的檔案全部壞掉", B);
 }
 
+// 以前同一個場景打包兩次，光的資料會差幾個數字：Mac 的系統建光追用的樹，同樣的三角形每次建出來不一樣，打在接縫上、或打在疊在一起的兩片上的光線就換一個答案
+TEST(bake_same, "顯示卡 打包 同一個場景從頭算四次，每一條光線的答案都一樣") {
+    if (noCard()) return; std::string e; const Json d = Json::parse(R"({"title":"t","fps":12,"duration":0.5,"sky":{"sunElev":35,"sunAzim":60,"sunPower":3,"skyPower":1},"ground":{"size":60,"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":0.5,"at":[0,1.6,4],"look":[0,0.5,0],"fov":40}],
+        "models":{"草地":{"make":"shape","parts":[{"extrude":[[-40,-40],[40,-40],[40,40],[-40,40]],"holes":[[[-3.22,-3.22],[3.22,-3.22],[3.22,3.22],[-3.22,3.22]]],"depth":0.2,"at":[0,-0.1,0],"turn":[90,0,0]}]},
+        "水池":{"make":"shape","parts":[{"box":[6.38,0.1,6.38],"at":[0,-1.2,0],"round":0},{"box":[0.2,1.4,6.4],"at":[3.1,-0.5,0],"mirror":"x"},{"box":[6.4,1.4,0.2],"at":[0,-0.5,3.1],"mirror":"z"}]},"樹":{"make":"tree","height":6}},
+        "place":[{"model":"草地","at":[0,0.02,0]},{"model":"水池","at":[0,0,0]},{"model":"樹","at":[5,0,0]},{"model":"樹","at":[-5,0,2]}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "讀不進來：%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    std::vector<BakePoint> pts(1 << 18); for (size_t i = 0; i < pts.size(); i++) { BakePoint& b = pts[i]; b.mode = 1; b.p = Vec3((f32)(i % 128) / 127 * 14 - 7, 0.3f + (f32)(i >> 14) * 0.25f, (f32)(i / 128 % 128) / 127 * 14 - 7); b.r = 0; }
+    std::vector<BakeLight> L[4]; for (auto& l : L) { Renderer R; Stage St; Camera cam; RenderOpt ro; ro.bounces = 2; if (!R.init(&e)) { CHECK(false, "%s", e.c_str()); return; } R.thrift = true; R.resize(64, 64); if (!St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.setCamera(cam); St.frame(0); R.bake(pts, 128, l, ro); }
+    for (int k = 1; k < 4; k++) { size_t n = 0; for (size_t i = 0; i < pts.size(); i++) n += memcmp(&L[0][i], &L[k][i], sizeof(BakeLight)) != 0; CHECK(!n, "第 %d 次有 %zu 個點的光和第一次不一樣（一共 %zu 個點）", k + 1, n, pts.size()); }
+}
+
 // 以前每一刻只從頂點那一片裡的一個地方追 128 條；光線少了，雜訊就多，走路時衣服上一格一格地閃。現在八個地方一起量、每一刻接著同一串亂數、再照兩半差多少把雜訊去掉，48 條就夠
 TEST(bake_even, "顯示卡 打包 人物身上的光：48 條光線算出來的，和 2048 條的差不多，前後兩刻也不跳") {
     if (noCard()) return; std::string e; const Json d = Json::parse(R"({"title":"t","fps":12,"duration":2,"sky":{"sunElev":35,"sunAzim":60,"sunPower":3,"skyPower":1},"ground":{"size":20,"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":2,"at":[0,1.6,4],"look":[0,1,0],"fov":40}],
