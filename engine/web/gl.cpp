@@ -47,7 +47,7 @@ void to(const Fbo& f) { if (N.fbo != f.id) gl_bindFramebuffer(GL_FRAMEBUFFER, N.
 void toScreen(int w, int h) { if (N.fbo) gl_bindFramebuffer(GL_FRAMEBUFFER, N.fbo = 0); view(w, h); }
 void over(const Fbo& f) { to(f); state(ST_COLOR); gl_clear(GL_COLOR_BUFFER_BIT); }
 void split() { if (gSplit) gl_flush(); }
-void copy(const Fbo& a, const Fbo& b, bool deep) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, a.w, a.h, deep ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, GL_NEAREST); }
+void copy(const Fbo& a, const Fbo& b) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, a.w, a.h, GL_COLOR_BUFFER_BIT, GL_NEAREST); }
 void stretch(const Fbo& a, const Fbo& b) { gl_bindFramebuffer(GL_READ_FRAMEBUFFER, a.id); gl_bindFramebuffer(GL_DRAW_FRAMEBUFFER, b.id); N.fbo = ~0u; gl_blitFramebuffer(0, 0, a.w, a.h, 0, 0, b.w, b.h, GL_COLOR_BUFFER_BIT, GL_LINEAR); }
 void viewAt(int x, int y, int w, int h) { N.vw = N.vh = -1; gl_viewport(x, y, w, h); }
 void full() { static u32 none = gl_createVertexArray(); bindArray(none); gl_drawArrays(GL_TRIANGLES, 0, 3); gCalls++; }

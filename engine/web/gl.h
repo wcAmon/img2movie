@@ -60,7 +60,7 @@ Fbo layerOf(const Tex& t, int k, bool deep);                                  //
 void to(const Fbo& f); void toScreen(int w, int h); void viewAt(int x, int y, int w, int h);      // viewAt：只畫這一塊（下一次 to 會畫回整張）
 void over(const Fbo& f);                                                      // 換到這張，而且接下來會整張蓋過去（只畫顏色）：先清掉，顯示卡才不必把舊的一格一格讀回來
 void split();                                                                 // 同一張畫布，後面畫的另外算一道。Apple 的顯示卡要等一道裡所有的頂點都算完才開始算像素；拆開來，前半的像素和後半的頂點可以同時算。別家的沒量過，不拆
-void copy(const Fbo& from, const Fbo& to, bool deep = false);                 // 顏色（deep：深度）照抄一份（一樣大）
+void copy(const Fbo& from, const Fbo& to);                                   // 顏色照抄一份（一樣大）
 void stretch(const Fbo& from, const Fbo& to);                                 // 縮放成另一個大小
 void full();                                                                  // 一個蓋滿畫面的三角形
 
