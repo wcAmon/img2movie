@@ -50,7 +50,7 @@ f64 Player::lit(const Cam& c) const {                                       // �
 // 不是由近往外找、碰到第一個不行的就停：中間站著別人，後面空著的地方一樣選得到。真的移動有速度上限（camera 最後那一段），換站法是滑過去，不會跳
 const f64 TOP = 1.4, STEP = 5 * RAD, FAST = 27, LEAP = 0.45, BLINK = 0.2;                    // 最高抬到幾度（弧度）；隔多少量一次；鏡頭一秒最多移動幾公尺、一格最多幾公尺；暗下去要幾秒
 const f64 BLIND = 4; const int NX = 9, NY = 6, NS = NX * NY, WING = 12;                             // 靠近分幾級、抬高分幾級；左右各先看幾個五度
-const f64 XS[NX] = {0, 0.06, 0.18, 0.35, 0.55, 0.78, 1, 1.5, 2}, YS[NY] = {-1, 0, 0.12, 0.3, 0.6, 1};
+const f64 XS[NX] = {0, 0.06, 0.18, 0.35, 0.55, 0.78, 1, 1.5, 2}, YS[NY] = {-1, 0, 0.25, 0.5, 0.75, 1};
 static f64 smooth(f64 x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
 static u64 bit(int actor) { return (u64)1 << (actor & 63); }
 void Player::fresh() { if (cast && now == &pose && (t != poseT_ || cast != posed_)) { cast->stand((f32)t, pose); poseT_ = t; posed_ = cast; } }
@@ -170,7 +170,7 @@ Cam Player::camera(f64 dt) {
                 // 滑過去的路上不能穿過牆和玻璃：角度和站法分開試（先轉過去、先換站法、走一半），再試靠近一點（一級七公分），但是要看得到他；換鏡頭時哪裡都可以站；都不行就停在這一邊，暗下去換過去（jam_：卡住多久了）
                 const D3 b = seen.pos; const f64 most = fmin(FAST * dt, LEAP), l = len(b - g.head); Perch end = to; auto part = [&](f64 k, f64 h, f64 more) { return Perch{mix(was.a, end.a, k), mix(was.tilt, end.tilt, h), was.far * pow(end.far / was.far, h), fmin(2, mix(was.x, end.x, h) + more), mix(was.y, end.y, h)}; }; auto fits = [&](const Perch& q, bool wall) { const D3 e = perch(g, q, nullptr); return (cut || (len(e - b) <= most && fabs(log(len(e - g.head) / l)) <= 8 * dt)) && !(wall && land->crosses(cut ? e : b, e)); };
                 if (!fits(to, false)) { f64 lo = 0, hi = 1; for (int i = 0; i < 10; i++) { const f64 k = (lo + hi) / 2; (fits(part(k, k, 0), false) ? lo : hi) = k; } to = end = part(lo, lo, 0); }
-                const f64 far = fmax(end.far, g.least), near = 0.07 / fmax(0.07, (end.x < 1 ? l * log(fmax(far, 1.01 * g.snug) / g.snug) : l * 0.6)); f64 slow = 1; for (int i = 0; i < (cut ? NS : 28) && slow == 1; i++) { const f64 k = i % 4 < 2 ? 1 : i % 4 == 2 ? 0.5 : 0, h = i % 4 == 1 ? 0 : i % 4 == 2 ? 0.5 : 1; if (const Perch q = !i ? to : cut ? here(XS[i % NX], YS[i / NX]) : part(k, h, near * (i / 4)); fits(q, true) && (!i || !dark(q))) { to = q; slow = !i || (k && fabs(end.a - was.a) > 1e-3) ? 0 : 0.25; } } jam_ = !slow || cut ? 0 : jam_ + dt * slow; if (slow == 1 && !cut) to = was;
+                const f64 far = fmax(end.far, g.least), near = 0.07 / fmax(0.07, (end.x < 1 ? l * log(fmax(far, 1.01 * g.snug) / g.snug) : l * 0.6)); f64 slow = 1; for (int i = 0; i < (cut ? NS : 28) && slow == 1; i++) { const f64 k = i % 4 < 2 ? 1 : i % 4 == 2 ? 0.5 : 0, h = i % 4 == 1 ? 0 : i % 4 == 2 ? 0.5 : 1; if (const Perch q = !i ? to : cut ? here(XS[i % NX], YS[i / NX]) : part(k, h, near * (i / 4)); fits(q, true) && (!(i || cut) || !dark(q))) { to = q; slow = !i || (k && fabs(end.a - was.a) > 1e-3) ? 0 : 0.25; } } jam_ = !slow || cut ? 0 : jam_ + dt * slow; if (slow == 1 && !cut) to = was;
                 stood_ = to; p = perch(g, to, &o); if (jam_) p = b; me.pull = len(p - o) / fmax(me.dist, 1e-3); hid_ = hid_ < 0 ? fmin(0, hid_ + dt) : masked(g, p, false) ? hid_ + dt : 0; }
                 me.at = stood_.a - way(); me.lean = stood_.x; me.rise = stood_.y;
                 for (auto& n : gear_) if (kind(n.actor) == MK_THING && (by(n, p, 0.2) || ((stood_.y > 0.05 || len(p - g.head) < 1.6) && hides(n, g.head, p)))) bare_ |= bit(n.actor);      // 只剩傘底下、門後面可以站：擋住他的那一把傘、那一扇門不畫。自己抬高看下去的，看到傘是自然的
