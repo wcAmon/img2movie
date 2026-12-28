@@ -52,6 +52,7 @@ bool Land::room(D3 p, f64 w) const { if (walls.hit(p)) return false; for (f64 r 
 f64 Land::clear(D3 a, D3 b) const {
     const D3 d = b - a; const f64 l = len(d); if (walls.bit.empty() || l < 1e-6) return l; const D3 u = d * (1 / l); D3 s = cross(u, D3(0, 1, 0)); const f64 m = len(s); s = m > 1e-3 ? s * (0.05 / m) : D3(0.05, 0, 0); for (f64 x = 0.1; x < l; x += 0.05) { const D3 p = a + u * x; if (!walls.wide.empty() && !walls.near(p)) { x += 0.3; continue; } if (walls.hit(p) || walls.hit(p + s) || walls.hit(p - s)) return x; } return l;      // 前十公分不看：頭本來就可能靠在牆上
 }
+bool Land::crosses(D3 a, D3 b) const { if (walls.hit(b)) return true; const int n = (int)ceil(len(b - a) / 0.01); bool in = true; for (int i = 0; i < n; i++) { const bool h = walls.hit(a + (b - a) * ((f64)i / n)); if (h && !in) return true; in &= h; } return false; }
 f64 Land::ground(f64 x, f64 z) const {
     const Grid& g = grid[0]; if (floor.empty() || g.n[0] < 2 || g.n[2] < 2) return 0; const f64 u = clamp((x - g.lo[0]) / g.step, 0, g.n[0] - 1.01), v = clamp((z - g.lo[1]) / g.step, 0, g.n[2] - 1.01), i = ::floor(u), k = ::floor(v), a = u - i, b = v - k;
     auto F = [&](f64 q, f64 r) { return (f64)floor[(size_t)(r * g.n[0] + q)]; }; return (F(i, k) * (1 - a) + F(i + 1, k) * a) * (1 - b) + (F(i, k + 1) * (1 - a) + F(i + 1, k + 1) * a) * b;
