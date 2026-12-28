@@ -27,7 +27,10 @@ in vec3 vN; in vec4 vC;
 #define MIRROR_N 1
 in mediump vec3 vN; in mediump vec4 vC;
 #endif
-flat in ivec2 vM; uniform highp sampler2D tBack, tFog; out vec4 oC;
+flat in ivec2 vM; uniform highp sampler2D tBack, tFog; layout(location = 0) out vec4 oC;
+#ifdef TINT
+layout(location = 1) out vec4 oB;
+#endif
 vec3 behind(vec2 uv, float w) { vec3 d = worldAt(uv, 1.0) - uCam.xyz; return uCam.xyz + d * (w / ZF); }      // 畫面上這一點、正前方 w 公尺
 vec2 onScreen(vec3 X) { vec4 q = uVP * vec4(X, 1.0); return clamp(q.xy / max(q.w, 1e-3) * 0.5 + 0.5, uRes.zw, 1.0 - uRes.zw); }
 void main() {
@@ -41,7 +44,7 @@ void main() {
     float nv = dot(N, V); if (nv < 0.02) N = normalize(N + (0.02 - nv) * V);
     float c0 = sat(dot(N, V)), eta = 1.0 / ior, c1 = sqrt(max(0.0, 1.0 - eta * eta * (1.0 - c0 * c0))), rs = (eta * c0 - c1) / (eta * c0 + c1), rp = (c0 - eta * c1) / (c0 + eta * c1), f = 0.5 * (rs * rs + rp * rp);
 #ifdef TINT
-    f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
+    f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 0.0); oB = vec4(oC.rgb, 1.0 / linZ(gl_FragCoord.z)); return;      // oB：每一塊的顏色都乘起來；a 取最大的，就是最近的那一塊
 #endif
 #ifdef INDOOR
     { vec3 Q = P + n * 0.2, R = reflect(-V, N); envOut = roomy(lopen(Q, rnd), n); envIn = vec4(min(lrad(lvol(Q, rnd), R), lrad(lvol(Q + R * 0.7, rnd), R)), toSky(envOut, R)); envJit = 0.25 * sat(2.5 - 2.5 * envOut); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡。門口那一點混著外面的亮光，所以再看往反射方向進去 70 公分的地方，取比較暗的
@@ -52,7 +55,8 @@ void main() {
     for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); S *= E; if (max(S.r, max(S.g, S.b)) * uMisc.z > 2e-4) spec += S * lampVis(k, P, n, dl, rnd); }
 #endif
 #ifndef SOLID
-    f = 2.0 * f / (1.0 + f); if (!front) { vec3 k = tint * (1.0 - f); refl *= k * k; spec *= k * k; }      // 看到背面，就是已經穿過前面那一片了：照出來的光一去一回要再穿過它兩次。兩面都整份加上去的話，藍色的門玻璃白成一片
+    f = 2.0 * f / (1.0 + f); vec3 k = tint * (1.0 - f), t = vec3(1.0); k *= k; if (!front) t = k;      // 看到背面，就是已經穿過前面那一片了：照出來的光一去一回要再穿過它兩次。兩面都整份加上去的話，藍色的門玻璃白成一片
+    vec4 b = texelFetch(tBack, px, 0); if (nv * dist * (1.0 - 1.0 / (b.w * linZ(gl_FragCoord.z))) > 0.03) t *= min(vec3(1.0), b.rgb / max(k, 1e-4)); refl *= t; spec *= t;      // 前面還隔著別塊玻璃（離這一面超過 3 公分）：反光要穿過它們才看得到。全部的顏色除掉自己的，剩下的就是它們的
     oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag
 #else
     vec3 T1 = refract(-V, N, eta), seen, med = -log(clamp(tint, vec3(0.004), vec3(0.996))) / (m.b.w > 0.0 ? m.b.w : 1.0); if (dot(T1, T1) < 0.5) T1 = -V; float len;
