@@ -53,9 +53,9 @@
 1524134839 6186 web/live/glsl/castlit.glsl
 301547068 815 web/live/glsl/castz.frag.glsl
 203310848 8610 web/live/glsl/clear.frag.glsl
-2741932907 720 web/live/glsl/dofa.frag.glsl
+752035776 821 web/live/glsl/dofa.frag.glsl
 1125548316 1517 web/live/glsl/dofg.frag.glsl
-3252119983 768 web/live/glsl/doft.frag.glsl
+954981074 1368 web/live/glsl/doft.frag.glsl
 1410623107 835 web/live/glsl/dofu.frag.glsl
 1404362796 509 web/live/glsl/down.frag.glsl
 1686852822 844 web/live/glsl/env.frag.glsl

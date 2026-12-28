@@ -62,7 +62,7 @@ TEST(s_first, "快 人物先畫一遍深度：不畫的地方和上色的那一�
 }
 TEST(s_read, "快 小張的圖先讀好再算：讀貼圖的迴圈裡，判斷完不再讀；也不拿算出來的編號讀寫陣列") {
     // 讀一格、判斷、再讀下一格，顯示卡就會讀一格等一格：改掉以後 under、ao、taa 各省兩成，far 只剩三分之一。畫面一樣，只有量時間才看得出來，所以用看的
-    for (const char* n : {"far.frag.glsl", "fill.frag.glsl", "under.frag.glsl", "ao.frag.glsl", "taa.frag.glsl", "fog.frag.glsl", "shadow.glsl"}) {
+    for (const char* n : {"far.frag.glsl", "fill.frag.glsl", "under.frag.glsl", "ao.frag.glsl", "taa.frag.glsl", "dofa.frag.glsl", "doft.frag.glsl", "fog.frag.glsl", "shadow.glsl"}) {
         const std::string t = glsl(n); size_t loops = 0;
         for (size_t i = 0; (i = t.find("for (", i)) != std::string::npos; i++) {
             size_t e = i + 4; int d = 0; do { d += t[e] == '(' ? 1 : t[e] == ')' ? -1 : 0; e++; } while (d && e < t.size()); while (e < t.size() && isspace((unsigned char)t[e])) e++; const size_t b = e;      // 迴圈的身體：一整塊大括號，或到分號為止
