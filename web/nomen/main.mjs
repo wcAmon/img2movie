@@ -1,7 +1,7 @@
 // 房間的頁面：大廳和放映在同一頁，點了場景不必換頁。從場景回大廳用 site.reload()：整頁換新，顯示卡和記憶體清得最乾淨。
 //   （nomen/record 一定要在頁面的第一個模組裡直接 import，平台才會認）
 import { site } from "nomen/site"; import { record } from "nomen/record";
-import { N, on, connect } from "./net.mjs"; import { openScene, fromRoom, forget } from "./pieces.mjs"; import { files, walk, warm } from "./engine.mjs"; import { lobby, picture } from "./lobby.mjs"; import { keeper } from "./keep.mjs"; import * as up from "./up.mjs";
+import { N, on, connect, sent, seed } from "./net.mjs"; import { openScene, fromRoom, forget } from "./pieces.mjs"; import { files, walk, warm } from "./engine.mjs"; import { lobby, picture } from "./lobby.mjs"; import { keeper } from "./keep.mjs"; import * as up from "./up.mjs";
 
 const $ = (s) => document.querySelector(s); for (const [id, text] of [["share", "分享"], ["cover", "設成封面"]]) { const b = document.createElement("button"); b.id = id; b.textContent = text; b.hidden = true; if (id === "cover") b.className = "wide"; $("#tools").append(b); }
 const lists = new Map(), marks = window.marks = {}, mark = (k) => { marks[k] ??= Math.round(performance.now()); }; mark("page");      // marks：開這一頁之後幾毫秒做到哪一步（量速度用）。page 頁面的程式都到了、room 連上房間、hi 伺服器回答了、in 看到大廳、enter 點了場景、list 目錄到了、data 第一眼的內容都到了、first 第一張畫面、all 全部
@@ -12,14 +12,18 @@ let hush = 0; const note = (text, ms = 4500, button = null) => { clearTimeout(hu
 
 // ── 到哪裡去：這次造訪裡自己記的（重新載入之後回到同一個地方），或分享連結帶來的 ──
 const readTo = (to) => { const m = /^([a-z0-9][a-z0-9-]{0,39})(?:~(\d{1,5}(?:\.\d{1,2})?))?$/.exec(to || ""); return m ? { id: m[1], at: m[2] ? +m[2] : null } : null; }, here = () => now ? now.id + (scene ? `~${scene.S.t.toFixed(1)}` : "") : "";
-const go = async (to) => { try { await site.context.set("go", { to }); } catch {} site.reload(); };
-const asked = (async () => { try { const [g, h] = await Promise.all(["go", "here"].map((k) => site.context.get(k))); if (g && typeof g.to === "string") return { ...readTo(g.to), spot: h, link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();      // spot：重新載入之前停在哪裡（時間、看法、鏡頭）
+const go = async (to) => { try { await site.context.set("go", { to, sent: sent() }); } catch {} site.reload(); };
+const asked = (async () => { try { const [g, h] = await Promise.all(["go", "here"].map((k) => site.context.get(k))); if (g) seed(g.sent); if (g && typeof g.to === "string") return { ...readTo(g.to), spot: h, link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();      // spot：重新載入之前停在哪裡（時間、看法、鏡頭）
+
+// 人多的時候，第一眼要排隊（server.js「人多的時候」）：要等 1.5 秒以上才說。估的時間會差個幾秒，所以五秒五秒地說；輪到了、斷線了（重新連上就直接拿）就收起來
+let turn = 0, told = ""; const mine = () => { turn = 0; $("#note").classList.remove("turn"); if (told && now) note(""); told = ""; }, inLine = () => { if (!turn || !now || scene) return; const ms = turn - performance.now(); if (ms < 1500 && !told) return; const s = ms < 1500 ? "現在很多人在看，快輪到你了" : `現在很多人在看，大約再等 ${Math.ceil(ms / 5000) * 5} 秒就輪到你`; if (s !== told) { $("#note").classList.add("turn"); note(told = s, 0); } setTimeout(inLine, 500); };
+on("turn", (ms) => { turn = performance.now() + ms; if (!told) inLine(); }); on("go", (m) => { if (!m.o) mine(); }); on("state", (s) => { if (s) mine(); });
 
 async function enter(s, at = null, spot = null) {
-  if (now) return; now = s; mark("enter"); forget(2, s.cover); $("#big").textContent = $("#title").textContent = document.title = s.title; $("#lobby").hidden = true; $("#home").hidden = false; document.body.classList.add("showing"); note("");
+  if (now) return; now = s; mark("enter"); forget(2, s.cover); $("#big").textContent = $("#title").textContent = document.title = s.title; $("#lobby").hidden = true; $("#home").hidden = false; document.body.classList.add("showing"); note(""); inLine();
   picture(s).then((u) => { if (u) { $("#load").style.setProperty("--pic", `url("${u}")`); $("#load").classList.add("pic"); } }, () => {}); site.context.set("go", { to: s.id }).catch(() => {}); let cams = null; const O = listOf(s.id).then((o) => { mark("list"); cams = keeper(s.id, o.cams, note); return { ...o.list, title: s.title }; });
   try {
-    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save, place: { get: () => spot && spot.id === s.id ? spot.v : null, put: (v) => { site.context.set("here", { id: s.id, v }).catch(() => {}); } } }); mark("first");
+    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save, place: { get: () => spot && spot.id === s.id ? spot.v : null, put: (v) => { site.context.set("here", { id: s.id, v }).catch(() => {}); } } }); mark("first"); mine();
     $("#share").hidden = false; $("#cover").hidden = !N.up; $("canvas").focus({ preventScroll: true }); scene.E.done.then(() => mark("all"));
   } catch (e) { console.error(e); if ($("#fail").hidden) { $("#fail").hidden = false; $("#why").textContent = "打不開這個場景"; $("#more").textContent = String(e && e.message || e); $("#again").addEventListener("click", () => go(s.id)); } }
 }

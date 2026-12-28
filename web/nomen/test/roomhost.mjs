@@ -9,6 +9,7 @@
 //   一個 callback：工作 100 毫秒（這台機器量到的 CPU 時間乘上 cpuScale）、50 個查詢；出錯或超過，這個 callback 送的訊息全部不算，連續三次超過就整個停掉。
 //   伺服器送出：一則 12 KiB（JSON）、一個 callback 288 則／64 KiB。console.log 一個 callback 4 KiB，只留最近 50 行。
 //   頁面送來：一則 4 KiB、任何 5 秒內最多 20 則（照帳號算，重新載入不會歸零），超過就永久斷線（RATE／TOO_LARGE）。算的是到達的時間：網路卡一下，幾則會擠在一起到。
+//   頁面來的訊息，整個房間最多 64 則在等伺服器做；再來的直接丟掉，頁面不會知道，記一筆 QUEUE。整間 256 人，16 人一組（room.broadcast 可以只給一組）。
 //   送給一個人的訊息排成一列，最多 64 則還沒送出去；滿了，後面的就丟掉，記一筆 SEND。
 //   換版本：同一個資料庫上重跑 onStart，再對裡面每個人跑 onPlayerJoin；頁面收到 updated。
 
@@ -23,7 +24,7 @@ import { SCALE } from "./engine.mjs";
 
 export const ROOM_LIMITS = {
   serverJs: 262144, inMsg: 4096, inCount: 20, inWindow: 5000, outMsg: 12288, outCount: 288, outBytes: 65536, envelope: 64,
-  queue: 64, logLines: 50, work: 100, overruns: 3, idleStop: 60000, max: 16,
+  queue: 64, logLines: 50, work: 100, overruns: 3, idleStop: 60000, max: 256, group: 16, wait: 64,
 };
 const PROBE = 62.8;      // 用平台的引擎（ROOM_ENGINE）量的時候，它會先跑一小段固定的程式：電腦不忙時是 62.8 微秒，忙的時候照比例換算回來
 const COLORS = ["#e8b04a", "#6fb7e8", "#e87a6f", "#8fd694", "#c79be8", "#e8d36f"];
@@ -48,11 +49,11 @@ export function createRoomHost(opts = {}) {
     ahead: 0,   // 測試用：限速看的時鐘往前撥幾毫秒，不必真的等 5 秒
     real: false, // 每一則都等到平台做完的時間才回答（給瀏覽器看的房間要開，量到的等待時間才像真的）
     lose: null, // 測試用：{ op, n }：接下來 n 則這種訊息（或 onPlayerJoin），伺服器做完了但要送的全部不算（和平台中途停掉一樣，頁面什麼都收不到）；lost：不見的那一則
-    stats: { callbacks: 0, maxMs: 0, maxWork: 0, maxQueries: 0, maxOutBytes: 0, maxOutCount: 0, maxMsgBytes: 0, maxInBytes: 0, maxInWindow: 0, maxQueue: 0, sent: 0, dropped: 0, droppedIn: 0, received: 0, starts: 0 },
+    stats: { callbacks: 0, maxMs: 0, maxWork: 0, maxQueries: 0, maxOutBytes: 0, maxOutCount: 0, maxMsgBytes: 0, maxInBytes: 0, maxInWindow: 0, maxQueue: 0, sent: 0, dropped: 0, droppedIn: 0, received: 0, starts: 0, maxWaiting: 0, lost: 0 },
     onHost: opts.onHost || (() => {}),   // 給主機頁的指示（換版本了、重新載入）
   };
   const say = opts.log || (() => {});
-  let now = "", chain = Promise.resolve(), overruns = 0, idleTimer = null, closed = false;      // now：正在跑哪一個 callback
+  let now = "", chain = Promise.resolve(), overruns = 0, idleTimer = null, closed = false, waiting = 0;      // now：正在跑哪一個 callback；waiting：頁面來的有幾則在等
   const rate = new Map();   // 訪客 id → 最近送來的時間（照帳號算：重新連線也不歸零）
 
   const fault = (code, detail) => { H.faults.push({ at: Date.now(), code, detail: String(detail || "").slice(0, 400), callback: now || null }); say(`[fault] ${code} ${detail || ""}`); };
@@ -72,7 +73,7 @@ export function createRoomHost(opts = {}) {
     return chain;
   }
   async function run(name, p, msg, tag) {
-    if (closed || H.serverState !== "up") return; now = name; const t0 = performance.now(), a = await E.call(name, p, msg), ms = (a.us || 0) / 1000 * (a.probe ? PROBE / a.probe : 1), dbMs = (a.db || 0) / 1000, work = ms * cpuScale, S = H.stats, out = (a.commands || []).map((c) => ({ to: c.op === "broadcast" ? null : c.to, text: JSON.stringify(c.msg) })); let bytes = 0;
+    if (name === "onMessage") waiting--; if (closed || H.serverState !== "up") return; now = name; const t0 = performance.now(), a = await E.call(name, p, msg), ms = (a.us || 0) / 1000 * (a.probe ? PROBE / a.probe : 1), dbMs = (a.db || 0) / 1000, work = ms * cpuScale, S = H.stats, out = (a.commands || []).map((c) => ({ to: c.op === "broadcast" ? null : c.to, shard: c.shard || 0, text: JSON.stringify(c.msg) })); let bytes = 0;
     for (const m of out) { m.bytes = Buffer.byteLength(m.text); bytes += m.bytes + L.envelope; S.maxMsgBytes = Math.max(S.maxMsgBytes, m.bytes); } S.callbacks++; S.maxMs = Math.max(S.maxMs, ms); S.maxWork = Math.max(S.maxWork, work); S.maxQueries = Math.max(S.maxQueries, a.queries || 0); S.maxOutBytes = Math.max(S.maxOutBytes, bytes); S.maxOutCount = Math.max(S.maxOutCount, out.length);
     const rest = H.real ? work - (performance.now() - t0) : 0; if (rest > 1) await new Promise((r) => setTimeout(r, rest));
     H.calls.push({ at: Date.now(), name, tag, ms: +ms.toFixed(2), dbMs: +dbMs.toFixed(2), work: +work.toFixed(1), queries: a.queries || 0, out: out.length, outBytes: bytes, failed: !!a.err }); if (H.calls.length > 4000) H.calls.shift();
@@ -80,7 +81,7 @@ export function createRoomHost(opts = {}) {
     for (const l of a.logs || []) { H.logs.push(l); say("[server] " + l); } while (H.logs.length > L.logLines) H.logs.shift(); if (bytes > L.outBytes) violation("OUT_OVER", `${out.length} 則 ${bytes} 位元組（${name}）`); if ((a.queries || 0) > DB_LIMITS.queries) violation("QUERIES", `${name}：${a.queries} 個`);
     if (a.err) { fault(a.kind || "THROW", `${name}: ${a.err}（${tag || ""}）`); if (a.kind === "BUDGET") overruns++; else overruns = 0; if (a.fatal || a.kind === "HOST" || overruns >= L.overruns) { H.serverState = "down"; toAll({ t: "server", state: "down" }); fault("DOWN", overruns >= L.overruns ? "連續三次超過時間" : a.err); } now = ""; return; }      // 出錯或超時：這個 callback 送的訊息都不算
     overruns = 0; now = ""; if (H.lose && H.lose.n > 0 && (msg ? msg.op : name) === H.lose.op) { H.lose.n--; H.lose.lost = msg || {}; return; } const big = out.find((m) => m.bytes > L.outMsg); if (big) { violation("OUT_TOO_LARGE", `${big.bytes} > ${L.outMsg}（${name}）`); return; }
-    for (const m of out) { const data = JSON.parse(m.text); for (const p of H.players.values()) if (m.to === null || m.to === p.id) deliver(p, { t: "message", from: null, data }, true); }
+    for (const m of out) { const data = JSON.parse(m.text); for (const p of H.players.values()) if (m.to === null ? !m.shard || m.shard === p.shard : m.to === p.id) deliver(p, { t: "message", from: null, data }, true); }
   }
 
   // ---- 往頁面送（可以模擬延遲和掉訊息） ----
@@ -98,15 +99,15 @@ export function createRoomHost(opts = {}) {
   }
   const toAll = (msg, except) => { for (const p of H.players.values()) if (p !== except) deliver(p, msg); };
   const publicOf = (p) => { const o = { id: p.id, name: p.name, color: p.color, operator: p.operator }; if (p.test) o.test = true; return o; };
-  const serverOf = (p) => ({ ...publicOf(p), shard: 1, away: false });
+  const serverOf = (p) => ({ ...publicOf(p), shard: p.shard, away: false }), group = () => { const G = new Map(); for (const p of H.players.values()) G.set(p.shard, (G.get(p.shard) || 0) + 1); let k = 1; while ((G.get(k) || 0) >= L.group) k++; return k; };
 
   function enter(p) {
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
-    ensureProgram(false);
-    H.players.set(p.id, p);
-    deliver(p, { t: "welcome", me: publicOf(p), max: L.max, players: [...H.players.values()].filter((x) => x !== p).map(publicOf), pages: {}, away: false, shard: 1, total: H.players.size, maxTotal: 256 });
+    ensureProgram(false); p.shard = group();
+    H.players.set(p.id, p); const near = (x) => x !== p && x.shard === p.shard;
+    deliver(p, { t: "welcome", me: publicOf(p), max: L.group, players: [...H.players.values()].filter(near).map(publicOf), pages: {}, away: false, shard: p.shard, total: H.players.size, maxTotal: L.max });
     if (H.serverState === "down") deliver(p, { t: "server", state: "down" });
-    toAll({ t: "join", player: publicOf(p) }, p);
+    for (const x of H.players.values()) if (near(x)) deliver(x, { t: "join", player: publicOf(p) });
     toAll({ t: "count", total: H.players.size }, p);
     call("onPlayerJoin", serverOf(p));
   }
@@ -143,10 +144,10 @@ export function createRoomHost(opts = {}) {
     win.push(now); rate.set(p.id, win);
     H.stats.maxInBytes = Math.max(H.stats.maxInBytes, bytes); H.stats.maxInWindow = Math.max(H.stats.maxInWindow, win.length);   // 頁面離上限多遠（上限 4096 位元組、20 則）
     if (bytes > L.inMsg) { violation("TOO_LARGE", `${p.id} 送了 ${bytes} 位元組`); H.kick(p, "TOO_LARGE"); return; }
-    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則`); H.kick(p, "RATE"); return; }
+    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則（幾毫秒以前：${win.map((t) => now - t).join(" ")}）`); H.kick(p, "RATE"); return; }
     H.stats.received++;
     if (H.net.dropIn > 0 && Math.random() < H.net.dropIn) { H.stats.droppedIn++; return; }
-    if (H.players.has(p.id)) call("onMessage", serverOf(p), data, (m.raw || JSON.stringify(data)).slice(0, 120));      // 伺服器沒在跑的話，輪到的時候就沒人收
+    if (!H.players.has(p.id)) return; if (waiting >= L.wait) { H.stats.lost++; fault("QUEUE", `${p.id} 的一則沒有人收：已經有 ${waiting} 則在等`); return; } H.stats.maxWaiting = Math.max(H.stats.maxWaiting, ++waiting); call("onMessage", serverOf(p), data, (m.raw || JSON.stringify(data)).slice(0, 120));      // 伺服器沒在跑的話，輪到的時候就沒人收
   };
   H.disconnect = (p) => { exit(p, null); p.closed = true; p.sink = null; };
   // 斷線一下再回來（頁面會先收到 close、reconnecting: true）
