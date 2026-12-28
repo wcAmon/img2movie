@@ -25,7 +25,7 @@ bool lampOn(LampU l, vec3 d, out vec3 c, out float w) {
     else { vec3 F = l.dir.xyz, R = normalize(cross(F, abs(F.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0))); w = dot(d, F); q = vec2(dot(d, R), dot(d, cross(R, F))); }
     c = vec3(q / w * abs(l.map.w) * 0.5 + 0.5, l.map.x + f); return w > abs(l.map.y);
 }
-bool lampWho(int k, int j, vec3 P, out vec2 c, out float w) { vec4 h = uLampC[j] * vec4(P, 1.0); c = h.xy / h.w; w = h.w; return float(k) == uLampR[j].x && w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0))); }      // 只放人物的那三張
+bool lampWho(int k, int j, vec3 P, out vec2 c, out float w) { c = vec2(0.0); w = 0.0; if (float(k) != uLampR[j].x) return false; vec4 h = uLampC[j] * vec4(P, 1.0); c = h.xy / h.w; w = h.w; return w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0))); }      // 只放人物的那三張。先看是不是這盞燈的，不是就不必算
 float lampVis(int k, vec3 P, vec3 N, float dl, float rnd) {                   // N：朝著燈的那一面的法線
     LampU l = uLamp[k]; vec3 c; float w, v = 1.0; if (lampOn(l, P + N * (0.004 + dl * 0.003) - l.at.xyz, c, w)) v = lampTest(c.xy, c.z, w, vec4(l.map.x, abs(l.map.yzw)), l.at.w, rnd, 0.008);
     for (int j = 0; j < 3; j++) if (v > 0.0 && lampWho(k, j, P + N * 0.003, c.xy, w)) v *= lampTest(c.xy, float(j), w, uLampR[j], l.at.w, rnd, 0.004);
