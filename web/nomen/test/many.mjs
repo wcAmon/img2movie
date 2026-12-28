@@ -34,8 +34,12 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
   }));
 
   inBrowser("人多：手指在大廳捲過卡片，不會替他排一個號碼；真的點下去才去要", ["ruins", "blender"], async ({ H, visit }) => {      // 排了不來的號碼會佔住位子。大廳安靜的時候沒有別的訊息推著隊伍走，後面真的要看的人就白等
-    const opens = () => H.calls.filter((c) => (c.tag || "").includes('"op":"open"')).length, p = await visit("", { w: 390, h: 844, touch: true }), r = p.room(); await r.waitForSelector(".card img:not([hidden])");
-    await r.evaluate(() => { for (const c of document.querySelectorAll(".card")) for (const t of ["pointerdown", "pointercancel"]) c.dispatchEvent(new PointerEvent(t, { pointerType: "touch", isPrimary: true, bubbles: true })); }); await wait(700); await H.idle(); ok(opens() === 0, `捲了一下就去要了 ${opens()} 個場景`); await r.tap('.card:has(.name:text-is("Blender 來回"))'); await playing(r); ok(opens() === 1, `點了一個，要了 ${opens()} 次`); clean(H);
+    const opens = () => [...new Set(H.calls.flatMap((c) => (/"op":"open","id":"([\w-]+)"/.exec(c.tag || "") || []).slice(1)))].join("、"), p = await visit("", { w: 390, h: 844, touch: true }), r = p.room(); await r.waitForSelector(".card img:not([hidden])");
+    await r.evaluate(() => { for (const c of document.querySelectorAll(".card")) for (const t of ["pointerdown", "pointercancel"]) c.dispatchEvent(new PointerEvent(t, { pointerType: "touch", isPrimary: true, bubbles: true })); }); await wait(700); await H.idle(); ok(!opens(), `捲了一下就去要了 ${opens()}`); await r.tap('.card:has(.name:text-is("Blender 來回"))'); await playing(r); ok(opens() === "blender", `點了一個，要了 ${opens()}`); clean(H);
+  });
+  inBrowser("人多：還在排隊就打不開的話，不再說快輪到你了", ["ruins"], async ({ H, visit }) => {      // 例如瀏覽器開不了 WebGL 2。以前兩句話一起留在畫面上，會以為等一下就好
+    H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;
+    const p = await visit(); await p.context().addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; }); await p.reload(); const r = await until(() => p.room(), "重新進來"); await r.waitForSelector(".card img:not([hidden])"); await card(r, "遺跡裡的早晨"); await until(() => r.evaluate(() => marks.list && !document.querySelector("#fail").hidden), "說打不開"); await wait(1300); const s = await text(r, "#note span"); ok(!s, `打不開了，還說「${s}」`); p.errs = []; clean(H, ["QUEUE"]);
   });
   inBrowser("人多的時候，說大約要等幾秒；輪到了就開始", ["ruins"], async ({ H, visit }) => {
     H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;      // 四十五個人點了就不動：排在前面的
