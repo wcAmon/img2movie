@@ -4,11 +4,12 @@ const float ZN = 0.06, ZF = 1000.0, EB = 1.25;                                //
 float linZ(float z) { return 2.0 * ZN * ZF / (ZF + ZN - (2.0 * z - 1.0) * (ZF - ZN)); }
 vec4 envTap(int k, vec3 d, float lod) { return textureLod(tEnv, vec3(octEnc(d) / EB * 0.5 + 0.5, float(k)), lod); }
 #ifdef NOW
-vec3 envCol(int k, vec3 d, float lod) { return envTap(k, d, lod).rgb; }      // 毛玻璃（path.glsl）是把法線歪一圈，歪多少有上限（0.8 × 粗糙度²），沒有尾巴：一半的光落在 0.69 × 粗糙度² 以內，所以 clear.frag 把粗糙度乘 0.83。照漆面的樣子糊，亮的天空會混進整片門玻璃
+vec3 envCol(int k, vec3 d, float lod, float s) { return envTap(k, d, lod).rgb; }      // 毛玻璃（path.glsl）是把法線歪一圈，歪多少有上限（0.8 × 粗糙度²），沒有尾巴：一半的光落在 0.69 × 粗糙度² 以內，所以 clear.frag 把粗糙度乘 0.83。照漆面的樣子糊，亮的天空會混進整片門玻璃
 #else
 // 斜斜看的時候，反光散開的形狀是扁的：沿著看過去的方向一樣寬，垂直的方向只剩 N·V 倍。當成圓的一團去糊，牆頭上的天空會糊進來，柱子、牆、桌面斜著看就發白。所以照窄的那一邊糊，再沿著長的那一邊取兩點，短的取一點（每一格、每一點錯開，前後幾格平均起來是連續的）
+// s：撞到的地方離這個表面多遠、離圖多遠，兩個的比。貼著的東西，反光散開的那一塊在圖上只有這麼一點點
 vec3 envAx = vec3(0.0); float envXi = 0.0;                                    // 長的那一邊的方向和一半的長度（弧度）；這一點錯開多少（±1/2）
-vec3 envCol(int k, vec3 d, float lod) { bool two = dot(envAx, envAx) > 4e-3; vec3 c = envTap(k, normalize(d + envAx * (two ? envXi + 0.5 : 2.0 * envXi)), lod).rgb; if (two) c = 0.5 * (c + envTap(k, normalize(d + envAx * (envXi - 0.5)), lod).rgb); return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
+vec3 envCol(int k, vec3 d, float lod, float s) { vec3 x = envAx * s; lod += log2(s); bool two = dot(x, x) > 4e-3; vec3 c = envTap(k, normalize(d + x * (two ? envXi + 0.5 : 2.0 * envXi)), lod).rgb; if (two) c = 0.5 * (c + envTap(k, normalize(d + x * (envXi - 0.5)), lod).rgb); return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
 #endif
 #ifndef ENVN
 #define ENVN 12
@@ -30,7 +31,7 @@ bool envEdge(int k, vec3 d, float r) {                                        //
 }
 // 這個地方烘好的光（有接空間光點的那一道先填好；w 是 -1：不知道）。室內的玻璃，每一張環境圖都在外面：反射的線一離開看得到的範圍就不知道撞到什麼了，不能當成一路通到天空
 vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    // rgb：往反射的方向看大概多亮；w：那個方向看得到幾成天空；envOut：這個地方幾成露天
-float envLess = 0.0;                                                          // 環境圖說不清楚的那幾成，四周的東西（envIn.rgb，不含天空）算多重。圍起來的地方（巷子、屋簷底下、牆角的窗），從外面畫的圖多半不對，要信自己這裡烘好的
+float envLess = 0.0;                                                          // 這個地方圍起來幾成。看不到這裡的環境圖（站在巷子外、屋簷外畫的）多半說那個方向是天空：比自己這裡烘好的光亮一倍以上就不信，改用四周的東西（envIn.rgb，不含天空）。沒有亮那麼多就照圖，不然鉻球上的倒影會糊成一片米色
 float envJit = 0.0;                                                           // 查環境圖時，出發點左右晃多寬（公尺）。門開著，門外的環境圖只看得到門廳的一塊，那一塊的邊沿著圖上一格一格的輪廓走，像鋸齒；晃一晃再平均就是柔的。只是平移，遠處的倒影不會糊
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
     vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, q0 = l0 * envInv(k, x / max(l0, 1e-3)), sure = q0 > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true, beg = sure == 1.0;      // was：在什麼東西後面，或是還沒離開出發的那個表面（beg）
@@ -39,17 +40,19 @@ vec4 envOne(int k, vec3 P, vec3 R, float lod) {
         float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r), thru = beg && (q - 1.0) * r > e0 + 0.02 * r + 0.015;      // q > 1：比圖上記的遠。thru：還貼著出發的表面就到了別的東西後面（牆角：貼著這面牆照出去，馬上碰到另一面）。中間也撞到了，不然會一路穿過去，照出牆後面的天空
         if (in1 && (thru || !was)) { float g = thru ? e0 : 0.0;      // 斜斜地看過去的牆，位置差一點深度就差很多：折半要夠多次，不然撞到了也會當成接不起來
             float lo = a, hi = t; for (int j = 0; j < 8; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r > g + 0.02 * r + 0.015) hi = m; else lo = m; }
-            X = x + R * hi; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r < g + 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) return vec4(envCol(k, X / r, lod), sure); sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
+            X = x + R * hi; r = length(X); float e = (r * envInv(k, X / r) - 1.0) * r - g; if (e < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) {      // 要走到比那一面深一截才算撞到，所以這裡已經過頭了（離圖八公尺就多 17 公分，照到的會是旁邊的窗）：往回看一點，照深度變的快慢退回剛碰到的地方
+                float h = min(0.06 * r + 0.045, hi), r2 = length(X -= R * h); hi -= clamp(e * h / max(1e-4, e + g - (r2 * envInv(k, X / r2) - 1.0) * r2), 0.0, 2.0 * h); X = x + R * max(hi, 0.0); r = length(X); return vec4(envCol(k, X / r, lod, clamp(hi / r, 0.02, 1.0)), sure);
+            } sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
         }
         beg = beg && in1 && !thru; was = in1; a = t;
     }
-    return vec4(envCol(k, normalize(x + R * 200.0), lod), was ? 0.0 : sure);
+    return vec4(envCol(k, normalize(x + R * 200.0), lod, 1.0), was ? 0.0 : sure);
 }
 vec3 envSee(vec3 P, vec3 R, float lod) {
     vec3 sky = skyL(R); int n = int(uSkyX.z), near = 0; if (n < 1) return mix(uSkyAvg.rgb * 0.25, sky, smoothstep(-0.05, 0.05, R.y)); float w[4], s = 0.0; for (int k = 0; k < 4; k++) { vec3 e = P - uEnv[k].xyz; w[k] = k < n ? 1.0 / sq(0.3 + dot(e, e)) : 0.0; s += w[k]; if (w[k] > w[near]) near = k; }
-    vec4 c = vec4(envIn.w < 0.0 ? mix(envTap(near, R, 4.0).rgb, sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); }
+    vec3 f = envIn.w < 0.0 ? mix(envTap(near, R, 4.0).rgb, sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w); vec4 c = vec4(f, 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); }
     if (c.a < 0.03) for (int k = 0; k < n; k++) if (w[k] < 0.03 * s) { vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (0.3 * e.a); }      // 近的都看不到（圖貼著一根柱子，柱子後面一整片）：問遠一點的，總比當成天空好
-    c += vec4(envIn.rgb, 1.0) * (envLess * (1.0 - sat(c.a))); return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色；知道這裡烘好的光（envIn）就用它
+    float o = 1.0 - sat(c.a); c.rgb /= c.a; return mix(c.rgb, envIn.rgb, envLess * o * (1.0 - min(1.0, sq1(2.0 * luma(f) / max(1e-5, luma(c.rgb))))));      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色；知道這裡烘好的光（envIn）就用它
 }
 vec3 march(vec3 P, vec3 D, float rnd) {                                      // 回傳：打到的東西在畫面上哪裡、可信幾成
     vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(D, 0.0), q; float far = clamp(a.w * 2.5, 2.0, 40.0), t0 = 0.0; if (b.w < 0.0) far = min(far, (a.w - ZN * 1.5) / -b.w); if (far <= 0.0) return vec3(0.0);
