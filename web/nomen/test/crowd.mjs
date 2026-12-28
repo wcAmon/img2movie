@@ -13,7 +13,7 @@
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import vm from "node:vm"; import { createHash } from "node:crypto"; import { fileURLToPath, pathToFileURL } from "node:url";
 import { openD1 } from "./d1.mjs"; import { SCALE, LIMIT, KERNEL, GUESS, guess, bare, script } from "./engine.mjs";
 
-export const NET = { rtt: 100, jitter: 20, mbps: 40, extra: 0 }, PAGE = 1700, AGAIN = 700, DRAW = 650;      // AGAIN：回大廳重新載入，檔案都在瀏覽器裡了
+export const NET = { rtt: 100, jitter: 20, mbps: 40, extra: 0 }, PAGE = 1700, AGAIN = 700, DRAW = 650;      // AGAIN：回大廳重新載入，檔案都在瀏覽器裡了（先把送過幾則存起來，來回一次，才真的換掉）
 const MORE = 1.2, LOAD = 23.1, DB = { query: 0.03, row: 0.012 }, OUT = { one: 0.03, byte: 2.45e-5 }, EPOCH = 1.8e12, ROOM = { wait: 64, line: 64, count: 20, window: 5000, inMsg: 4096, outMsg: 12288, group: 16, max: 256, overruns: 3 };      // MORE：一個訪客從進場到全部到齊的每一則都用平台的引擎跑過，加起來是 guess 的 1.0–1.3 倍，取 1.2；LOAD：開程式要幾毫秒；DB：資料庫自己的（查一次、一列）；OUT：送一則、送一個位元組（guess 只分幾則，一則「輪到你了」和一則 12 KB 的內容算一樣）。都是用平台的引擎在那台電腦上量的
 
 // ── 時間表 ──
@@ -79,7 +79,7 @@ export async function visit(W, X, dir, code, id, plan, V = {}) {
     await W.sleep(wait - NET.rtt * 2); const { c, P, N } = await openPage(W, X, id, dir, code); if (kept && N.seed) N.seed(kept); const S = new Promise((r) => N.on("scenes", r)); N.on("state", (s) => { if (s && s !== "lost") V.state ||= s; }); N.connect(); const L = await S; if (V.lobby === null) V.lobby = W.now - start; const pics = L.slice(0, 8).map((s) => { const p = s.cover && P.piece(s.cover, s.size, 2); if (p) p.catch(() => {}); return s; }), end = () => { V.sent += c.sent; V.bytes += c.bytes; }; if (!scene) { end(); break; }
     await W.sleep(plan.think); const s = L.find((x) => x.id === scene), O = { scene, from: W.now, first: null, all: null }, t0 = W.now; V.seen.push(O); N.on("turn", (ms) => { O.told = W.now - t0 + ms; }); if (!s) { V.error = "大廳沒有這個場景"; break; } P.forget(2, s.cover); const list = P.openScene(scene).then((o) => { O.list = W.now - t0; return o.list; }); list.catch(() => {}); let bye = null; const gone = new Promise((r) => { bye = r; });
     if (plan.blip) W.at(t0 + plan.blip, () => { if (!c.online) return; X.leave(c); c.on.close({ reconnecting: true, reason: "NETWORK" }); W.at(W.now + 1200, () => X.enter(c)); }); if (plan.quit) W.at(t0 + plan.quit, () => bye("quit")); if (stay) W.at(t0 + stay, () => bye("next"));
-    const r = await Promise.race([gone, engine(W, P.fromRoom(list, () => { O.first = W.now - t0 + DRAW; if (O.told) O.off = O.first - DRAW - O.told; })).then(() => "all", (e) => e)]); if (r === "all") O.all = Math.max(O.first, W.now - t0); if (r instanceof Error) V.error = r.message; end(); if (r !== "all" && !(r instanceof Error)) O.left = true; if (r === "next" || (r === "all" && k + 1 < plan.see.length)) { kept = N.sent ? N.sent() : null; X.leave(c); wait = AGAIN; start = W.now; continue; } if (r === "quit") X.leave(c); break;
+    const r = await Promise.race([gone, engine(W, P.fromRoom(list, () => { O.first = W.now - t0 + DRAW; if (O.told) O.off = O.first - DRAW - O.told; })).then(() => "all", (e) => e)]); if (r === "all") O.all = Math.max(O.first, W.now - t0); if (r instanceof Error) V.error = r.message; end(); if (r !== "all" && !(r instanceof Error)) O.left = true; if (r === "next" || (r === "all" && k + 1 < plan.see.length)) { kept = N.sent ? N.sent() : null; await W.sleep(NET.rtt + 50); X.leave(c); wait = AGAIN; start = W.now; continue; } if (r === "quit") X.leave(c); break;
   }
   V.done = true; return V;
 }

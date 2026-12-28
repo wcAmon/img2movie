@@ -144,7 +144,7 @@ export function createRoomHost(opts = {}) {
     win.push(now); rate.set(p.id, win);
     H.stats.maxInBytes = Math.max(H.stats.maxInBytes, bytes); H.stats.maxInWindow = Math.max(H.stats.maxInWindow, win.length);   // 頁面離上限多遠（上限 4096 位元組、20 則）
     if (bytes > L.inMsg) { violation("TOO_LARGE", `${p.id} 送了 ${bytes} 位元組`); H.kick(p, "TOO_LARGE"); return; }
-    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則`); H.kick(p, "RATE"); return; }
+    if (win.length > L.inCount) { violation("RATE", `${p.id} 在 5 秒內送了 ${win.length} 則（幾毫秒以前：${win.map((t) => now - t).join(" ")}）`); H.kick(p, "RATE"); return; }
     H.stats.received++;
     if (H.net.dropIn > 0 && Math.random() < H.net.dropIn) { H.stats.droppedIn++; return; }
     if (!H.players.has(p.id)) return; if (waiting >= L.wait) { H.stats.lost++; fault("QUEUE", `${p.id} 的一則沒有人收：已經有 ${waiting} 則在等`); return; } H.stats.maxWaiting = Math.max(H.stats.maxWaiting, ++waiting); call("onMessage", serverOf(p), data, (m.raw || JSON.stringify(data)).slice(0, 120));      // 伺服器沒在跑的話，輪到的時候就沒人收

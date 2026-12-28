@@ -9,7 +9,7 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
 
   crowded("一個人看，不必排隊", ["--n", "1"], (r) => { fine(r); ok(r.first[1] < 1500 && r.all[1] < 17500, `第一眼 ${sec(r.first[1])}、全部 ${sec(r.all[1])}`); ok(!r.off.length, "一個人也要排隊"); });
   crowded("五十個人十秒內進來看同一個場景，第一眼不超過三秒，沒有一則被丟掉", ["--n", "50", "--limit", "24", "--seed", "1"], (r) => { fine(r); ok(!r.noFirst && r.first[1] < 3000, `第一眼最慢 ${sec(r.first[1])}，還有 ${r.noFirst} 個人沒看到`); ok(!r.T.lost, `丟了 ${r.T.lost} 則`); });
-  crowded("一百個人有看有走、斷線、換場景，沒有人被斷線", ["--n", "100", "--how", "mixed", "--limit", "32"], (r) => { fine(r); ok(!r.T.rate, `${r.T.rate} 個人送太快被斷線`); ok(r.lobby[1] < 3500, `大廳最慢 ${sec(r.lobby[1])}`); });
+  crowded("一百二十個人有看有走、斷線、換場景，沒有人因為送太快被關掉", ["--n", "120", "--how", "mixed", "--limit", "40"], (r) => { fine(r); ok(!r.T.rate, `${r.T.rate} 個人送太快被斷線`); ok(r.lobby[1] < 3500, `大廳最慢 ${sec(r.lobby[1])}`); });
 
   // 《遺跡》的目錄，和收一則最大的
   const opened = (a) => a.find((m) => m.t === "end"), listOf = (a) => JSON.parse(a.filter((m) => m.t === "list").map((m) => m.d).join("")), some = (L, k) => L.pieces.slice(k, k + 6).map((p) => [p[3], 0, Math.min(40, rowsOf(p[4]))]);
@@ -32,7 +32,11 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
   }));
 
   inBrowser("人多的時候，說大約要等幾秒；輪到了就開始", ["ruins"], async ({ H, visit }) => {
-    const p = await visit(), r = p.room(); await r.waitForSelector(".card img:not([hidden])"); H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;
-    await card(r, "遺跡裡的早晨"); await until(async () => /大約再等 \d+ 秒/.test(await text(r, "#note span")), "說要等幾秒", 4000); await p.shot("人多"); ok(!(await r.evaluate(() => window.scene)), "還在排隊就開始了"); for (const b of B) b.leave(); await playing(r); await until(async () => !(await text(r, "#note span")), "輪到了就收起來"); ok(await r.evaluate(() => marks.first > 0), "沒有第一眼"); clean(H, ["QUEUE"]);
+    H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;      // 四十五個人點了就不動：排在前面的
+    const sizes = [["手機直", 390, 844], ["手機橫", 844, 390], ["", 1280, 800]]; for (const [n, w, h] of sizes) {
+      const p = await visit("", { w, h, touch: !!n }), r = p.room(); await r.waitForSelector(".card img:not([hidden])"); await card(r, "遺跡裡的早晨"); await until(async () => /大約再等 \d+ 秒/.test(await text(r, "#note span")), n + "說要等幾秒", 6000); await p.shot("人多" + n); ok(!(await r.evaluate(() => window.scene)), "還在排隊就開始了");
+      const over = await r.evaluate(() => { const box = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); }, a = document.querySelector("#note").getBoundingClientRect(); return ["#big", "#load .bar", "#load p", "#load progress", "#home"].filter((q) => { const e = document.querySelector(q); if (!e) return false; const b = box(e); return b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }).join("、"); }); ok(!over, `${n}：蓋住 ${over}`); if (n) { await p.context().close(); continue; }
+      for (const b of B) b.leave(); await playing(r); await until(async () => !(await text(r, "#note span")), "輪到了就收起來"); ok(await r.evaluate(() => marks.first > 0), "沒有第一眼");
+    } clean(H, ["QUEUE"]);
   });
 };

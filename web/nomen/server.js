@@ -79,10 +79,10 @@ async function waiting(dig) { const o = []; for (const r of await all("SELECT id
 // ── 人多的時候 ── 一個人收一個大的場景，要佔住這裡大約半秒。幾十個人一起來，要做的比做得完的多；平台最多讓 64 則在等，再來的直接丟掉，也不告訴頁面，頁面只好重問，就更塞。
 //   所以由這裡排（說法像看診叫號）。第一眼：同時在路上的最多 way 則，位子滿了就排隊（open 的回答裡 w：大約還要幾毫秒；別的事也要時間，所以是前面的則數 × 一則的時間 × 1.5，模擬裡和真的差的中位數不到一秒），輪到了送一則 go；其餘的內容：大家平分剩下的時間（open、get 的回答裡 m：同時最多幾則在路上，o：過幾毫秒再問）。
 //   人少的時候這幾格都沒有，頁面和以前一樣一口氣要。以前的頁面不說這一則是第一眼還是其餘（m.p），也看不懂這幾格：照樣馬上回答。
-//   now1：輪到的人 → { n 還要幾則, t 什麼時候輪到的 }；line1：在等的人（先來的在前面）→ 還要幾則；owed：在等的一共幾則；rest：正在收其餘的人 → 最近一次來問；cost：一則 get 佔多久（邊做邊量）；share：其餘的可以用掉幾成時間；dozing：叫他等一下再來拿其餘的（等最久的在前面）；spare：剛才閒著幾毫秒
+//   now1：輪到的人 → { n 還要幾則, t 什麼時候輪到的 }；line1：在等的人（先來的在前面）→ 還要幾則；owed：在等的一共幾則；rest：正在收其餘的人 → 最近一次來問；cost：一則 get 佔多久（邊做邊量）；share：其餘的可以用掉幾成時間（rest 裡也有已經收完的人，所以可以超過 1）；dozing：叫他等一下再來拿其餘的（等最久的在前面）；spare：剛才閒著幾毫秒
 const SPELL = 3000, now1 = new Map(), line1 = new Map(), rest = new Map(); let way = 32, owed = 0, cost = 12, share = 0.8, ended = 0, idle = 0, mark = 0, spare = 0; const dozing = new Map();      // SPELL：一個位子最多佔這麼久（網路慢的人，自己接著收就好）
-// 空檔有多少，看得出忙不忙：半秒看一次。幾乎沒有空檔，在等的就會越排越長（進場、封面這些不必叫號的也在裡面）：少叫幾個、其餘的慢一點；空檔很多就多一點、快一點
-function pace() { const gap = Math.max(0, t0 - ended - 2); idle += gap; spare = Math.min(100, spare / 2 + gap); if (t0 - mark > 500) { const k = idle / (t0 - mark); share = Math.min(1.2, Math.max(0.1, share * (k < 0.05 ? 0.8 : k > 0.2 ? 1.25 : 1))); way = Math.min(40, Math.max(12, way + (k < 0.02 ? -4 : k > 0.1 ? 4 : 0))); idle = 0; mark = t0; } }
+// 空檔有多少，看得出忙不忙：半秒看一次。幾乎沒有空檔，在等的就會越排越長（進場、封面這些不必叫號的也在裡面）：少叫幾個、其餘的慢一點；空檔很多就多一點、快一點。人很多的時候放得太快，空檔看起來還有，下一刻就塞滿了：六十人以上最多 1.2
+function pace() { const gap = Math.max(0, t0 - ended - 2); idle += gap; spare = Math.min(100, spare / 2 + gap); if (t0 - mark > 500) { const k = idle / (t0 - mark); share = Math.min(rest.size > 60 ? 1.2 : 2, Math.max(0.1, share * (k < 0.05 ? 0.8 : k > 0.2 ? 1.25 : 1))); way = Math.min(40, Math.max(12, way + (k < 0.02 ? -4 : k > 0.1 ? 4 : 0))); idle = 0; mark = t0; } }
 function queue(p, n) { const x = { t: "end" }; if (line1.has(p.id)) { owed += n - line1.get(p.id); line1.set(p.id, n); } else if (n > 0 && !now1.has(p.id)) { if (line1.size || !fits(n)) { line1.set(p.id, n); owed += n; } else now1.set(p.id, { n, t: t0 }); } if (line1.has(p.id)) x.w = Math.round(owed * cost * 1.5); return next(p, x); }
 const fits = (n) => { let k = Math.min(8, n); for (const [id, a] of now1) { if (t0 - a.t > SPELL) now1.delete(id); else k += Math.min(8, a.n); } return k <= way; };
 function call() {      // 有位子了：叫下一個。第一眼都沒有人在等、伺服器又閒著，就提早叫等最久的來拿其餘的。這一次送的要是快滿 64 KiB 了就等下一則：超過的話，連剛才送的都不算
@@ -92,7 +92,7 @@ function call() {      // 有位子了：叫下一個。第一眼都沒有人在
 }
 function next(p, x) {
   rest.delete(p.id); for (const [id, t] of rest) { if (t0 - t < 8000) break; rest.delete(id); } rest.set(p.id, t0); dozing.delete(p.id); const n = rest.size, gap = n * cost / (line1.size ? 0.15 : share);
-  if (gap > 260) { dozing.set(p.id, t0); x.m = 1; x.o = Math.round(Math.min(5000, gap) * (0.75 + Math.random() / 2)); } else if (n > 5) x.m = Math.max(1, Math.floor(40 / n)); return x;      // 260：一個人本來就是平均這麼久才問得了一則（5 秒 19 則）。40：頁面一次最多 8 則在路上，慢了一陣子突然都放開，八個人就是 64 則，剛好塞滿
+  if (gap > 260) { dozing.set(p.id, t0); x.m = 1; x.o = Math.round(Math.min(5000, gap) * (0.75 + Math.random() / 2)); } else if (n > 5) x.m = Math.max(2, Math.round(48 / n)); return x;      // 260：一個人本來就是平均這麼久才問得了一則（5 秒 19 則）。48：頁面一次最多 8 則在路上，慢了一陣子突然都放開，八個人就是 64 則，剛好塞滿；至少 2 則：一則一則來，網路遠的人會用不完名額
 }
 function after(p, kind) { cost += (Math.min(60, Date.now() - t0 + 1.5) - cost) * 0.1; if (kind === 1) { const n = line1.get(p.id); if (n) { owed -= n; line1.delete(p.id); now1.set(p.id, { n, t: t0 }); } const a = now1.get(p.id); if (a && --a.n < 1) now1.delete(p.id); return null; } if (kind !== 3) return null; quit(p.id); return next(p, {}); }      // 還沒叫到就自己來了（等太久、叫的那一則掉了）：算輪到了，不然等一下叫到他，位子就空著
 const quit = (id) => { const n = line1.get(id); if (n) { owed -= n; line1.delete(id); } now1.delete(id); }, away = (p) => { quit(p.id); rest.delete(p.id); dozing.delete(p.id); };
