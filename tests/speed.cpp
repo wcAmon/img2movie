@@ -60,6 +60,20 @@ TEST(s_first, "快 人物先畫一遍深度：不畫的地方和上色的那一�
     CHECK(times(a, "discard") == 3 && times(a, "if (!s.front && !throat(vP)) discard;") == 1 && times(a, "bool inside = !s.front && " + inside + "m." + shell) == 1 && times(a, "if (inside) discard;") == 1 && times(a, "if (!inside) discard;") == 1, "cast.frag.glsl 的 discard 變了"); CHECK(times(z, "discard") == 2 && times(z, "if (!front && !throat(vP)) discard;") == 1 && times(z, "if (!front && " + inside + "shell > 0.5) discard;") == 1);
     CHECK(times(v, "invariant gl_Position;") == 1); std::string r; CHECK(readFile(joinPath(I2M_ROOT, "engine/web/render.cpp"), r)); CHECK(times(r, "x == 6 || x == 9") == 1 && times(a, "#if KIND == 6") == 1 && times(a, "#elif KIND == 9") == 1 && times(z, "#if KIND == 6 || KIND == 9") == 1, "哪幾種材質有 discard，三個地方要一樣");
 }
+TEST(s_read, "快 小張的圖先讀好再算：讀貼圖的迴圈裡，判斷完不再讀；也不拿算出來的編號讀寫陣列") {
+    // 讀一格、判斷、再讀下一格，顯示卡就會讀一格等一格：改掉以後 under、ao、taa 各省兩成，far 只剩三分之一。畫面一樣，只有量時間才看得出來，所以用看的
+    for (const char* n : {"far.frag.glsl", "fill.frag.glsl", "under.frag.glsl", "ao.frag.glsl", "taa.frag.glsl", "dofa.frag.glsl", "doft.frag.glsl", "fog.frag.glsl", "shadow.glsl"}) {
+        const std::string t = glsl(n); size_t loops = 0;
+        for (size_t i = 0; (i = t.find("for (", i)) != std::string::npos; i++) {
+            size_t e = i + 4; int d = 0; do { d += t[e] == '(' ? 1 : t[e] == ')' ? -1 : 0; e++; } while (d && e < t.size()); while (e < t.size() && isspace((unsigned char)t[e])) e++; const size_t b = e;      // 迴圈的身體：一整塊大括號，或到分號為止
+            if (t[e] == '{') { d = 0; do { d += t[e] == '{' ? 1 : t[e] == '}' ? -1 : 0; e++; } while (d && e < t.size()); } else e = t.find(';', e); const std::string in = t.substr(b, e - b); size_t last = 0; for (const char* k : {"textureLod(", "texture(", "texelFetch("}) if (const size_t p = in.rfind(k); p != std::string::npos) last = std::max(last, p + 1); if (!last) continue; loops++;
+            bool asked = false; for (size_t p = 0; (p = in.find("if (", p)) != std::string::npos; p++) { size_t q = p + 3; int k = 0; do { k += in[q] == '(' ? 1 : in[q] == ')' ? -1 : 0; q++; } while (k && q < in.size()); asked |= q < last; }      // 讀的那一次就在 if 的括號裡，不算
+            const bool outer = times(in, "for (") > 0, lamp = times(in, "uLamp") > 0; CHECK(outer || lamp || (!times(in, "continue") && !times(in, "break") && !asked), "%s：讀貼圖的迴圈裡，判斷完又讀：%s", n, in.substr(0, 160).c_str());      // 外面那一圈（一個方向、一盞燈）整個跳過沒有關係
+        }
+        CHECK(times(t, "[i") == times(t, "SPIRAL[i]") && !times(t, "[n++"), "%s：用算出來的編號讀寫陣列，整個陣列會放到記憶體裡去", n); CHECK(loops < 12, "%s：%zu", n, loops);
+    }
+    const std::string s = glsl("shadow.glsl"); const size_t a = s.find("float sunFlat("), b = s.find("\n}", a); CHECK(a != std::string::npos && times(s.substr(a, b - a), "for (") == 1, "sunFlat 撒點的那一段要展開");
+}
 TEST(s_pace, "快 跑不動就畫小一點：慢的裝置維持每秒 50 格，跑得動就慢慢加回來，不會忽大忽小") {
     for (const f64 start : {1.2e6, 0.45e6}) {                                 // 電腦、手機一開始的大小
         Device s{13, 14, 0.1, 4, 60}; s.p.area = start; s.sizes = {start}; s.run(5); const f64 fps = s.run(115), low = *std::min_element(s.sizes.begin(), s.sizes.end()); CHECK(fps >= 50, "慢五倍的顯示卡只有 %.1f 格", fps); CHECK(s.turns <= 14 && s.p.area > 0.3e6 && low > 0.3e6, "兩分鐘換了 %d 次大小，最小 %.0f", s.turns, low); for (size_t i = 1; i < s.sizes.size(); i++) if (i > 2) CHECK(s.sizes[i] < s.sizes[i - 1] * 1.3 && s.sizes[i] > s.sizes[i - 1] * 0.7, "忽然從 %.0f 變成 %.0f", s.sizes[i - 1], s.sizes[i]);

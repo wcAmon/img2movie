@@ -39,7 +39,7 @@ void People::face(const std::vector<f32>& mats) {
 bool People::step(const std::vector<f32>& mats, u32 castMat, int hairMax) {
     const u32 s = at_++; if (s == 0) { if (!C.linked(mats, castMat)) fail("人物的資料對不起來"); build(mats, castMat); return true; }
     if (s == 1) {
-        va_ = gl_createVertexArray(); bindArray(va_); bindBuffer(GL_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ARRAY_BUFFER, Vb_.data(), (unsigned)(Vb_.size() * sizeof(CastVtx)), GL_STATIC_DRAW); gl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ELEMENT_ARRAY_BUFFER, Ib_.data(), (unsigned)(Ib_.size() * 4), GL_STATIC_DRAW);
+        va_ = gl_createVertexArray(); bindArray(va_); bindBuffer(GL_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ARRAY_BUFFER, Vb_.data(), (unsigned)(Vb_.size() * sizeof(CastVtx)), GL_STATIC_DRAW); lead(Ib_.data(), Ib_.size()); gl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, gl_createBuffer()); gl_bufferData(GL_ELEMENT_ARRAY_BUFFER, Ib_.data(), (unsigned)(Ib_.size() * 4), GL_STATIC_DRAW);
         struct A { int l, n; u32 t; int norm, at, whole; }; for (const A& a : {A{0, 3, GL_FLOAT, 0, 0, 0}, A{1, 2, GL_SHORT, 1, 12, 0}, A{2, 4, GL_UNSIGNED_BYTE, 1, 16, 0}, A{3, 4, GL_UNSIGNED_BYTE, 0, 20, 1}, A{4, 2, GL_FLOAT, 0, 24, 0}, A{5, 4, GL_UNSIGNED_SHORT, 0, 32, 1}, A{6, 4, GL_UNSIGNED_BYTE, 0, 40, 0}}) { const int all = (int)sizeof(CastVtx); gl_enableVertexAttribArray(a.l); if (a.whole) gl_vertexAttribIPointer(a.l, a.n, a.t, all, (unsigned)a.at); else gl_vertexAttribPointer(a.l, a.n, a.t, a.norm, all, (unsigned)a.at); } bindArray(0); std::vector<CastVtx>().swap(Vb_); std::vector<u32>().swap(Ib_);
         const int nm = parts.empty() ? 0 : (int)(parts.back().move + parts.back().moving); int ng = 0; for (auto& h : C.hairs) ng += (int)h.rest.size(); for (int k = 0; k < 2; k++) { bone_[k] = tex(768, rowsOf((int)C.bones.size(), 256), F_RGBA32F); move_[k] = tex(1024, rowsOf(nm, 1024), F_RGBA32UI); } guide_ = tex(PW, rowsOf(ng, PW), F_RGBA32F); root_ = list(Rt_.data(), Rt_.size(), F_RGBA32F, 1024);
         glow_ = list(Gw_.data(), Gw_.size() / 4, F_RGBA16I); lit_ = tex(PW, rowsOf(gr_, PW), F_RGBA16F); litF_ = fbo({&lit_}); std::vector<i16>().swap(Gw_); return !hairs.empty();      // 身上的光：係數不變，每一刻只換十幾個顏色，乘出來的結果存在 lit_（一點一格）
@@ -68,7 +68,7 @@ bool People::pose(f64 t, bool jump) {
 }
 bool People::turn(int k) { bool ch = false; all_ = k > 0; for (auto& h : hairs) for (Lock& l : h.locks) { const int a = l.n < l.max ? (int)((i64)k * l.n % l.max) : 0; if (a != l.from) { l.from = a; ch = true; } } return ch; }      // 疊起來就等於擲好的全部都畫了（少少幾根加寬的，看起來像稻草）
 void People::light(Prog* p) {
-    if (litAt_ == t_) return; litAt_ = t_; to(litF_); state(ST_COLOR); bind(tGlow, glow_); p->use().set(uGN, gk_, gr_, CAST_GLOW, 0);
+    if (litAt_ == t_) return; litAt_ = t_; over(litF_); bind(tGlow, glow_); p->use().set(uGN, gk_, gr_, CAST_GLOW, 0);
     if (gk_) { std::vector<f32> v(C.glows * 3 + 1); C.light((f32)t_, v.data()); Gl_.assign((size_t)gk_, Vec4()); for (u32 k = 0; k < C.glows; k++) Gl_[k] = Vec4(v[k * 3], v[k * 3 + 1], v[k * 3 + 2], 0); if (p->loc[uGlow]) gl_uniform4fv(p->loc[uGlow], &Gl_[0].x, gk_ * 4); } full();
 }
 void People::hair(Prog* p, const Hair& h) { p->set(uH0, h.pts, h.segs, h.per, h.row).set(uH1, h.guide, h.root, h.at, h.bone); }
