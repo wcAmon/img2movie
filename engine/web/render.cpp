@@ -96,16 +96,17 @@ void Renderer::castShadow() {
     f64 b[6]; const D3 ax[3] = {sx_, sy_, sun_}; K->box(ax, b); const f64 px = 2 * half_ / Q.cast, u = round0((b[0] + b[1]) / 2 / px) * px, v = round0((b[2] + b[3]) / 2 / px) * px, z1 = b[5] + 0.3;
     put(D_.castVP, slide(sx_, sy_, sun_, 2 * half_, 2 * half_, u, v, z1, zr_)); put(D_.cast, px, Q.cast, zr_, 0);
 }
+// 身體在第二張裡再畫一次，不抄第一張：抄要等第一張整張畫完，後面所有的頂點都跟著排隊（《遺跡》每一格多 0.5 毫秒）
 // 頭髮畫兩次：一次和身體疊在同一張深度裡（地上的影子、頭髮自己擋自己），一次疊成「擋掉多少」（臉和衣服；本來就是柔的，一半大小、一半的根數就夠）
 void Renderer::castMap() {
     to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (K->hairs.empty()) return; const f64 px = 2 * half_ / Q.cast;
-    copy(castF_, castHF_, true); to(castHF_); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS / 2, 0, 5 * px); state(ST_COLOR);
+    to(castHF_); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS / 2, 0, 5 * px); state(ST_COLOR);
 }
 // 會動的東西擋住腳下多少天空光：從正上方畫一張小圖，記最低和最高到哪裡，再從每一格的地面往上看
 void Renderer::groundMap() {
     f64 b[6]; K->box(TOP, b); const f64 px = 2 * wide_ / Q.under; low_[0] = round0((b[0] + b[1]) / 2 / px) * px; low_[1] = round0((b[2] + b[3]) / 2 / px) * px; low_[2] = 1 / wide_; low_[3] = wide_; const f64* l = low_;
     to(slabF_); state(ST_COLOR | ST_BLEND); gl_clearColor(1e4f, 0, 0, -1e4f); gl_clear(GL_COLOR_BUFFER_BIT); gl_blendEquationSeparate(GL_MIN, GL_MAX); K->mesh([&](const People::Run& r) { return r.kind < 18 ? &slabP_->use().set(uSlab, l[0], l[1], l[2], l[3]) : nullptr; }); gl_blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); state(ST_COLOR);
-    to(bodyF_); bind(tSlab, slab_); fillP_->use(); full(); to(underF_); bind(tSlab, body_); bind(tFloor, W.floorT); underP_->use().set(uSlab, l[0], l[1], l[2], l[3]); full();
+    to(bodyF_); bind(tSlab, slab_); fillP_->use(); full(); to(underF_); bind(tSlab, body_); bind(tFloor, W.floorT); const f64 e = 0.1 + 2 * px; underP_->use().set(uSlab, l[0], l[1], l[2], l[3]).set(uSpan, b[0] - e, b[2] - e, b[1] + e, b[3] + e); full();
 }
 
 // ── 燈 ── 不動的燈，影子圖畫一次就好；每一格只填「現在多亮、在哪裡」。最照得到人物的兩盞另外畫人物的影子

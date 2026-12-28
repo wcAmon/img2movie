@@ -4,7 +4,9 @@ export function openGL(canvas) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: false });
   if (!gl) throw new Error("這個瀏覽器開不了 WebGL 2");
   const float = !!gl.getExtension("EXT_color_buffer_float"); if (!float && !gl.getExtension("EXT_color_buffer_half_float")) throw new Error("這台裝置的顯示晶片不能畫到浮點貼圖");
-  gl.getExtension("OES_texture_float_linear"); const dbg = gl.getExtension("WEBGL_debug_renderer_info"); return { gl, float, name: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "" };
+  // 平塗的數值（flat：哪一種材質）預設照三角形的最後一個頂點，Metal 卻是照第一個：瀏覽器得每一格把幾百萬個索引重排一遍。能改就改成第一個，索引在上傳前轉好（gl.cpp 的 lead）
+  const pv = gl.getExtension("WEBGL_provoking_vertex"); if (pv) pv.provokingVertexWEBGL(pv.FIRST_VERTEX_CONVENTION_WEBGL);
+  gl.getExtension("OES_texture_float_linear"); const dbg = gl.getExtension("WEBGL_debug_renderer_info"); return { gl, float, first: !!pv, name: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "" };
 }
 export function socket(gl) {
   const sock = { memory: null, mark: null };                                  // memory：引擎開好之後才有；mark：量每一道花多少時間（peek.mjs 要量的時候才接上）

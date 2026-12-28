@@ -78,7 +78,8 @@ void bind(Smp k, const Tex& t);                                               //
 void bindArray(u32 vao); void bindBuffer(u32 target, u32 b);                  // 記得現在接的是哪一個
 struct Ubo { u32 b = 0; void make(size_t bytes, int slot); void up(const void* p, size_t n); };
 
-void glStart(bool floatTargets);                                              // floatTargets：畫得到 11、10 位元的浮點貼圖（有些手機只能 16 位元）
+void glStart(bool floatTargets, bool firstVertex);                            // floatTargets：畫得到 11、10 位元的浮點貼圖（有些手機只能 16 位元）；firstVertex：平塗的數值照三角形的第一個頂點，不是最後一個（gl.mjs 的 openGL）
+void lead(u32* tri, size_t n);                                                // 三角形的索引上傳之前過一次：照第一個頂點的，每個三角形轉一格，平塗的還是原來那個頂點
 struct Noise { Tex n, w; }; const Noise& noise(); Prog* noiseCode();         // 材質用的兩塊噪聲：整個頁面只做一次。noiseCode：先把它的程式送出去編
 extern u32 gMatBlocks; inline int matSlot(u32 i) { return i ? 2 + (int)i : 1; }      // 材質表分成幾塊、第 i 塊接在哪一格（0 是每一格的數值，2 是燈）
 extern int gCalls;                                                            // 檢查用：過了幾次橋（只算繪製和接貼圖）

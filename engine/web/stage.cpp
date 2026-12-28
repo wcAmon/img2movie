@@ -49,7 +49,7 @@ bool Stage::step(const Crate& c) {
         case 7: vb = gl_createBuffer(); bindBuffer(GL_ARRAY_BUFFER, vb); gl_bufferData(GL_ARRAY_BUFFER, c.get<u8>(CR_VTX), c.bytes[CR_VTX], GL_STATIC_DRAW); return true;
         case 8: {
             shapes(); solid.va = gl_createVertexArray(); bindArray(solid.va); bindBuffer(GL_ARRAY_BUFFER, vb); struct A { int l, n; u32 t; int norm, at, whole; }; for (const A& a : {A{0, 3, GL_UNSIGNED_SHORT, 1, 0, 0}, A{1, 1, GL_UNSIGNED_SHORT, 0, 6, 1}, A{2, 2, GL_SHORT, 1, 8, 0}, A{3, 4, GL_UNSIGNED_BYTE, 1, 12, 0}, A{4, 4, GL_UNSIGNED_BYTE, 0, 16, 1}}) { gl_enableVertexAttribArray(a.l); if (a.whole) gl_vertexAttribIPointer(a.l, a.n, a.t, 20, (unsigned)a.at); else gl_vertexAttribPointer(a.l, a.n, a.t, a.norm, 20, (unsigned)a.at); }
-            ib = gl_createBuffer(); gl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib); gl_bufferData(GL_ELEMENT_ARRAY_BUFFER, c.get<u8>(CR_IDX), c.bytes[CR_IDX], GL_STATIC_DRAW); instanced(); bindArray(0); return false;
+            lead(const_cast<u32*>(c.get<u32>(CR_IDX)), c.count<u32>(CR_IDX)); ib = gl_createBuffer(); gl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib); gl_bufferData(GL_ELEMENT_ARRAY_BUFFER, c.get<u8>(CR_IDX), c.bytes[CR_IDX], GL_STATIC_DRAW); instanced(); bindArray(0); return false;
         }
     }
     return false;

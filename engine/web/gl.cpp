@@ -4,7 +4,7 @@
 namespace i2m {
 int gCalls = 0; u32 gMatBlocks = 1;
 namespace {
-struct Now { u32 prog = 0, vao = 0, fbo = ~0u, arr = 0, active = ~0u, unit[32] = {}, st = 0, src = 0, dst = 0; int vw = -1, vh = -1; } N; bool gFloat = true;
+struct Now { u32 prog = 0, vao = 0, fbo = ~0u, arr = 0, active = ~0u, unit[32] = {}, st = 0, src = 0, dst = 0; int vw = -1, vh = -1; } N; bool gFloat = true, gFirst = false;
 struct FmtRow { u32 in, fmt, type; };
 FmtRow row(Fmt f) {
     static const FmtRow T[] = {{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE}, {GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV}, {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT}, {GL_RGB9_E5, GL_RGB, GL_UNSIGNED_INT_5_9_9_9_REV}, {GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT}, {GL_RG16F, GL_RG, GL_HALF_FLOAT}, {GL_R16F, GL_RED, GL_HALF_FLOAT}, {GL_R8, GL_RED, GL_UNSIGNED_BYTE}, {GL_RGBA32F, GL_RGBA, GL_FLOAT}, {GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT}, {GL_RGBA16I, GL_RGBA_INTEGER, GL_SHORT}, {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT}};
@@ -15,7 +15,8 @@ void unit(u32 u) { if (N.active != u) { N.active = u; gl_activeTexture(GL_TEXTUR
 void hold(const Tex& t) { unit(UNIT_SPARE); if (N.unit[UNIT_SPARE] != t.id) { N.unit[UNIT_SPARE] = t.id; gl_bindTexture(t.target, t.id); } }      // 搬資料時接在備用的那一格，不動別人的
 }  // namespace
 
-void glStart(bool floatTargets) { gFloat = floatTargets; gl_pixelStorei(GL_UNPACK_ALIGNMENT, 1); gl_depthFunc(GL_LESS); gl_disable(GL_DITHER); gl_polygonOffset(1.5f, 2); N.st = ST_WRITE | ST_COLOR; N.src = GL_ONE; N.dst = GL_ZERO; }
+void lead(u32* t, size_t n) { if (gFirst) for (size_t i = 0; i + 2 < n; i += 3) { const u32 c = t[i + 2]; t[i + 2] = t[i + 1]; t[i + 1] = t[i]; t[i] = c; } }
+void glStart(bool floatTargets, bool firstVertex) { gFloat = floatTargets; gFirst = firstVertex; gl_pixelStorei(GL_UNPACK_ALIGNMENT, 1); gl_depthFunc(GL_LESS); gl_disable(GL_DITHER); gl_polygonOffset(1.5f, 2); N.st = ST_WRITE | ST_COLOR; N.src = GL_ONE; N.dst = GL_ZERO; }
 
 // ── 貼圖 ──
 Tex tex(int w, int h, Fmt f, TexOpt o) {

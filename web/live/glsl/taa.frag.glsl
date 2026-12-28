@@ -12,9 +12,14 @@ vec3 hist(vec2 uv) {
     r += textureLod(tHist, vec2(t12.x, t0.y), 0.0).rgb * w12.x * w0.y; r += textureLod(tHist, vec2(t0.x, t12.y), 0.0).rgb * w0.x * w12.y; r += textureLod(tHist, t12, 0.0).rgb * w12.x * w12.y; r += textureLod(tHist, vec2(t3.x, t12.y), 0.0).rgb * w3.x * w12.y; r += textureLod(tHist, vec2(t12.x, t3.y), 0.0).rgb * w12.x * w3.y;
     return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3(0));
 }
+// 相鄰九點裡的一點。寫成九個呼叫、沒有 if：寫成迴圈的話，顯示卡一點一點排隊讀（慢兩成）
+float zb = 1.0, ws = 0.0, g = 0.0; ivec2 bp; vec3 m1 = vec3(0), m2 = vec3(0), cur = vec3(0); vec4 own = vec4(0);
+void tap(ivec2 px, int x, int y) {
+    ivec2 q = clamp(px + ivec2(x, y), ivec2(0), ivec2(uRes.xy) - 1); float z = texelFetch(tDepth, q, 0).r; vec4 t = texelFetch(tCur, q, 0); bool n = z < zb; zb = n ? z : zb; bp = n ? q : bp;
+    vec3 c = yc(tm(t.rgb)); float s = t.a > 1.1 ? 1.0 : 0.0; g = max(g, t.a * s); own += vec4(c, 1.0) * s; m1 += c; m2 += c * c; vec2 e = vec2(x, y) - uJit.xy * uRes.xy * 0.5; float w = exp(-2.29 * dot(e, e)); cur += c * w; ws += w;
+}
 void main() {
-    ivec2 px = ivec2(gl_FragCoord.xy); vec2 uv = gl_FragCoord.xy * uRes.zw; float zb = 1.0; ivec2 bp = px; vec3 m1 = vec3(0), m2 = vec3(0), cur = vec3(0); float ws = 0.0, g = 0.0; vec4 own = vec4(0);
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = clamp(px + ivec2(x, y), ivec2(0), ivec2(uRes.xy) - 1); float z = texelFetch(tDepth, q, 0).r; if (z < zb) { zb = z; bp = q; } vec4 t = texelFetch(tCur, q, 0); vec3 c = yc(tm(t.rgb)); if (t.a > 1.1) { g = max(g, t.a); own += vec4(c, 1.0); } m1 += c; m2 += c * c; vec2 e = vec2(x, y) - uJit.xy * uRes.xy * 0.5; float w = exp(-2.29 * dot(e, e)); cur += c * w; ws += w; }
+    ivec2 px = ivec2(gl_FragCoord.xy); vec2 uv = gl_FragCoord.xy * uRes.zw; bp = px; tap(px, -1, -1); tap(px, 0, -1); tap(px, 1, -1); tap(px, -1, 0); tap(px, 0, 0); tap(px, 1, 0); tap(px, -1, 1); tap(px, 0, 1); tap(px, 1, 1);
     cur /= ws; m1 /= 9.0; vec3 sd = sqrt(max(vec3(0), m2 / 9.0 - m1 * m1)); vec2 mv;
     if (zb >= 1.0) { vec3 d = worldAt(uv, 1.0) - uCam.xyz; vec4 q = uPrevVP * vec4(uEye.xyz + d, 1.0); mv = q.xy / q.w * 0.5 + 0.5 - uv; } else mv = texelFetch(tVel, bp, 0).rg;
     // 會動的亮面（a > 1.1，light.frag、clear.frag 寫的）：相鄰九點各取了不同方向的倒影，合起來才是完整的一份，所以把九點裡是亮面的平均（mirror.glsl）。g：差得夠多才平均。
