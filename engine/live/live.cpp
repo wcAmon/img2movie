@@ -174,7 +174,7 @@ void liveBuild(const LiveSrc& src, LiveScene& S, bool all) {
     S.finish(); if (all) leafField(src, S);
 }
 std::vector<LiveItemRec> LiveScene::itemRecs() const {
-    std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8; } return o;
+    std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8 | (u32)potted(a) << 16; } return o;
 }
 
 // ───────────────────────────── 每一格：哪些小叢看得到、畫幾筆 ─────────────────────────────
@@ -251,7 +251,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
     for (const LiveGroup& G : S.groups) {
         bool gin; if (out(G.c, G.r, gin)) continue; if (2 * G.big * V.ppm / near(G.c, G.r) < Q.minPx || holes(V, G.c, Vec3(G.r * V.px, G.r * V.py, G.r), true).open <= 0) continue;
         for (u32 ii = G.first; ii < G.first + G.n; ii++) {
-            const LiveItem& I = S.items[ii]; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
+            const LiveItem& I = S.items[ii]; if (V.offN && std::find(V.off, V.off + V.offN, ii) != V.off + V.offN) continue; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
             const LiveModel& M = S.models[I.model]; const f32* m = I.m;
             // 外接盒往某個方向伸出去多少：盒子的三條邊各自投影過去再加起來。sway：風最多把它吹開多遠（小叢的位置是沒有風的時候量的）
             f32 pa[6][3], ca[3][3]; const f32 sway = 1.2f * (M.wind == 1 ? I.wind * mmax(0.0f, I.c.y + I.r - m[7]) : M.wind == 2 ? M.bend * I.r : 0.0f); if (!iin) { bool off = false; for (u32 i = 0; i < V.np; i++) { const f32* p = V.pl[i]; for (int k = 0; k < 3; k++) pa[i][k] = fabsf(p[0] * m[k] + p[1] * m[4 + k] + p[2] * m[8 + k]); off |= p[0] * I.c.x + p[1] * I.c.y + p[2] * I.c.z + p[3] < -(pa[i][0] * M.h.x + pa[i][1] * M.h.y + pa[i][2] * M.h.z + sway); } if (off) continue; }

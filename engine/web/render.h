@@ -42,7 +42,7 @@ private:
     struct Light { const Lamp* l; f64 e, half, near, far; bool wide; int n, layer; }; struct On { const Light* l; D3 pos; f64 e; }; std::vector<Light> LP_; std::vector<On> on_; Tex lampT_, envT_, envX_; std::vector<Fbo> lampZ_; int envN_ = 0; struct Todo { bool env; int a, b; View* v; }; std::vector<Todo> todo_; size_t all_ = 0;
     // 跟著解析度的畫布
     struct Bufs { Tex A, N, E, V, Z, ao, fog, hdr, h[2], far, bl[6], acc[2], dc, dt[2], df, dn, dout, seen, gz, gback; Fbo gF, farF, aoF, fogF, hdrF, hF[2], blF[6], accF[2], dcF, dtF[2], dgF, doF, seenF, gF2, gbackF; int nb = 0; bool on = false; } T_, envB_; int W_ = 0, H_ = 0; f64 lean_ = 0; f32 leaf_ = 0; u32 road_ = 0;
-    struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame, seen; f32 leaf; } held_;      // 上一次挑選時的鏡頭，葉子畫到幾個像素
+    struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame, seen; f32 leaf; } held_; std::vector<u32> off_;      // 上一次挑選時的鏡頭，葉子畫到幾個像素
     struct Seen { u32 b = 0, sync = 0, n = 0; M4 vp; D3 pos, R, U, F; f64 px, py; int w, h, frame, stay = 0; std::vector<Vec4> locks; } ring_[3], occ_; bool hasOcc_ = false; int stay_ = 0, stays_ = 0; std::vector<u8> read_;      // 上一兩格的深度讀回來（不等顯示卡：好了才拿）
     struct Probe { Tex x; Fbo f; u32 b = 0, sync = 0; bool ask = false; f64 u = 0, v = 0; int who = 0; } pr_;
     const Tex* look_ = nullptr;      // 播放時給人看的最後一張（在 T_ 裡）

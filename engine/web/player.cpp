@@ -156,7 +156,7 @@ Cam Player::camera(f64 dt) {
                 for (auto& n : gear_) if (kind(n.actor) == MK_THING && (by(n, p, 0.2) || ((to.y > 0.05 || len(p - g.head) < 1.6) && hides(n, g.head, p)))) bare_ |= bit(n.actor);      // 只剩傘底下、門後面可以站：擋住他的那一把傘、那一扇門不畫。自己抬高看下去的，看到傘是自然的
             } else p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25);
             c = lookAt(p, o, 0, 0); if (const f64 w = gap_ * smooth((asin(clamp((p.y - o.y) / fmax(len(p - o), 1e-3), -1, 1)) - 0.95) / 0.35); w != 0) { const D3 u = c.U, r = c.R; c.U = u * cos(w) + r * sin(w); c.R = r * cos(w) - u * sin(w); }      // 站在門框裡、頭上又有門楣，鏡頭只能待在旁邊那個角度：往下看的畫面照樣跟著手轉
-            c.focus = free.focus ? free.focus : len(o - p); c.room[0] = o.x; c.room[1] = o.y; c.room[2] = o.z; c.room[3] = 0.85;
+            c.focus = free.focus ? free.focus : len(o - p); c.room[0] = o.x; c.room[1] = o.y; c.room[2] = o.z; c.room[3] = 0.85; c.face = g.head;
         }
         c.fov = fovOf(free.mm); c.lens = lensOf(free.mm, free.stop); const f64 e = eyes(c); me.eye = (cut && !stay_) || fabs(e - me.eye) < 4e-3 ? e : me.eye + (e - me.eye) * soft(dt, 1.3); if (cut) stay_ = false; c.exposure = me.ex * exp(me.eye) * pow(2, free.ev); c.shot = -1;
     }

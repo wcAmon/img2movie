@@ -39,6 +39,7 @@ struct LiveScene {
     u32 add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
     void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
     void finish();                                                            // 全部放好之後：照位置排、分組
+    bool potted(const LiveItem& a) const { const LiveModel& M = models[a.model]; return a.r < 1.2f && M.at[LK_SOLID][1] > M.at[LK_SOLID][0] && M.at[LK_STEM][0] > M.at[LK_LEAF][0]; }      // 盆栽：小小一件，有葉子也有盆
     std::vector<LiveItemRec> itemRecs() const;
 };
 const u32 LIVE_VTX = 5;                                                       // x|y、z|枝、法線、顏色、槽|苔|縫|乾
@@ -71,6 +72,7 @@ struct LiveView {
     f32 pl[6][4]; Vec3 eye; f32 ppm = 1000;                                   // 六個面（朝內）；眼睛；一公尺外的一公尺是幾個像素（影子圖：一公尺幾格）
     u32 ortho = 0, bit = 1, np = 6; LiveQuality q;                           // bit：這種視角看得到哪一類（1 鏡頭、2 會擋光）
     f32 ovp[16] = {}, px = 1, py = 1, move = 0, slack = 0, side[4] = {}; u32 occ = 0;      // 遮擋：讀回來的那一格深度是用哪個矩陣畫的、投影的兩個係數、鏡頭從那時起挪了多遠、結果還要沿用到再挪多遠；side：轉頭之後左、右、下、上多看到多寬（裁切空間）；occ：要不要用
+    const u32* off = nullptr; u32 offN = 0;                                  // 這幾件不畫（擋在鏡頭和人中間的盆栽）
 };
 struct LiveInst { u32 first, item, base, mn; Vec3 o; f32 s; };                // 顯示卡的一叢：第一筆 | (這一叢有幾筆 - 1) << 24、哪一件（位置在另一張不變的貼圖裡）、樣式起點 | 枝起點 << 16、材質起點 | 畫幾筆 × 256 << 16；位置的起點、放大多少
 static_assert(sizeof(LiveInst) == 32);
