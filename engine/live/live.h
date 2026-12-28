@@ -39,7 +39,7 @@ struct LiveScene {
     u32 add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
     void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
     void finish();                                                            // 全部放好之後：照位置排、分組
-    std::vector<u32> potOf() const;                                          // 盆栽：葉子是一件，底下的盆是另一件。每一件屬於哪個盆（盆是第幾件）；不是盆栽的是 ~0
+    std::vector<u32> potOf() const;                                          // 盆栽是分開的好幾件：葉子、盆、莖、墊在葉子裡的球。每一件屬於哪個盆（盆是第幾件）；不是盆栽的是 ~0
     std::vector<LiveItemRec> itemRecs() const;
 };
 const u32 LIVE_VTX = 5;                                                       // x|y、z|枝、法線、顏色、槽|苔|縫|乾

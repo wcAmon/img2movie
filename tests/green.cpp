@@ -95,6 +95,16 @@ TEST(g_alone, "引擎 單獨一盆、一排一樣的矮花圃不會因為葉子�
     const f32 a = seen(pot, Lp), b = seen(bed, Lb); CHECK(a > 0.99f && b > 0.95f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f", a, b);
     LiveGrid& g = bed.grid[0]; g.x = g.z = -10; g.step = 0.5f; g.nx = g.nz = 61; g.ny = 2; liveBuild(bed, Ln); CHECK(*std::min_element(Ln.field.v.begin(), Ln.field.v.end()) == 255, "光點半公尺一個的地方，光點自己就看得出裡面暗，不該再乘");
 }
+TEST(g_pot, "引擎 盆栽擋到人就整盆不畫：盆、莖、葉子裡墊的球算同一盆，隔壁的盆、沒有盆的藤、長在石頭上的灌木不算") {
+    // 餐廳門口那兩盆：花盆、莖、墊在葉子裡的黑球、葉子是分開的四件。以前只認葉子和其中一件，繞著人看的時候盆和葉子收起來了，黑球還在畫面正中間
+    LiveScene s; Foliage f; Rng r(7); for (int i = 0; i < 400; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(p * 0.5f, 0.06f)); }
+    const u32 leaves = s.add(f, nullptr, {}, 0, {0}, {0}, {Vec4()}, 0); auto solid = [&](Vec3 h) { Mesh m; const Vec3 c[4] = {Vec3(-h.x, -h.y, -h.z), Vec3(h.x, -h.y, h.z), Vec3(h.x, h.y, -h.z), Vec3(-h.x, h.y, h.z)}; for (auto& p : c) m.vert(p, norm(p)); m.tri(0, 1, 2); m.tri(0, 3, 1); m.tri(0, 2, 3); m.tri(1, 3, 2); return s.add(Foliage(), &m, std::vector<u8>(4, 0), 0, {0}, {0}, {Vec4()}, 0); };
+    const u32 rock = solid(Vec3(0.3f, 0.12f, 0.26f)), cup = solid(Vec3(0.3f, 0.26f, 0.3f)), stem = solid(Vec3(0.1f, 0.12f, 0.1f)), ball = solid(Vec3(0.38f, 0.38f, 0.38f)), wall = solid(Vec3(3, 2, 0.1f)); std::map<u32, const char*> name = {{leaves, "葉子"}, {cup, "盆"}, {stem, "莖"}, {ball, "球"}, {rock, "石頭"}, {wall, "牆"}};
+    auto put = [&](u32 m, Vec3 p) { s.place(at(p), m, Vec3(1), 1, 0, 0, 3); }; for (f32 x : {0.0f, 1.0f}) { put(cup, Vec3(x, 0.26f, 0)); put(stem, Vec3(x, 0.6f, 0)); put(ball, Vec3(x, 1.02f, 0)); put(leaves, Vec3(x, 1.02f, 0)); }      // 兩盆，隔一公尺
+    put(wall, Vec3(0, 1, -1)); put(ball, Vec3(8, 1.4f, 0)); put(leaves, Vec3(8, 1.4f, 0)); put(rock, Vec3(12.03f, 0.05f, 0)); put(leaves, Vec3(12, 0.4f, 0)); s.finish();      // 一道牆；一顆球上面爬滿藤，底下沒有盆；一叢灌木剛好長在一塊扁石頭上
+    const std::vector<u32> o = s.potOf(); std::map<int, std::set<u32>> pot; std::string left; for (size_t i = 0; i < o.size(); i++) { const LiveItem& a = s.items[i]; const int k = a.model == wall || a.c.x > 4 ? 9 : a.c.x > 0.5f; if (k == 9) CHECK(o[i] == ~0u, "%s（x %.1f）不是盆栽，不該跟著收起來", name[a.model], a.c.x); else { pot[k].insert(o[i]); if (o[i] == ~0u) left += name[a.model]; } }
+    CHECK(left.empty(), "盆栽收起來，還留在畫面上的：%s", left.c_str()); CHECK(pot[0].size() == 1 && pot[1].size() == 1 && *pot[0].begin() != *pot[1].begin(), "兩盆各算各的"); const auto rec = s.itemRecs(); for (size_t i = 0; i < o.size(); i++) CHECK((rec[i].kind >> 16 & 1) == (o[i] != ~0u), "著色器那邊認的盆栽要一樣");
+}
 TEST(g_big, "引擎 大的樹叢：葉子的遮蔽和打包時量的平均取比較暗的那一個，不相乘") {
     // 平均暗多少，打包時的校正已經量到。相乘的話露在外面的葉子也被壓一次：水池的樹籬比影片暗，樹叢裡面也暗過頭。同一排樹叢，校正 1 和 0.5 各算一次來比
     Foliage f; Rng r(6); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(p * 1.2f + Vec3(0, 1.2f, 0), 0.1f)); }

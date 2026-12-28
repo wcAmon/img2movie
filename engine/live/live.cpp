@@ -201,8 +201,16 @@ void liveBuild(const LiveSrc& src, LiveScene& S, bool all) {
     S.finish(); if (all) leafField(src, S);
 }
 std::vector<u32> LiveScene::potOf() const {
-    std::vector<u32> o(items.size(), ~0u), cup, leafy; for (u32 i = 0; i < (u32)items.size(); i++) { const LiveItem& a = items[i]; const LiveModel& M = models[a.model]; if (M.at[LK_STEM][0] > M.at[LK_LEAF][0]) { if (a.r < 1.2f) leafy.push_back(i); } else if (a.r < 0.7f && a.r > 0.08f) cup.push_back(i); }
-    for (u32 i : leafy) for (u32 k : cup) { const Vec3 d = items[i].c - items[k].c; if (d.x * d.x + d.z * d.z < 0.04f && d.y > 0.1f && d.y < items[i].r) { o[i] = o[k] = k; break; } } return o;
+    // 盆：直立、高和寬差不多，葉子長在正上方。草地上灌木旁邊的石頭又扁又歪，不算（以前遺跡一半的灌木被當成盆栽，擋到人就整叢不見）
+    std::vector<u32> o(items.size(), ~0u), some, cup, leafy; auto wide = [&](u32 k) { const Vec3 h = models[items[k].model].h; return mmax(h.x, h.z) * items[k].s; };
+    for (u32 i = 0; i < (u32)items.size(); i++) { const LiveItem& a = items[i]; const LiveModel& M = models[a.model]; if (M.at[LK_STEM][0] > M.at[LK_LEAF][0]) { if (a.r < 1.2f) leafy.push_back(i); } else if (a.r < 0.7f && a.r > 0.08f) { some.push_back(i); if (M.h.y * a.s > 0.6f * wide(i) && a.m[5] > 0.999f * a.s) cup.push_back(i); } }
+    if ((u64)leafy.size() * some.size() > 200000000) return o;                // 別人給的檔擺了幾萬叢、幾萬件：一叢一件比下去，畫面要停好幾秒
+    for (u32 i : leafy) {
+        f32 near = 0; auto over = [&](u32 k) { const Vec3 d = items[i].c - items[k].c; return d.x * d.x + d.z * d.z < near * near && fabsf(d.y) < items[i].r ? d.y : -9; };
+        u32 pot = ~0u; for (u32 k : cup) { near = 0.4f * wide(k); if (over(k) > 0.1f) { pot = k; break; } } if (pot == ~0u) continue;
+        near = 0.4f * wide(pot); if (o[pot] != ~0u) pot = o[pot]; o[i] = pot; for (u32 k : some) if (over(k) > -9) o[k] = pot;      // 莖、墊在葉子裡的球也是這一盆的：只收一半，那顆黑球就浮在半空中
+    }
+    return o;
 }
 std::vector<LiveItemRec> LiveScene::itemRecs() const {
     const std::vector<u32> pot = potOf(); std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8 | (u32)(pot[i] != ~0u) << 16; } return o;
