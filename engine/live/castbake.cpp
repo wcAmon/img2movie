@@ -255,7 +255,7 @@ bool bakeGlow(Film& F, LiveCast& C, Rig& G0, const std::vector<Surf*>& part, con
     // 每一刻在頂點負責的那一小片裡，八個地方各追幾條：同一片裡亮度差很多，全部的光線都從同一個地方出發的話，再多條也只知道那一點
     const size_t NO = of.size(), J = (size_t)JIT, WIN = 5; const int RAY = mmax(1, (o.glowRays + JIT - 1) / JIT), RAYH = RAY * 2; struct Cell { u32 e = 0, e0 = 0; u16 n = 0, open = 0; };      // 收到的光、光點說的（都是幾條的平均）；幾條有效、幾條跑得出八公分（頭髮：幾條一開始就埋在東西裡）
     std::vector<Cell> cell(NO * J * WIN); std::vector<u8> seen(NO * WIN); std::vector<f32> L(NP * W); std::vector<BakePoint> go(NO * J); std::vector<Vec3> tmp, tn, hp; std::vector<HairRootGpu> hr; f64 gpu = 0, hid = 0, tp = 0, te = 0;      // seen：那一刻算不算數（被蓋住的不算）
-    size_t hair = NO; for (auto& g : sg) if (g.h) { hair = g.from; break; }      // 頭髮都排在最後面。髮絲只有一點，沒有「那一片」可以平均，多追一半
+    size_t hair = NO; for (auto& g : sg) if (g.h) { hair = g.from; break; }      // 頭髮都排在最後面。髮絲只有一點，沒有「那一片」可以平均，光線加倍
     std::vector<Near> nb; std::vector<std::vector<f32>> edge; for (auto& p : C.parts) { nb.push_back(nearOf(p.mesh.idx, p.mesh.p.size())); const Near& q = nb.back(); std::vector<f32> e(p.mesh.p.size(), 0); for (size_t v = 0; v < e.size(); v++) { for (u32 i = q.at[v]; i < q.at[v + 1]; i++) e[v] += dist(p.mesh.p[v], p.mesh.p[q.to[i]]); e[v] /= mmax(1.0f, (f32)(q.at[v + 1] - q.at[v])); } edge.push_back(std::move(e)); }
     // 露出幾成＝量到的 ÷ 沒有人擋的。表面拿前後三次一起平均（頭髮前後五次；被蓋住的那幾次不算），再開根號：先開根號再平均會偏暗。
     // 八個位置分成兩半，各算一份：兩份差多少，就是這個點的雜訊有多大（half 記一半的差，calmGlow 要用）
@@ -406,14 +406,13 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     auto sphere = [](u32 h) { const f32 z = 1 - 2 * hashf(h), r = sqrtf(mmax(0.0f, 1 - z * z)), a = hashf(hash32(h + 77)) * TAU; return Vec3(r * cosf(a), z, r * sinf(a)); };
     // 一次只擺一個姿勢，問完就換下一個：八個姿勢的樹和頂點同時留著，十個人就要八 GB。已經有 PLAIN 條出得去的就不必再問：看得到六分之一以上都算完全看得到（往旁邊擴兩圈、各打九折之後也還夠）
     {
-        const u8 PLAIN = 10;
         struct Look { size_t at = 0; std::vector<u8> hit, seen; std::vector<u32> near, big; std::vector<u16> more; }; std::vector<Look> lk(S.size()); size_t all = 0; std::vector<u32> ix;      // hit：八個姿勢、每個六條，幾條出得去；near、more：眼睛附近的，另外問的；big、seen：大的三角形
         for (size_t si = 0; si < S.size(); si++) {
             Surf& s = S[si]; Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); l.at = all; all += n; l.hit.assign(n, 0); for (size_t i = 0; i < M.idx.size(); i += 3) if (!liveClear(s.kind(M.aux[M.idx[i]] & 255))) for (size_t e = 0; e < 3; e++) ix.push_back((u32)l.at + M.idx[i + e]);      // 玻璃不擋：燈罩裡的火苗、鏡片後面的眼睛都看得到
             if (s.skinned) { Box3 bb; bool any = false; for (size_t v = 0; v < n; v++) if (s.kind(M.aux[v] & 255) == K_EYE && v % 5 == 0) bb.add(M.p[v]), any = true; if (any) for (size_t v = 0; v < n; v++) if (s.kind(M.aux[v] & 255) != K_EYE && len2(vmax(vmax(bb.lo - M.p[v], M.p[v] - bb.hi), Vec3(0))) < sq(0.14f)) l.near.push_back((u32)v); l.more.assign(l.near.size(), 0); }
         }
         std::vector<Camera> cam; std::vector<std::vector<Xf>> rt; const int KC = 96; for (int i = 0; i < KC; i++) { const f32 t = F.duration * ((f32)i + 0.5f) / KC; cam.push_back(F.camera(t)); std::vector<Xf> r; for (auto& a : F.actors) r.push_back(a->root(t)); rt.push_back(r); }
-        std::vector<Vec3> P(all), N(all); Dark V;
+        std::vector<Vec3> P(all), N(all); Dark V; const u8 PLAIN = 10;
         for (int k = 0; k < NS; k++) {
             F.evalActors(ts[(size_t)k]); for (size_t i = 0; i < S.size(); i++) put(S[i], P.data() + lk[i].at, nullptr); for (auto& s : S) if (s.rigid >= 0) { s.size = cbrtf(fabsf((F.actors[(size_t)s.actor]->rigid(s.rigid) * s.undo).det())); s.most = k ? mmax(s.most, s.size) : s.size; } V.build(P, k ? std::move(V.idx) : std::move(ix)); std::fill(N.begin(), N.end(), Vec3());
             parallelFor(S.size(), [&](size_t i) { const Mesh& M = S[i].mesh(); const Vec3* p = P.data() + lk[i].at; Vec3* q = N.data() + lk[i].at; for (size_t t = 0; t < M.idx.size(); t += 3) { const u32 a = M.idx[t], b = M.idx[t + 1], c = M.idx[t + 2]; const Vec3 g = cross(p[b] - p[a], p[c] - p[a]); q[a] += g; q[b] += g; q[c] += g; } for (size_t v = 0; v < M.p.size(); v++) q[v] = norm(q[v]); }, 1);
@@ -607,9 +606,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     }
     for (size_t a = 0; a < F.actors.size(); a++) { CastActor q; q.id = F.actors[a]->id; std::vector<Vec3> p(NF); for (size_t f = 0; f < NF; f++) p[f] = head[f * F.actors.size() + a]; q.bone = calm(p.data(), 1); for (size_t f = 0; f < NF; f++) q.at += D[f * U + (size_t)q.bone].inv(p[f]) / (f32)N; C.actors.push_back(q); }
     C.solve();
-    if (o.probe && !light()) return false;
-
-    if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
+    if (o.probe && !light()) return false; if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
     if (o.verbose) printf("  變形和光 %.1f 秒；人物全部 %.1f 秒\n", nowSec() - t4, nowSec() - t0);
     return true;
 }
