@@ -59,7 +59,7 @@
 1410623107 835 web/live/glsl/dofu.frag.glsl
 1404362796 509 web/live/glsl/down.frag.glsl
 1686852822 844 web/live/glsl/env.frag.glsl
-1591116753 2448 web/live/glsl/envspec.glsl
+2590696700 2710 web/live/glsl/envspec.glsl
 2357577862 2043 web/live/glsl/far.frag.glsl
 3050976732 697 web/live/glsl/fill.frag.glsl
 2098722166 2799 web/live/glsl/fog.frag.glsl
@@ -80,7 +80,7 @@
 402012592 577 web/live/glsl/lens.glsl
 72953927 9985 web/live/glsl/light.frag.glsl
 3033844319 1875 web/live/glsl/mats.glsl
-3076278871 14256 web/live/glsl/mirror.glsl
+407487599 14277 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl
 870038791 15 web/live/glsl/none.frag.glsl
 1405883488 5591 web/live/glsl/plant.frag.glsl
