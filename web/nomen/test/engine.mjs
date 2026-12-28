@@ -33,6 +33,8 @@ const spent = (ms = cpuNow() - t0) => { const db = d1.use.ms; return ((Math.max(
 export const guess = (u, S) => u.queries * GUESS.query + u.rows * GUESS.row + u.chars * GUESS.read + S.out.length * GUESS.out + S.bytes * GUESS.sent + S.chars * COUNT + S.look * LOOK + S.deep * DEEP;
 const clock = () => guess(d1.use, K.S) + d1.use.ms * REF / pace;
 const words = Array.from({ length: 40 }, (_, i) => `word-${i}`), probe = () => { const t = cpuNow(); let n = 0; for (let k = 0; k < 12; k++) for (const w of words) { const o = { w, k, s: w + k }; n += o.s.charCodeAt(o.s.length - 1) + JSON.stringify(o).length; } return n > 0 ? cpuNow() - t : 0; };
+const again = () => { const t = cpuNow(); pace = Math.max(pace, Math.min(probe(), probe())); t0 += cpuNow() - t; };      // 說它超時之前，再看一次這台電腦多忙：做到一半才忙起來的，開頭那一次看不出來
+const over = () => { if (K === null || !K.S.live || spent() * scale <= LIMIT.work) return false; again(); return spent() * scale > LIMIT.work; };
 const begin = () => { pace = Math.max(0.02, Math.min(probe(), probe())); d1.reset(); K.S.chars = K.S.look = K.S.deep = 0; wall = Date.now(); t0 = cpuNow(); };
 let program = null, K = null, d1 = null;
 function load(src) {
@@ -44,11 +46,11 @@ function load(src) {
 }
 async function call(name, player, msg) {
   if (!program) return { err: "no program", kind: "HOST" }; if (typeof program[name] !== "function") return { us: 0 }; const S = K.S; Object.assign(S, { live: true, out: [], bytes: 2, bad: "", logs: [], size: 0 });
-  begin(); const args = name === "onStart" ? [] : [K.parse(player)]; if (name === "onMessage") args.push(K.parse(msg)); let bad = null; const end = new Promise((ok) => { stopped = () => ok("cut"); }); try { if (await Promise.race([program[name](...args), end]) === "cut") return { us: LIMIT.work / scale * 1000, queries: d1.use.queries, kind: "BUDGET", err: `${name} 做到一半被停掉（測試）` }; } catch (e) { bad = e; } finally { S.live = false; } const cpu = cpuNow() - t0; let ms = spent(cpu); if (ms * scale > LIMIT.work) { pace = Math.max(pace, Math.min(probe(), probe())); ms = spent(cpu); }      // 說它超時之前，再看一次這台電腦多忙：做到一半才忙起來的，開頭那一次看不出來
+  begin(); const args = name === "onStart" ? [] : [K.parse(player)]; if (name === "onMessage") args.push(K.parse(msg)); let bad = null; const end = new Promise((ok) => { stopped = () => ok("cut"); }); try { if (await Promise.race([program[name](...args), end]) === "cut") return { us: LIMIT.work / scale * 1000, queries: d1.use.queries, kind: "BUDGET", err: `${name} 做到一半被停掉（測試）` }; } catch (e) { bad = e; } finally { S.live = false; } const cpu = cpuNow() - t0; let ms = spent(cpu); if (ms * scale > LIMIT.work) { again(); ms = spent(cpu); }
   const r = { us: ms * 1000, db: d1.use.ms * 1000, queries: d1.use.queries, logs: S.logs, commands: null }; if (ms * scale > LIMIT.work) return { ...r, kind: "BUDGET", err: `${name} ran ${(ms * scale).toFixed(1)}ms against its ${LIMIT.work}ms budget` };
   if (bad) return { ...r, kind: "EXCEPTION", err: String((bad && bad.message) || bad) }; if (S.bad) return { ...r, kind: "OUTPUT", err: S.bad }; return { ...r, commands: S.out.map(([h, m]) => JSON.parse(`{${h},"msg":${m}}`)) };
 }
 if (process.argv[1] && process.argv[1].endsWith("engine.mjs")) {
-  scale = Number(process.argv[3]) || SCALE; old = process.argv[4] === "old"; d1 = openD1(process.argv[2], { over: () => K !== null && K.S.live && spent() * scale > LIMIT.work });
+  scale = Number(process.argv[3]) || SCALE; old = process.argv[4] === "old"; d1 = openD1(process.argv[2], { over });
   for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) { const q = JSON.parse(line); let a; if (q.op === "load") a = load(q.src); else if (q.op === "call") a = await call(q.cb, JSON.stringify(q.player), q.text || JSON.stringify(q.msg)); else { if (q.op === "stop") program = null; if (q.op === "scale") scale = q.scale; if (q.op === "cut") cut = q.n; a = {}; } process.stdout.write(JSON.stringify(a) + "\n"); gc({ type: "minor" }); }      // 垃圾回收在兩則之間做：不要算到哪一則頭上
 }
