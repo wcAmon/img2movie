@@ -1,0 +1,12 @@
+img2movie
+Copyright 2026 wcAmon
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file), except for
+the parts that come from others and keep their own terms; THIRD_PARTY.md has the
+details.
+
+- Human base mesh (assets/human/), derived from GNM. Copyright Google LLC.
+  Apache License 2.0. Changes: assets/human/NOTICE.md
+- AgX tone-mapping approximation. Copyright (c) 2024 Missing Deadlines
+  (Benjamin Wrensch). MIT License.
+- SQLite (third_party/sqlite/). Public domain.

@@ -99,15 +99,15 @@ cmake -S . -B build -G Ninja && cmake --build build
 ./build/img2movie-tests GLB        # 名字含「GLB」的
 ```
 
-## 出處
+## 授權和出處
 
-別人的東西和各自的條款都列在 [`THIRD_PARTY.md`](THIRD_PARTY.md)。
+img2movie 以 [Apache License 2.0](LICENSE) 授權。別人的東西和各自的條款都列在 [`THIRD_PARTY.md`](THIRD_PARTY.md)。
 
 人物底模整理自 Google 的 [GNM](https://github.com/google/GNM)（Apache 2.0），只取網格、尺寸和表情的統計資料；`tools/human/make_base.py` 是產生它的程式，引擎執行時不需要 GNM。說明在 [`assets/human/NOTICE.md`](assets/human/NOTICE.md)；16 張預設臉怎麼來的也在那裡。
 
 `assets/motion/` 的動作片段是用 kimodo.cpp 照一句話做的（模型是 NVIDIA 的 Kimodo SOMA RP v1.1，[NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/)）；每一段用的句子在它自己的 `prompt.txt`。模型不在這裡。
 
-`examples/street` 的參考圖是 Gustave Caillebotte 1877 年的《巴黎街道，雨天》（公有領域）。網站用的 [SQLite](third_party/sqlite/README.md) 也是公有領域。
+`examples/street` 的參考圖是 Gustave Caillebotte 1877 年的《巴黎街道，雨天》（公有領域）；遺跡、餐廳、電影院、跑者的參考圖是作者自己生成的。網站用的 [SQLite](third_party/sqlite/README.md) 也是公有領域。
 
 ## 限制
 

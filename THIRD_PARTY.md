@@ -1,5 +1,7 @@
 # 別人的東西和各自的條款
 
+沒有列在這裡的，都以 [Apache License 2.0](LICENSE) 授權，包括 `films/ruins`、`films/restaurant`、`examples/cinema`、`examples/runner` 的參考圖（作者自己生成的）。
+
 | 東西 | 在哪裡 | 條款 |
 |---|---|---|
 | 人物底模，改自 Google 的 [GNM](https://github.com/google/GNM) | `assets/human/base.bin`、`assets/human/faces.bin`（頂點接法） | Apache License 2.0，著作權屬於 Google LLC。改了什麼：[`assets/human/NOTICE.md`](assets/human/NOTICE.md)；全文：[`assets/human/LICENSE-Apache-2.0.txt`](assets/human/LICENSE-Apache-2.0.txt) |
