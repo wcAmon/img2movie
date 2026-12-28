@@ -45,7 +45,7 @@ void main() {
         float open = 1.0; bool gloss = cls == 2; if (gloss) { mine = a.a > 0.48; float q = floor(n.z * 1023.0 + 0.5); open = floor(q / 64.0) / 15.0; rough = sq(mod(q, 64.0) / 63.0); if (a.a > 0.97) { F0 = diff; diff = vec3(0.0); } else F0 = vec3(max(0.0, a.a - (mine ? 0.5 : 0.0)) * 0.25); }
 #endif
         vec3 tr = vec3(0); if (cls == 1) { vec3 col = diff / max(0.05, 1.0 - a.a * 0.45); tr = pow(col, vec3(0.82)) * vec3(1.10, 1.08, 0.45) * a.a; }
-        vec3 D = nl > 0.0 ? diff * (nl / PI) : tr * (-nl / PI), S = vec3(0); float vis = max(max(D.r, D.g), D.b) > 1e-5 ? cls == 1 ? sunVis(P, nl > 0.0 ? N : -N, rnd, 8, 14) : sunFlat(P, Ng, rnd, 8, 14) : 0.0;
+        vec3 D = nl > 0.0 ? diff * (nl / PI) : tr * (-nl / PI), S = vec3(0); float vis = max(max(D.r, D.g), D.b) > 1e-5 ? cls == 1 ? dist * uMisc.x > 0.0075 ? sunVis(P, nl > 0.0 ? N : -N, rnd, 5, 8) : sunVis(P, nl > 0.0 ? N : -N, rnd, 8, 14) : sunFlat(P, Ng, rnd, 8, 14) : 0.0;      // 葉子遠到只剩幾個像素（一個像素超過七公釐）：影子少問幾次，隔壁的葉子和上一格會平均掉
         float al = max(0.03, rough * rough); if (nl > 0.0) S = shine(F0, al, N, V, L, nl, nv);
 #ifdef GLOSS
         if (gloss && nl > 0.0) vis = sunFlat(P, Ng, rnd, 8, 14);      // 金屬沒有漫射光，反光也要看影子

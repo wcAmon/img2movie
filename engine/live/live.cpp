@@ -211,7 +211,7 @@ void LiveCull::prep(const LiveScene& S) {                                     //
 }
 f32 LiveCull::leafFit(f32 lo, f32 hi, f32 most, f32 room) const {
     auto count = [&](f32 p) { f32 n = 0; for (int i = 0; i < 32; i++) { const f32 x = (1.125f + 0.25f * (f32)(i & 3)) * (f32)(1 << (i >> 2)) / 8 / p; n += load_[i] * mmin(1.0f, x * x); } return n; }; const f32 was = count(px_); if (was <= 0) return hi;
-    const f32 k = (f32)leaves_ / was, other = (f32)(tris - leaves_), rest = room * mmax(most, 1.12f * (other + count(hi) * k)) - other; if (count(lo) * k <= rest) return lo; if (count(hi) * k >= rest) return hi; for (int i = 0; i < 12; i++) { const f32 m = sqrtf(lo * hi); (count(m) * k > rest ? lo : hi) = m; } return hi;      // k：直方圖只數了最粗的那一層，照真的送了幾個三角形校正
+    const f32 k = (f32)leaves_ / was, other = (f32)(tris - leaves_), rest = room * mmax(most, 1.05f * (other + count(hi) * k)) - other; if (count(lo) * k <= rest) return lo; if (count(hi) * k >= rest) return hi; for (int i = 0; i < 12; i++) { const f32 m = sqrtf(lo * hi); (count(m) * k > rest ? lo : hi) = m; } return hi;      // k：直方圖只數了最粗的那一層，照真的送了幾個三角形校正
 }
 void LiveCull::run(const LiveScene& S, const LiveView& V) {
     for (auto& a : b_) for (auto& b : a) b.clear(); inst.clear(); draws.clear(); tris = leaves_ = 0; seen = 0; px_ = V.q.leafPx; for (f32& n : load_) n = 0; const LiveQuality& Q = V.q; if (of_ != &S || clusters_ != S.cl.size()) prep(S);

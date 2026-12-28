@@ -40,7 +40,7 @@ TEST(g_fit, "引擎 葉子畫多細看這一格有多少東西：少就畫細，
     Foliage f; Rng r(7); for (int i = 0; i < 8192; i++) f.leaf.push_back(leaf(Vec3(r.range(0, 1.2f), r.range(0, 1.2f), r.range(-1.2f, 0)), 0.05f)); Eye E; std::vector<Mat34> M; for (int y = 0; y < 4; y++) for (int x = 0; x < 15; x++) M.push_back(at({(f32)x * 1.2f - 9, (f32)y * 1.2f - 2.4f, -30})); E.put(f, M); E.see();
     CHECK(E.c.leafFit(3, 6, 1e6f) == 6, "還沒挑過：不知道有多少，先畫粗的"); const f64 rough = E.run(); E.q.leafPx = 3; const f64 fine = E.run(); CHECK(fine > rough * 2.5, "六個像素 %.0f 個三角形，三個像素 %.0f 個", rough, fine);
     CHECK(E.c.leafFit(3, 6, (f32)fine * 1.1f) == 3, "放得下就用最細的"); for (const f64 give : {rough * 1.5, rough * 2.2}) for (const f32 from : {3.0f, 6.0f}) { E.q.leafPx = from; E.run(); const f32 p = E.c.leafFit(3, 6, (f32)give); E.q.leafPx = p; const f64 got = E.run(); CHECK(p > 3 && p < 6 && fabs(got / give - 1) < 0.12, "給 %.0f 個：從 %.0f 個像素算出 %.2f，畫了 %.0f 個", give, from, p, got); }
-    E.q.leafPx = 6; E.run(); const f32 p = E.c.leafFit(3, 6, 1000); E.q.leafPx = p; const f64 got = E.run(); CHECK(got > rough * 1.03 && got < rough * 1.2, "全部畫粗就已經超過的，只再多一成：%.2f 倍", got / rough);
+    E.q.leafPx = 6; E.run(); const f32 p = E.c.leafFit(3, 6, 1000); E.q.leafPx = p; const f64 got = E.run(); CHECK(got > rough * 1.01 && got < rough * 1.1, "全部畫粗就已經超過的，只再多半成：%.2f 倍", got / rough);
 }
 
 TEST(g_twig, "引擎 細枝至少畫半個多像素粗，就少畫幾根：蓋住的面積和真的一樣") {
@@ -60,4 +60,12 @@ TEST(g_bark, "引擎 樹叢裡面的枝也被葉子遮著：越裡面越暗") {
     Foliage f; Rng r(11); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len(p) > 1); f.leaf.push_back(leaf(p * 0.35f, 0.05f)); } for (int i = 0; i < 40; i++) { StemRec s; const f32 a = (f32)i / 40 * TAU, d = i % 2 ? 0.05f : 0.6f; const Vec3 p(cosf(a) * d, 0, sinf(a) * d); s.p = {p, p + Vec3(0, 0.02f, 0)}; s.r = {0.01f, 0.01f}; f.stem.push_back(s); }
     Eye E; E.put(f, {at({0, 0, -5})}); f64 in = 0, out = 0; for (auto& C : E.s.cl) if (C.kind == LK_STEM) for (u32 k = 0; k < C.n[0]; k++) { const LiveRec& R = E.s.stem[C.first[0] + k]; const Vec3 p = C.o + Vec3((f32)(i16)(R.w[0] & 0xffff), 0, (f32)(i16)(R.w[1] & 0xffff)) * LIVE_STEP; (len(p) < 0.3f ? in : out) += (f64)(R.w[2] >> 24) / 128 / 40; }
     CHECK(out > 0.9 && out < 1.6 && in < out * 0.75, "外面的枝 %.2f、裡面的 %.2f", out, in); LOG("    外面的枝 %.2f、裡面的 %.2f", out, in);
+}
+
+TEST(g_shine, "引擎 葉子的反光照材質和正反面：記表面的和算光的兩邊排法一樣") {
+    // 以前算光的那一道不知道是哪一種葉子，反光一律 0.035：常春藤（0.024）和葉子的背面（再減半）在太陽下發白。現在和粗糙度擠在同一格，一邊改了、另一邊忘了改不會報錯，只會悄悄畫錯
+    auto slurp = [](const char* f) { std::string t; CHECK(readFile(joinPath(I2M_ROOT, std::string("web/live/glsl/") + f), t), "讀不到 %s", f); return t; }; const std::string g = slurp("gbuf.glsl"), l = slurp("light.frag.glsl"), v = slurp("plant.frag.glsl"), o = slurp("solid.frag.glsl"); auto has = [](const std::string& t, const char* w) { return t.find(w) != std::string::npos; };
+    CHECK(has(g, "(floor(sat(rough) * 63.0 + 0.5) + 64.0 * floor(sat(F0.x * 20.0) * 15.0 + 0.5)) / 1023.0"), "gbuf.glsl 的 leafR 改了：這裡和 light.frag.glsl 要一起改"); CHECK(has(l, "floor(n.z * 1023.0 + 0.5)") && has(l, "F0 = vec3(floor(q / 64.0) / 300.0); rough = mod(q, 64.0) / 63.0;"), "light.frag.glsl 讀第 1 類（植物）的那一行改了");
+    CHECK(has(v, "put(c, s.N, leafR(") && has(v, "kind == int(K_MOSS) ? s.rough : leafR(s.rough, s.F0)") && has(o, "KIND == 4 ? leafR(s.rough, s.F0) : s.rough"), "第 1 類的粗糙度那一格都要經過 leafR");
+    for (const f32 rough : {0.3f, 0.5f, 0.75f, 1.0f}) for (const f32 F0 : {0.012f, 0.024f, 0.028f, 0.035f, 0.04f}) { const f32 z = floorf((floorf(rough * 63 + 0.5f) + 64 * floorf(msat(F0 * 20) * 15 + 0.5f)) / 1023 * 1023 + 0.5f), f = floorf(z / 64) / 300, r = (z - 64 * floorf(z / 64)) / 63; CHECK(z <= 1023 && fabsf(f - F0) < 0.0018f && fabsf(r - rough) < 0.009f, "粗糙 %.2f、反光 %.3f 讀回來是 %.2f、%.3f", rough, F0, r, f); }
 }

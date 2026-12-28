@@ -15,8 +15,8 @@ std::string one(f64 x) { const int n = (int)round0(x * 10); return std::to_strin
 
 const Quality& quality(bool low) {
     static const Quality Q[2] = {
-        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f, 0.55f, 3.3f, 2.05e6f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 44, 128},
-        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f, 0.55f, 4.5f, 1.25e6f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 26, 64},
+        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f, 0.55f, 3.5f, 2e6f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 44, 128},
+        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f, 0.55f, 4.7f, 1.2e6f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 26, 64},
     };
     return Q[low ? 1 : 0];
 }
@@ -197,7 +197,7 @@ bool Renderer::answer(int* who, f64* z) {
 const Tex& Renderer::lensDof(const Tex& src, const Cam& c, f64 ppm) {
     Bufs& T = T_; if (!T.dc.id) { const int w = W_ >> 1, h = H_ >> 1, a = (w + 7) / 8, b = (h + 7) / 8; const TexOpt L{.linear = true}; T.dc = tex(w, h, F_RGBA16F, {.linear = true, .mips = 3}); for (Tex& t : T.dt) t = tex(a, b, F_RG16F); T.df = tex(w, h, F_RGBA16F, L); T.dn = tex(w, h, F_RGBA16F, L); T.dout = tex(W_, H_, F_RGBA16F, L); T.dcF = fbo({&T.dc}); for (int i = 0; i < 2; i++) T.dtF[i] = fbo({&T.dt[i]}); T.dgF = fbo({&T.df, &T.dn}); T.doF = fbo({&T.dout}); }
     const f64 m = c.lens * ppm / c.focus * 0.5, most = fmin(28, H_ * 0.028); auto L = [&](Prog* p) { p->use().set(uLens, m, c.focus, most, Q.dof); }; to(T.dcF); bind(tSrc, src); bind(tDepth, T.Z); L(dofa_); full(); mips(T.dc); to(T.dtF[0]); bind(tC, T.dc); doft_->use().set(uGrow, 0); full(); to(T.dtF[1]); bind(tC, T.dt[0]); doft_->use().set(uGrow, ceil(most / 8)); full();
-    to(T.dgF); bind(tC, T.dc); bind(tTile, T.dt[1]); L(dofg_); full(); to(T.doF); bind(tSrc, src); bind(tDepth, T.Z); bind(tF, T.df); bind(tNr, T.dn); L(dofu_); full(); return T.dout;
+    to(T.dgF); bind(tC, T.dc); bind(tTile, T.dt[1]); L(dofg_); full(); to(T.doF); bind(tSrc, src); bind(tDepth, T.Z); bind(tF, T.df); bind(tNr, T.dn); bind(tC, T.dc); bind(tTile, T.dt[1]); L(dofu_); full(); return T.dout;
 }
 // 玻璃和水：先把不透明的畫面抄一份給它們看，再由會折射的畫到薄玻璃
 void Renderer::glassPass() {
@@ -216,8 +216,8 @@ void Renderer::lit() {
 bool Renderer::unseen(size_t i, D3 c, const Occ& o) const { if (i >= occ_.locks.size()) return false; const Vec4 q = occ_.locks[i]; static LiveView V; o.put(V); V.slack = (f32)(0.02 + 0.5 * len(c - D3(q.xyz()))); return S_->K[0].hidden(V, q.xyz(), q.w); }
 void Renderer::cull(const Cam& c, const M4& V, const M4& P, f64 ppm, bool fine, bool moved, const Occ* o) {
     const f64 more = 1 + 2 * lean_, hold = HOLD * more, turn = TURN * more; M4 wide = P; for (int i : {0, 5}) wide[i] = (f32)(1 / tan(atan(1 / (f64)P[i]) + turn)); const bool has = o; const Held& h = held_;      // 跑不動的時候範圍放得更寬，隔更久才重挑
-    // 葉子畫多細：看上一次挑到多少葉子，少就畫細、多就畫粗（畫面小，要算的像素少，可以再細一點）。差一成半以內不動，要動也一格最多 1.5%，看不出在變；剛換鏡頭的那幾格直接換過去。停下來慢慢算的時候：洞裡的也照常畫，每一片葉子、每一根莖都照真的大小
-    LiveQuality q = rougher(Q.cull, lean_); if (fine) { q.veil = 1; q.leafPx = 1; q.leafTri = 4; q.bladePx = 0.4f; q.stemPx = 0.1f; q.stemTol = 0.35f; q.line = 0; } else { if (!h.fine || !leaf_) { auto fit = [&](f32 room) { return view->leafFit(q.leafLow, q.leafPx, (f32)(q.most * sqrt((f64)W_ * H_ / 921600)), room); }; leaf_ = leaf_ > 0 && h.on && k.age > 4 ? mclamp(mclamp(leaf_, fit(1.15f), fit(0.87f)), leaf_ * 0.985f, leaf_ * 1.015f) : fit(1); } q.leafPx = leaf_; }
+    // 葉子畫多細：看上一次挑到多少葉子，少就畫細、多就畫粗。畫面小的時候可以再細一點：要算的像素少，而且一片葉子佔的那幾個像素在小畫面上看起來更大片。差一成半以內不動，要動也一格最多 1.5%，看不出在變；剛換鏡頭的那幾格直接換過去。停下來慢慢算的時候：洞裡的也照常畫，每一片葉子、每一根莖都照真的大小
+    LiveQuality q = rougher(Q.cull, lean_); if (fine) { q.veil = 1; q.leafPx = 1; q.leafTri = 4; q.bladePx = 0.4f; q.stemPx = 0.1f; q.stemTol = 0.35f; q.line = 0; } else { if (!h.fine || !leaf_) { const f64 big = sqrt((f64)W_ * H_ / 921600); auto fit = [&](f32 room) { return view->leafFit((f32)(q.leafLow * fmin(1, sqrt(big))), q.leafPx, (f32)(q.most * big), room); }; leaf_ = leaf_ > 0 && h.on && k.age > 4 ? mclamp(mclamp(leaf_, fit(1.15f), fit(0.87f)), leaf_ * 0.985f, leaf_ * 1.015f) : fit(1); } q.leafPx = leaf_; }
     k.held = h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more) && !(fine && has && occ_.frame > h.seen && k.fine <= 40) && fabsf(q.leafPx / h.leaf - 1) < 0.01f; if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
     Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame, has ? occ_.frame : -1, q.leafPx};
 }

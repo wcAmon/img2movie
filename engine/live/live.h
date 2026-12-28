@@ -78,7 +78,7 @@ struct LiveCull {
     f64 tris = 0; u32 seen = 0;
     void depth(const u8* q, u32 w, u32 h, bool more = false);                 // 前一兩格的深度，一小格四個數（web/live/glsl/far.frag.glsl）：整個躲在別的東西後面的不必畫，只從幾個小洞露出來的畫粗一點。more：鏡頭沒動，和前幾張合起來看（哪一張看得穿就算看得穿）
     void run(const LiveScene& s, const LiveView& v);                          // 鏡頭沒動就不必重算
-    f32 leafFit(f32 lo, f32 hi, f32 most, f32 room = 1) const;                // 照上一次挑到的東西算：葉子畫到幾個像素（lo–hi），整格的三角形大約是 most 個；全部用 hi 畫就已經這麼多的時候，再多一成。room：兩個都乘這麼多
+    f32 leafFit(f32 lo, f32 hi, f32 most, f32 room = 1) const;                // 照上一次挑到的東西算：葉子畫到幾個像素（lo–hi），整格的三角形大約是 most 個；全部用 hi 畫就已經這麼多的時候，再多半成。room：兩個都乘這麼多
     bool hidden(const LiveView& v, Vec3 c, f32 r) const { return holes(v, c, Vec3(r * v.px, r * v.py, r), true).open <= 0; }      // 這顆球是不是整個躲在別的東西後面（只看 v 裡「遮擋」那幾項）
 private:
     typedef f32 F4 __attribute__((vector_size(16))); typedef i32 I4 __attribute__((vector_size(16))); struct Q4 { F4 v; }; struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][8]; std::vector<u32> ord_;
