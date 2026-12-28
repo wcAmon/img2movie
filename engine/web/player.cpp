@@ -68,10 +68,10 @@ bool Player::masked(const Target& g, D3 p, bool all) const {                  //
         if (shut[0] || shut[4] || shut[5] || shut[1] + shut[2] + shut[3] > 1) return true;
     } return false;
 }
-D3 Player::perch(const Target& g, f64 a, f64 q, D3* aim) const {              // 從 a 這個方向看、讓了 q：鏡頭站哪裡、看著哪裡。遠的時候看全身，近了就看頭和肩膀
-    const f64 far = fmax(me.dist, g.least), near = fmin(far, g.snug), f = q > 1 ? mix(me.tilt, fmax(me.tilt, TOP), q - 1) : me.tilt; f64 x = q < 1 ? far * pow(near / far, q) : near; const D3 d(sin(a) * cos(f), sin(f), cos(a) * cos(f));
+D3 Player::perch(const Target& g, f64 a, f64 q, D3* aim, f64 u) const {       // 從 a 這個方向看、讓了 q：鏡頭站哪裡、看著哪裡。遠的時候看全身，近了就看頭和肩膀。u：最近要靠到平常的幾成（tight 算好的）；0：照這個方向頭上的東西自己量
+    const f64 far = fmax(me.dist, g.least), near = fmin(far, g.snug) * (u > 0 ? u : 1), f = q > 1 ? mix(me.tilt, fmax(me.tilt, TOP), q - 1) : me.tilt; f64 x = q < 1 ? far * pow(near / far, q) : near; const D3 d(sin(a) * cos(f), sin(f), cos(a) * cos(f));
     auto look = [&](f64 r) { const f64 k = g.face * (1 - smooth((r / g.snug * 1.35 - 1) / 1.6)); return D3(mix(g.at.x, g.head.x, k), mix(g.at.y, g.head.y - 0.1, k), mix(g.at.z, g.head.z, k)); };
-    D3 o = look(x); if (q > 1) { const f64 least = fmin(x, fmax(0.75, g.least)), top = fmax(me.tilt, TOP); auto room = [&](f64 up, f64 r) { return fmax(least, fmin(r, land->clear(o, o + D3(sin(a) * cos(up), sin(up), cos(a) * cos(up)) * (r + 0.25)) - 0.25)); }; x = room(f, mix(x, room(top, x), q - 1)); o = look(x); }      // 頭上有雨棚、門楣：抬高的時候同時靠近
+    D3 o = look(x); if (q > 1 && u <= 0) { const f64 least = fmin(x, fmax(0.75, g.least)), top = fmax(me.tilt, TOP); auto room = [&](f64 up, f64 r) { return fmax(least, fmin(r, land->clear(o, o + D3(sin(a) * cos(up), sin(up), cos(a) * cos(up)) * (r + 0.25)) - 0.25)); }; x = room(f, mix(x, room(top, x), q - 1)); o = look(x); }      // 頭上有雨棚、門楣：抬高的時候同時靠近
     D3 p = o + d * x; p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25); if (aim) *aim = o; return p;
 }
 bool Player::shows(const Target& g, D3 p, bool folk) const {                             // 站在這裡看得到頭和肩膀，也沒有碰到誰。正中間被擋住、左右各讓三十五公分都通的也算看得到：細柱子、欄杆從前面掠過是自然的；牆角只通一邊，不算
@@ -89,6 +89,9 @@ f64 Player::asked(const Target& g, int i, int later) const {                  //
 }
 f64 Player::ease(const Target& g, f64 a) const {                              // 這個方向要讓多少：旁邊的角度、再過一下子的地方也先算進來，提早慢慢讓
     f64 e = 0; const int n = (int)lround(a / STEP); const bool walks = len(g.v) > 0.05; for (int later = 0; later < (walks ? 3 : 1); later++) for (int w = 0; w < 14; w++) for (int s : {1, -1}) if (w || s > 0) { const f64 less = fmax(0, fabs((n + s * w) * STEP - a) - STEP) * SLOPE + later * 0.75; if (2 - less > e) e = fmax(e, fmin(2, asked(g, n + s * w, later)) - less); } return e;
+}
+f64 Player::tight(const Target& g, f64 a, f64 q, int n) const {                     // 左右二十五度裡，頭上最低的地方要靠到平常距離的幾成。雨棚、屋簷的邊是一條線，轉過去才靠近就會忽然跳
+    const f64 near = fmin(fmax(me.dist, g.least), g.snug); f64 u = 1; for (int w = -n; w <= n; w++) { const f64 b = a + w * STEP, k = w ? ease(g, b) : q; if (k <= 1) continue; D3 o; const D3 p = perch(g, b, k, &o); u = fmin(u, len(p - o) / near); } return u;
 }
 f64 Player::hole(const Target& g, f64 a) const {                              // 這個方向怎麼讓都看不到（他正好在門框裡）：往旁邊轉多少才看得到。到處都不行就算了
     const int n = (int)lround(a / STEP); if (asked(g, n, 0) <= 2) return 0; for (int i = 1; i <= 36; i++) { f64 d = 9; for (int s : {1, -1}) if (asked(g, n + s * i, 0) <= 2) { const f64 e = (n + s * i) * STEP - a; if (fabs(e) < fabs(d)) d = e; } if (d != 9) return d; } return 0;
@@ -116,7 +119,7 @@ Cam Player::camera(f64 dt) {
                 aside_ = fabs(aside_) < 1e-3 ? 0 : aside_ * (1 - soft(dt, 2.5)); const f64 a0 = me.turn + aside_ + way(), w = hole(g, a0); gap_ = cut || fabs(w - gap_) < 1e-3 ? w : gap_ + (w - gap_) * soft(dt, 6);
                 f64 a = a0 + gap_; if (const f64 late = a - wasTurn_; !cut && fabs(late) > 1e-4) { f64 s = clamp(late * soft(dt, 30), -5 * dt, 5 * dt); const f64 most = 7 / fmax(1.2, log(me.dist / g.snug)) * dt; for (int i = 0; i < 4; i++) { const f64 up = fabs(ease(g, wasTurn_ + s) - ease(g, wasTurn_)); if (up <= most) break; s *= most / up; } a = wasTurn_ + s; }      // 手甩得很快的時候鏡頭慢一點跟上：正要拉近、抬高的那一段轉慢一點，過了再趕上，畫面才不會跳（人看起來的大小，一格最多變一成一）
                 const f64 e = ease(g, a); f64 more = cut ? 0 : lift_ - ease(g, wasTurn_); if (cut || (fabs(more) < 2e-3 && fabs(rush_) < 0.02)) more = rush_ = 0; else { const f64 w = more < 0 ? 10 : 2.5; rush_ = (rush_ - w * w * more * dt) / sq(1 + w * dt); more += rush_ * dt; }      // 角度轉了，讓多少馬上跟；人或東西動了，差的這一截慢慢補（起步、停下都是慢的）：要讓開比較快，回去比較慢
-                f64 q = clamp(e + more, 0, 2); p = perch(g, a, q, &o); while (q < e && !shows(g, p, false)) { q = fmin(e, q + 0.06); p = perch(g, a, q, &o); } lift_ = q; wasTurn_ = a; me.pull = len(p - o) / fmax(me.dist, 1e-3);
+                f64 q = clamp(e + more, 0, 2); f64 to = tight(g, a, q, 5); if (to < 1 && !shows(g, perch(g, a, q, nullptr, to), false)) to = tight(g, a, q, 0); if (const f64 d = log(to / snug_); cut || fabs(d) < 4e-3) snug_ = to; else snug_ *= exp(clamp(d * soft(dt, 14), -5 * dt, 5 * dt)); p = perch(g, a, q, &o, snug_); while (q < e && !shows(g, p, false)) { q = fmin(e, q + 0.06); p = perch(g, a, q, &o, snug_); } lift_ = q; wasTurn_ = a; me.pull = len(p - o) / fmax(me.dist, 1e-3);      // 棚子、屋簷的邊是一條線，轉過去才靠近會忽然跳：附近哪裡要靠多近（tight）先看好，慢慢靠過去；靠近了反而看不到頭的，就照這個方向自己的
                 hid_ = hid_ < 0 ? fmin(0, hid_ + dt) : masked(g, p, false) ? hid_ + dt : 0;
             } else p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25);
             c = lookAt(p, o, 0, 0); if (const f64 w = gap_ * smooth((asin(clamp((p.y - o.y) / fmax(len(p - o), 1e-3), -1, 1)) - 0.95) / 0.35); w != 0) { const D3 u = c.U, r = c.R; c.U = u * cos(w) + r * sin(w); c.R = r * cos(w) - u * sin(w); }      // 站在門框裡、頭上又有門楣，鏡頭只能待在旁邊那個角度：往下看的畫面照樣跟著手轉
