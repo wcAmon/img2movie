@@ -30,7 +30,7 @@ button svg { width: 20px; height: 20px; fill: currentColor; flex: none }
 
 #dock { position: fixed; left: var(--edge); right: var(--edge); bottom: max(12px, env(safe-area-inset-bottom)); padding: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px var(--gap); align-items: center; transition: opacity .3s }
 #modes, #who, #tools, #play { display: flex; align-items: center; gap: 2px }
-#modes { overflow-x: auto; scrollbar-width: none }
+#modes { overflow-x: auto; scrollbar-width: none } #modes button, #who button { flex: none }      /* 放不下就往旁邊捲，不要擠在一起：《雨後的巴黎街口》有十一個名字，手機上會疊成一團 */
 #who { position: absolute; left: -1px; bottom: calc(100% + 8px); gap: 4px; padding: 5px; max-width: 100%; overflow-x: auto; scrollbar-width: none }
 #tools { justify-content: flex-end; grid-column: 2 / -1 }
 #row { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--gap); align-items: center }

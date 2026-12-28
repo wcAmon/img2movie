@@ -52,13 +52,13 @@ export async function open({ early = {}, files = { engine: first(() => early.eng
   const { X, P, M } = E, people = []; for (let i = 0, a; (a = X.actor(i)) >= 0; i++) people.push(M.actors[a].name);
 
   // ── 引擎說哪些東西變了，就改哪些（player.h 的 Paint）──
-  const bar = $("#time"), pin = $("#pin"), knob = $("#stick i"), shots = M.shots || [], clock = make("b"); let ours = 0, asked = false; const tell = (s, ms = 4000) => { clearTimeout(ours); ours = s ? setTimeout(() => { ours = 0; $("#hint").classList.add("off"); }, ms) : 0; if (s) $("#hint").textContent = s; $("#hint").classList.toggle("off", !s); };      // 引擎的 SAY 以外、頁面自己要說的一句話
+  const bar = $("#time"), pin = $("#pin"), knob = $("#stick i"), shots = M.shots || [], clock = make("b"); let ours = 0, asked = false, picked = -1; const tell = (s, ms = 4000) => { clearTimeout(ours); ours = s ? setTimeout(() => { ours = 0; $("#hint").classList.add("off"); }, ms) : 0; if (s) $("#hint").textContent = s; $("#hint").classList.toggle("off", !s); };      // 引擎的 SAY 以外、頁面自己要說的一句話
   const dial = (id, at, text, mine) => { const i = $("#i-" + id); if (document.activeElement !== i || !i.matches(":active")) i.value = at; $("#o-" + id).textContent = text; i.parentElement.classList.toggle("own", mine); };
   const paint = (b) => {
     if (b & 8) pin.style.left = P.pin * 100 + "%"; if (b & 64) knob.style.transform = `translate(${P.stickX}px,${P.stickY}px)`;
     if (b & 4) { document.body.classList.toggle("quiet", !!P.quiet); if (touch || asked) tell(P.quiet ? (asked ? "按鈕收起來了，再按一次 H 就回來" : "按鈕收起來了，再點一下畫面就回來") : ""); asked = false; }
     if (b & 1) {
-      const m = P.mode; for (const e of $("#modes").children) e.setAttribute("aria-pressed", +e.dataset.mode === m); show("#who", m > 2 && people.length > 1); for (const e of $("#who").children) e.setAttribute("aria-pressed", +e.dataset.who === P.who); show("#stick", touch && (m === 1 || m === 2)); show("#lift", touch && m === 2);
+      const m = P.mode; for (const e of $("#modes").children) e.setAttribute("aria-pressed", +e.dataset.mode === m); show("#who", m > 2 && people.length > 1); for (const e of $("#who").children) e.setAttribute("aria-pressed", +e.dataset.who === P.who); if (m > 2 && picked !== P.who) { picked = P.who; const w = $("#who"), e = w.children[picked]; if (e) w.scrollLeft = Math.min(Math.max(w.scrollLeft, e.offsetLeft + e.offsetWidth + 6 - w.clientWidth), e.offsetLeft - 6); } show("#stick", touch && (m === 1 || m === 2)); show("#lift", touch && m === 2);
       $("#go").innerHTML = P.play ? ICON.pause : ICON.play; $("#go").setAttribute("aria-label", P.play ? "暫停" : "播放"); $("#speed").textContent = P.speed + "×"; $("#back").setAttribute("aria-pressed", !!P.back); $("#reset").textContent = m ? "回到預設" : "回到影片的設定";
     }
     if (b & 2) { const s = SAY[P.say]; if (s) { tell(""); $("#hint").textContent = s; } if (s || !ours) $("#hint").classList.toggle("off", !s); }

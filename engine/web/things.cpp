@@ -11,7 +11,7 @@ bool Lumper::step(const LiveCast& C) {                                        //
 }
 
 f64 Block::deep(f64 x, f64 z, Spot* out) const {
-    f64 in = -1e9, best = 1e9; Spot n, q; const size_t N = pt.size(); if (N < 3) { q = N ? pt[0] : mid; best = 0; } else for (size_t i = 0; i < N; i++) {
+    f64 in = -1e9, best = 1e9; Spot n, q; const size_t N = pt.size(); if (N < 2) { q = N ? pt[0] : mid; best = 0; } else for (size_t i = 0; i < N; i++) {
         const Spot a = pt[i], b = pt[(i + 1) % N]; const f64 ex = b.x - a.x, ez = b.z - a.z, l = sqrt(ex * ex + ez * ez); if (l < 1e-9) continue; const f64 nx = ez / l, nz = -ex / l, d = (x - a.x) * nx + (z - a.z) * nz; if (d > in) { in = d; n = {nx, nz}; }
         const f64 k = clamp(((x - a.x) * ex + (z - a.z) * ez) / (l * l), 0, 1), px = a.x + ex * k, pz = a.z + ez * k, s = (x - px) * (x - px) + (z - pz) * (z - pz); if (s < best) { best = s; q = {px, pz}; }
     }
@@ -19,10 +19,9 @@ f64 Block::deep(f64 x, f64 z, Spot* out) const {
     const f64 dx = x - q.x, dz = z - q.z, d = sqrt(dx * dx + dz * dz); if (out) *out = d > 1e-9 ? Spot{dx / d, dz / d} : Spot{1, 0}; return w - d;
 }
 
-static void hull(std::vector<Spot>& p) {                                      // 凸包，逆時針（x 往右、z 往上看）
-    std::sort(p.begin(), p.end(), [](Spot a, Spot b) { return a.x < b.x || (a.x == b.x && a.z < b.z); }); const size_t n = p.size(); if (n < 3) return; std::vector<Spot> h(2 * n); size_t k = 0;
-    auto left = [](Spot a, Spot b, Spot c) { return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x); }; for (size_t i = 0; i < n; i++) { while (k >= 2 && left(h[k - 2], h[k - 1], p[i]) <= 1e-9) k--; h[k++] = p[i]; }
-    for (size_t i = n - 1, t = k + 1; i > 0; i--) { while (k >= t && left(h[k - 2], h[k - 1], p[i - 1]) <= 1e-9) k--; h[k++] = p[i - 1]; } h.resize(k > 1 ? k - 1 : k); p.swap(h);
+static void hull(std::vector<Spot>& p) {                                      // 往十六個方向各找最遠的一點，照順序連起來（逆時針；x 往右、z 往上看）。方的東西四個角剛好都在裡面，馬差不到兩公分
+    Spot h[16]; size_t n = 0; for (int i = 0; i < 16; i++) { const f64 a = i * (f64)TAU / 16, c = cos(a), s = sin(a); f64 far = -1e18; Spot b; for (Spot q : p) if (const f64 d = q.x * c + q.z * s; d > far + 1e-9) { far = d; b = q; } if (!n || fabs(b.x - h[n - 1].x) + fabs(b.z - h[n - 1].z) > 1e-6) h[n++] = b; }
+    if (n > 1 && fabs(h[0].x - h[n - 1].x) + fabs(h[0].z - h[n - 1].z) <= 1e-6) n--; p.assign(h, h + n);
 }
 void blocksAt(const LiveCast& C, const CastFrame& F, const std::vector<Lump>& L, const std::vector<u8>& make, D3 foot, f64 far, std::vector<Block>& o) {
     o.clear(); const f64 lo = foot.y + 0.35, hi = foot.y + 1.65; const size_t A = mmin(C.actors.size(), F.root.size());      // 比一階高、比頭低的才會撞到
@@ -32,7 +31,7 @@ void blocksAt(const LiveCast& C, const CastFrame& F, const std::vector<Lump>& L,
     };
     for (size_t a = 0; a < A; a++) {
         const u8 k = a < make.size() ? make[a] : (u8)MK_NONE; if (k == MK_NONE) continue; const Vec3 at = F.root[a].p, h = F.bone[(size_t)C.actors[a].bone].pt(C.actors[a].at); if (k == MK_HUMAN) { if (h.y < lo + 0.15 || at.y > foot.y + 1.5) continue; Block b; b.actor = (int)a; b.soft = true; b.w = ELBOW; b.pt = {{(at.x + h.x) * 0.5, (at.z + h.z) * 0.5}}; put(b); continue; }
-        if (const f64 dx = at.x - foot.x, dz = at.z - foot.z; dx * dx + dz * dz > (far + 8) * (far + 8)) continue; f64 y0 = 1e9, y1 = -1e9, wide = 0, near = 1e9; for (size_t b = 0; b < L.size() && b < F.bone.size(); b++) if (L[b].actor == (int)a && L[b].has) { Vec3 u(1e9f, 1e9f, 1e9f), v = -u; for (int e = 0; e < 8; e++) { const Vec3 p = F.bone[b].pt(Vec3(e & 1 ? L[b].hi.x : L[b].lo.x, e & 2 ? L[b].hi.y : L[b].lo.y, e & 4 ? L[b].hi.z : L[b].lo.z)); u = vmin(u, p); v = vmax(v, p); } y0 = fmin(y0, u.y); y1 = fmax(y1, v.y); const f64 ox = fmax(0, fmax(u.x - foot.x, foot.x - v.x)), oz = fmax(0, fmax(u.z - foot.z, foot.z - v.z)); near = fmin(near, ox * ox + oz * oz); const Vec3 d = L[b].hi - L[b].lo; f32 s[3] = {d.x, d.y, d.z}; std::sort(s, s + 3); wide = fmax(wide, s[1]); }
+        if (const f64 dx = at.x - foot.x, dz = at.z - foot.z; dx * dx + dz * dz > (far + 8) * (far + 8)) continue; f64 y0 = 1e9, y1 = -1e9, wide = 0, near = 1e9; for (size_t b = 0; b < L.size() && b < F.bone.size(); b++) if (L[b].actor == (int)a && L[b].has) { Vec3 u(1e9f, 1e9f, 1e9f), v = -u; for (int e = 0; e < 8; e++) { const Vec3 p = F.bone[b].pt(Vec3(e & 1 ? L[b].hi.x : L[b].lo.x, e & 2 ? L[b].hi.y : L[b].lo.y, e & 4 ? L[b].hi.z : L[b].lo.z)); u = vmin(u, p); v = vmax(v, p); } y0 = fmin(y0, u.y); y1 = fmax(y1, v.y); const f64 ox = fmax(0, fmax(u.x - foot.x, foot.x - v.x)), oz = fmax(0, fmax(u.z - foot.z, foot.z - v.z)); near = fmin(near, ox * ox + oz * oz); const Vec3 d = L[b].hi - L[b].lo; wide = fmax(wide, mmax(mmin(d.x, d.y), mmin(mmax(d.x, d.y), d.z))); }
         if (near > (far + 1) * (far + 1)) continue; if (k == MK_THING && (y0 > foot.y + 0.45 || y1 - y0 < 0.5 || wide < 0.4)) continue;      // 風車的葉片、傘在頭上；袋子、票拿在手上
         Block b; b.actor = (int)a; b.w = GIRTH; b.soft = k == MK_HORSE; for (size_t i = 0; i < L.size() && i < F.bone.size(); i++) if (L[i].actor == (int)a && L[i].has) { cells(L[i], F.bone[i], b.pt); if (!b.soft) { b.bone = (int)i; put(b); b.pt.clear(); } } if (b.soft) put(b);      // 門、車一塊一塊擋；馬整匹算一塊，腿中間不讓人卡進去
     }
