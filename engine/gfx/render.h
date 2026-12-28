@@ -51,7 +51,7 @@ struct RenderOpt {
 constexpr bool bakeRoams(u32 k) { return k == K_STONE || k == K_GROUND || k == K_BARK || k == K_PLAIN || k == K_WOOD || k == K_TILE || k == K_SKIN || k == K_COAT; }
 struct BakePoint { Vec3 p; u32 mode = 0; Vec3 n{0, 1, 0}; f32 r = 0; };      // 和 bake.comp 的 BP 同一個排法。mode 0：表面上的點（只收 n 這一側的光）；1：空間裡的點
 struct BakeLight { Vec3 c[4]; f32 inside = 0, near = 0, open = 1; Vec3 glow; f32 sky = 0; };      // 亮度 ≈ c[0] + c[1]·x + c[2]·y + c[3]·z（表面的點只看 c[0]：cos 加權的平均）；inside：幾成的光線一開始就在實心的東西裡；near：大約離最近的東西多遠；open：幾成的光線跑得出八公分；glow：c[0] 裡面，發光的東西直接照過來的那份；sky：空間裡的點四面八方平均看得到多亮的天空（1＝整片天空的平均；被擋住的方向算 0.06）
-struct RenderStats { f64 msUpload = 0, msBuild = 0, msTrace = 0, msFilter = 0, msTotal = 0; size_t tris = 0, insts = 0; };
+struct RenderStats { f64 msUpload = 0, msBuild = 0, msTrace = 0, msFilter = 0, msTotal = 0, msBake = 0; size_t tris = 0, insts = 0; };      // msBake：烘光到現在一共用了顯示卡幾毫秒（只加不歸零）
 
 // 髮絲：靜態資料（每條跟哪幾根引導髮）只傳一次，之後每格只傳引導髮，由 hair.comp 展開
 struct HairStrandGpu { u32 g[3]; f32 w[3]; Vec3 off; f32 len, curl, wave, fz, wp, tw; u32 rnd; };
@@ -90,6 +90,7 @@ public:
     void frameScene(const std::vector<RInst>& insts, bool changed = true, bool still = false);     // 送出：上傳＋重建加速結構（不等）。still：這一格沒有東西在動
     void trace(int firstSample, int count, bool clear, const RenderOpt& o, u32 seed = 1);
     void bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o, size_t first = 0);     // 事先算好每個點收到的天空光和反彈光；要在 frameScene 之後。first：pts[0] 是全部裡面的第幾點（亂數照它挑，分成幾批算結果都一樣）
+    const Vec4* bakeSum(const BakePoint* pts, size_t n, int samples, const RenderOpt& o, size_t first = 0, int kin = 0);      // 同一件事，拿到的是還沒除過的總和（bake.comp 的 BO，一點五個 Vec4，下一次呼叫之前有效）。kin：每 2^kin 點是同一個地方，合用一組亂數（first 要是 2^kin 的倍數）
     void finish(int samples, const RenderOpt& o, int outW, int outH, bool resetHistory = false);     // 去噪、後製、準備讀回
     void readback(Image& out);                              // 等顯示卡做完，拿到 8 位元畫面
     // 即時播放用：finish 之後先 flip，CPU 就能去準備下一格；等下一格也送出了再 collect 上一格
@@ -153,6 +154,7 @@ private:
     VkCommandBuffer cmd();                                  // 目前這一格的指令緩衝（需要時開始錄）
     void buildTlas(VkCommandBuffer cb, u32 n);
     void traceSliced(int samples0, int count, bool clear);
+    Buf bakeIn_, bakeAcc_, bakeRd_; f64 bakeRate_ = 2000;   // 烘光用的（一直留著）；最近一次量到每毫秒追幾條
     std::vector<f32> bandMs_; int bandW_ = 0;               // 每 8 排畫素、每個取樣要幾毫秒（切小塊送的時候估多久用）
     void uploadImage(Img& im, const void* data, size_t bytes);
     void freeMesh(GMesh& g);

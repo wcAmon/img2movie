@@ -14,6 +14,7 @@ struct LiveGather {
 };
 void viewLive(Film& f, LiveSrc& s);                                           // 先做這一步。f 要連角色一起讀；後面幾步的 f 只有場景
 void gatherLive(Film& f, LiveSrc& s, const LiveGather& o);                    // 會把影片的固定網格換成減面後的（烘光要看到同一個形狀）
+Box3 areaOf(Film& f, const LiveSrc& s);                                      // 走得到的範圍最大到哪裡
 WalkMap walkLive(Film& f, const LiveSrc& s);                                  // 哪裡走得到（影片檔的 explore.area 是範圍；沒寫就從鏡頭和路線猜）
 void focusLive(Film& f, LiveSrc& s, const WalkMap& w, const LiveGather& o);   // 從走得到的地方看不到的、很遠的，再省一點；順便做粗的一份
 bool bakeLive(Film& f, LiveSrc& s, const LiveGather& o, std::string* err);

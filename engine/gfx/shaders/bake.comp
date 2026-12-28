@@ -10,12 +10,17 @@ struct BP { vec3 p; uint mode; vec3 n; float r; };                   // mode 的
 struct BO { vec4 c0, cx, cy, cz, g; };                                  // 亮度 ≈ c0 + cx·x + cy·y + cz·z；c0.w 幾條光線一開始就在實心的東西裡、cx.w 有效的條數、cy.w 到最近東西的距離（倒數的總和）、cz.w 幾條跑得出八公分；g 發光的東西直接照過來的（c0 裡已經有了），g.w 空間裡的點看得到多少天空（和 path.glsl 的 fogIn 同一個算法）
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer BPs { BP v[]; };
 layout(buffer_reference, scalar, buffer_reference_align = 8) buffer BOs { BO v[]; };
-layout(push_constant, scalar) uniform PC { BPs pts; BOs dst; uint first, count, s0, ns; } pc;
+layout(push_constant, scalar) uniform PC { BPs pts; BOs dst; uint first, count, at, how; } pc;      // how：低 16 位每一點一共幾條；再 12 位一條執行緒算幾條（0：這一趟不追光，只把每一點的小計加起來）；最高 4 位 k：每 2^k 點其實是同一個地方（一個頂點負責的那一小片裡的幾個位置），合用一組亂數，方向才會散得均勻
+// 每一點的光線分給好幾條執行緒（一條只算幾條），各寫各的小計（dst 的第 at 格起）：一次有很多短的工作，顯示卡才一直有事做。
+// 一條執行緒算完一整點的話，大家要等最慢的那一點，快的都在空轉
 void main() {
-    uint i = gl_GlobalInvocationID.x; if (i >= pc.count) return; i += pc.first;
-    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = o.g = vec4(0); gSeed = hash(i * 7919u + 13u + (q.mode >> 8) * 0x9E3779B9u); vec3 t, b; basis(q.n, t, b);
-    for (uint k = 0u; k < pc.ns; k++) {
-        gIdx = pc.s0 + k; gDim = 0u; vec2 u = rnd2(); vec3 p = q.p, d;
+    uint g = gl_GlobalInvocationID.x, ns = pc.how & 0xffffu, per = pc.how >> 16 & 0xfffu, kin = pc.how >> 28;
+    if (per == 0u) { if (g >= pc.count) return; BO s = pc.dst.v[pc.at + g * ns]; for (uint k = 1u; k < ns; k++) { BO a = pc.dst.v[pc.at + g * ns + k]; s.c0 += a.c0; s.cx += a.cx; s.cy += a.cy; s.cz += a.cz; s.g += a.g; } pc.dst.v[pc.first + g] = s; return; }      // ns：一點有幾個小計。照固定的次序加，每次結果都一樣
+    uint sub = (ns + per - 1u) / per, i = g / sub, s0 = (g - i * sub) * per; if (i >= pc.count) return; i += pc.first;
+    BP q = pc.pts.v[i]; BO o; o.c0 = o.cx = o.cy = o.cz = o.g = vec4(0); vec3 t, b; basis(q.n, t, b);
+    gSeed = hash((i >> kin) * 7919u + 13u); uint from = ((q.mode >> 8 << kin) + (i & (1u << kin) - 1u)) * ns;      // 同一點量第二次、第三次（mode 的高位）：接著同一串亂數往下用，幾次合起來才均勻
+    for (uint k = s0; k < min(s0 + per, ns); k++) {
+        gIdx = from + k; gDim = 0u; vec2 u = rnd2(); vec3 p = q.p, d;
         if ((q.mode & 255u) == 0u) { vec2 e = disk(rnd2()) * q.r; p += t * e.x + b * e.y; d = cosHemi(q.n, u); p = offsetRay(p, q.n); } else { d = uniSphere(u); p += uniSphere(rnd2()) * q.r; }
         // 發亮的東西（燈泡、燈籠、招牌）直接照過來的，另外挑一個去看：等光線剛好打中小燈泡的話，牆上會一塊亮一塊暗
         vec3 G = vec3(0), gL = vec3(0);
@@ -28,6 +33,5 @@ void main() {
         o.c0.rgb += L + G; o.g.rgb += G; vec3 X = L * d.x + G * gL.x; if ((q.mode & 255u) == 0u) { float l = luma(L); X = vec3(l * l, 0, 0); }      // 表面的點不看方向，空下來的位置記亮度平方的平均：平均值有多不穩
         o.cx += vec4(X, 1.0); o.cy += vec4(L * d.y + G * gL.y, 1.0 / max(0.01, r.z)); o.cz += vec4(L * d.z + G * gL.z, r.z > 0.08 ? 1.0 : 0.0);
     }
-    if (pc.s0 > 0u) { BO a = pc.dst.v[i]; o.c0 += a.c0; o.cx += a.cx; o.cy += a.cy; o.cz += a.cz; o.g += a.g; }
-    pc.dst.v[i] = o;
+    pc.dst.v[pc.at + g] = o;
 }

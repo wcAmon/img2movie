@@ -180,11 +180,11 @@ f32 bare(const BakeLight& b) { return msmooth(0.01f, 0.07f, b.open); }         /
 
 // 減面之前先看光在哪裡變化（鼻翼、眼窩、衣褶、下巴的影子）：那裡要留住頂點，不然光只能在很大的三角形裡內插
 void lightFirst(std::vector<Surf>& S, const std::vector<f32>& ts, Rig& G, const PutFn& put) {
-    // 十個人有七百多萬個頂點：一次量五十萬個就好，全部一起送要多兩 GB
-    const size_t MOST = 1 << 19; std::vector<size_t> at; size_t NP = 0; for (auto& s : S) { at.push_back(NP); NP += s.mesh().p.size(); } std::vector<BakePoint> pt; std::vector<BakeLight> B; std::vector<f32> sum(NP, 0), wt(NP, 0); std::vector<Vec3> p, n; u32 salt = 1;
+    // 十個人有七百多萬個頂點：一次量五十萬個就好，全部一起送要多兩 GB。每個姿勢都看不到的（衣服裡層、鞋子裡面）不量，那裡的光抄旁邊的
+    const size_t MOST = 1 << 19; std::vector<size_t> at; size_t NP = 0; for (auto& s : S) { at.push_back(NP); NP += s.mesh().p.size(); } std::vector<BakePoint> pt; std::vector<size_t> of; std::vector<BakeLight> B; std::vector<f32> sum(NP, 0), wt(NP, 0); std::vector<Vec3> p, n; u32 salt = 1;
     for (size_t k = 0; k < ts.size(); k += 2) {
-        size_t from = 0; auto go = [&] { if (pt.empty()) return; G.R.bake(pt, 48, B, G.ro, from); parallelFor((pt.size() + 4095) / 4096, [&](size_t bl) { for (size_t v = bl * 4096; v < mmin(pt.size(), bl * 4096 + 4096); v++) { const f32 w = bare(B[v]); sum[from + v] += w * mmax(0.0f, luma(B[v].c[0])); wt[from + v] += w; } }, 1); from += pt.size(); pt.clear(); };
-        G.St.frame(ts[k]); for (size_t i = 0; i < S.size(); i++) { const size_t m = S[i].mesh().p.size(); p.resize(m); n.resize(m); put(S[i], p.data(), n.data()); for (size_t v = 0; v < m; v++) { BakePoint b; b.p = p[v]; b.mode = salt << 8; b.n = n[v]; b.r = bakeRoams(S[i].kind(S[i].mesh().aux[v] & 255)) ? 0.003f : 0; pt.push_back(b); if (pt.size() == MOST) go(); } } go(); salt++;
+        size_t from = 0; auto go = [&] { if (pt.empty()) return; G.R.bake(pt, 48, B, G.ro, from); parallelFor((pt.size() + 4095) / 4096, [&](size_t bl) { for (size_t v = bl * 4096; v < mmin(pt.size(), bl * 4096 + 4096); v++) { const f32 w = bare(B[v]); sum[of[v]] += w * mmax(0.0f, luma(B[v].c[0])); wt[of[v]] += w; } }, 1); from += pt.size(); pt.clear(); of.clear(); };
+        G.St.frame(ts[k]); for (size_t i = 0; i < S.size(); i++) { const size_t m = S[i].mesh().p.size(); p.resize(m); n.resize(m); put(S[i], p.data(), n.data()); for (size_t v = 0; v < m; v++) { if (S[i].vis[v] <= 0) continue; BakePoint b; b.p = p[v]; b.mode = salt << 8; b.n = n[v]; b.r = bakeRoams(S[i].kind(S[i].mesh().aux[v] & 255)) ? 0.003f : 0; pt.push_back(b); of.push_back(at[i] + v); if (pt.size() == MOST) go(); } } go(); salt++;
     }
     parallelFor(S.size(), [&](size_t i) {
         Surf& s = S[i]; const Mesh& M = s.mesh(); const size_t m = M.p.size(); const Near q = nearOf(M.idx, m); s.lit.assign(m, 0.2f); std::vector<u8> in(m, 0); for (size_t v = 0; v < m; v++) if (wt[at[i] + v] > 0.2f) { s.lit[v] = sum[at[i] + v] / wt[at[i] + v]; in[v] = 1; } fillIn(q, s.lit, in, 40);
@@ -232,48 +232,84 @@ void tuckUnder(std::vector<Surf>& S, size_t actors, size_t NF, bool say) {
     }
 }
 
+// 三個顏色擠成 32 個位元（各 9 位、共用一個指數）：每個頂點八個地方、前後五個時刻都要留著，用浮點數太佔記憶體
+u32 pack9(Vec3 c) { const f32 m = mmin(mmax(c.x, mmax(c.y, c.z)), 65408.0f); if (!(m > 1e-5f)) return 0; int e; frexpf(m, &e); e = mmax(e, -15); f32 k = ldexpf(1, 9 - e); if (floorf(m * k + 0.5f) >= 512) k *= 0.5f, e++; auto q = [&](f32 x) { return (u32)mclamp(floorf(x * k + 0.5f), 0.0f, 511.0f); }; return q(c.x) | q(c.y) << 9 | q(c.z) << 18 | (u32)(e + 15) << 27; }
+Vec3 unpack9(u32 v) { return Vec3((f32)(v & 511), (f32)(v >> 9 & 511), (f32)(v >> 18 & 511)) * ldexpf(1, (int)(v >> 27) - 24); }
+
+// 每一條曲線在鄰近的頂點上應該差不多。d 是「兩半量測彼此差多少的一半」：c 的變化比 d 大的，是真的變化，留著；差不多的，就只是雜訊，拿隔壁的平均。一次看一種寬度（隔壁一圈、兩圈、四圈），粗的一層一層往下
+void calmGlow(const Near& q, std::vector<f32>& c, std::vector<f32>& d) {
+    const size_t n = c.size(); std::vector<f32> out(n, 0), b, e, s(n), w(n), t(n); auto ring = [&](std::vector<f32>& x) { for (size_t v = 0; v < n; v++) { const u32 a = q.at[v], z = q.at[v + 1]; f32 k = x[v]; for (u32 i = a; i < z; i++) k += x[q.to[i]]; t[v] = k / (f32)(z - a + 1); } x.swap(t); };
+    for (int wide : {1, 2, 4}) {
+        b = c; e = d; for (int i = 0; i < wide; i++) ring(b), ring(e); for (size_t v = 0; v < n; v++) { s[v] = sq(c[v] - b[v]); w[v] = sq(d[v] - e[v]); } for (int i = 0; i < 2; i++) ring(s), ring(w);
+        for (size_t v = 0; v < n; v++) out[v] += (c[v] - b[v]) * mmax(0.0f, 1 - w[v] / mmax(s[v], 1e-20f)); c.swap(b); d.swap(e);
+    }
+    for (size_t v = 0; v < n; v++) c[v] += out[v];
+}
+
 bool bakeGlow(Film& F, LiveCast& C, Rig& G0, const std::vector<Surf*>& part, const std::vector<const Tress*>& tress, const PutFn& put, const CastBake& o) {
-    const f64 t0 = nowSec(); const int N = C.frames; C.glowEvery = mmax(1, o.glowEvery); const int NT = C.glowCount(); const size_t W = (size_t)NT * 3;
-    struct Seg { size_t at, n, part; int side; const Tress* h; }; std::vector<Seg> sg; size_t NP = 0; for (size_t k = 0; k < C.parts.size(); k++) { const CastPart& p = C.parts[k]; for (int sd = 0; sd < (p.cloth ? 2 : 1); sd++) { sg.push_back({NP, p.mesh.p.size(), k, sd, nullptr}); NP += p.mesh.p.size(); } } for (auto* h : tress) { sg.push_back({NP, h->n, 0, 0, h}); NP += h->n; }
+    const f64 t0 = nowSec(), ms0 = G0.R.stats.msBake / 1e3; const int N = C.frames; C.glowEvery = mmax(1, o.glowEvery); const int NT = C.glowCount(); const size_t W = (size_t)NT * 3;
+    // of：要量的點（眉毛、睫毛抄皮膚的，不量）；每一段（一塊的一面、一叢頭髮）在 of 裡從 from 到 to
+    struct Seg { size_t at, n, part; int side; const Tress* h; size_t from = 0, to = 0; }; std::vector<Seg> sg; size_t NP = 0; for (size_t k = 0; k < C.parts.size(); k++) { const CastPart& p = C.parts[k]; for (int sd = 0; sd < (p.cloth ? 2 : 1); sd++) { sg.push_back({NP, p.mesh.p.size(), k, sd, nullptr}); NP += p.mesh.p.size(); } } for (auto* h : tress) { sg.push_back({NP, h->n, 0, 0, h}); NP += h->n; }
     if (!NP) return true;
-    const size_t WIN = 5; std::vector<f32> E(NP * 3 * WIN), E0(NP * 3 * WIN), w(NP * WIN, 1.0f), L(NP * W); std::vector<BakePoint> pts(NP), go; std::vector<u32> of; for (auto& g : sg) for (size_t v = 0; v < g.n; v++) if (g.h || !C.parts[g.part].isThin(C.parts[g.part].mesh.aux[v])) of.push_back((u32)(g.at + v)); go.resize(of.size()); std::vector<BakeLight> B; std::vector<Vec3> tmp, tn, hp; std::vector<HairRootGpu> hr; f64 gpu = 0, hid = 0;      // of：要量的點（眉毛、睫毛抄皮膚的，不量）
+    std::vector<u32> of; for (auto& g : sg) { g.from = of.size(); for (size_t v = 0; v < g.n; v++) if (g.h || !C.parts[g.part].isThin(C.parts[g.part].mesh.aux[v])) of.push_back((u32)(g.at + v)); g.to = of.size(); }
+    // 每一刻在頂點負責的那一小片裡，八個地方各追幾條：同一片裡亮度差很多，全部的光線都從同一個地方出發的話，再多條也只知道那一點
+    const size_t NO = of.size(), J = (size_t)JIT, WIN = 5; const int RAY = mmax(1, (o.glowRays + JIT - 1) / JIT), RAYH = RAY + (RAY + 1) / 2; struct Cell { u32 e = 0, e0 = 0; u16 n = 0, open = 0; };      // 收到的光、光點說的（都是幾條的平均）；幾條有效、幾條跑得出八公分（頭髮：幾條一開始就埋在東西裡）
+    std::vector<Cell> cell(NO * J * WIN); std::vector<u8> seen(NO * WIN); std::vector<f32> L(NP * W); std::vector<BakePoint> go(NO * J); std::vector<Vec3> tmp, tn, hp; std::vector<HairRootGpu> hr; f64 gpu = 0, hid = 0, tp = 0, te = 0;      // seen：那一刻算不算數（被蓋住的不算）
+    size_t hair = NO; for (auto& g : sg) if (g.h) { hair = g.from; break; }      // 頭髮都排在最後面。髮絲只有一點，沒有「那一片」可以平均，多追一半
     std::vector<Near> nb; std::vector<std::vector<f32>> edge; for (auto& p : C.parts) { nb.push_back(nearOf(p.mesh.idx, p.mesh.p.size())); const Near& q = nb.back(); std::vector<f32> e(p.mesh.p.size(), 0); for (size_t v = 0; v < e.size(); v++) { for (u32 i = q.at[v]; i < q.at[v + 1]; i++) e[v] += dist(p.mesh.p[v], p.mesh.p[q.to[i]]); e[v] /= mmax(1.0f, (f32)(q.at[v + 1] - q.at[v])); } edge.push_back(std::move(e)); }
-    // 露出幾成＝量到的 ÷ 沒有人擋的。前後兩次量測一起平均（三角形權重，被蓋住的那幾次不算；每次取的地方不一樣，所以也是在頂點負責的範圍裡平均），再開根號：先開根號再平均會偏暗
-    // 一邊量一邊收：第 j 次要用到前後各兩次，所以手上只留五次（E、E0、w 輪流用），不必等全部量完
-    auto even = [&](size_t j) {
-        std::vector<f32> sw(NP, 0), D(NP * 3, 0); f32* A[3] = {&L[j * 3 * NP], &L[(j * 3 + 1) * NP], &L[(j * 3 + 2) * NP]};
-        parallelFor((NP + 4095) / 4096, [&](size_t bl) { const size_t p0 = bl * 4096, p1 = mmin(NP, p0 + 4096); for (int d = -2; d <= 2; d++) { const i64 q = (i64)j + d; if (q < 0 || q >= NT) continue; const f32 k = (f32)(3 - abs(d)); const size_t r = (size_t)q % WIN; const f32* z = &w[r * NP]; for (size_t p = p0; p < p1; p++) sw[p] += k * z[p]; for (size_t c = 0; c < 3; c++) { const f32 *e = &E[(r * 3 + c) * NP], *e0 = &E0[(r * 3 + c) * NP]; for (size_t p = p0; p < p1; p++) A[c][p] += k * z[p] * e[p], D[c * NP + p] += k * z[p] * e0[p]; } } }, 1);
-        parallelFor(sg.size(), [&](size_t i) {
-            const Seg& g = sg[i]; std::vector<Vec3> x(g.n); std::vector<u8> in(g.n); for (size_t v = 0; v < g.n; v++) { const size_t p = g.at + v; in[v] = sw[p] > 0.6f; if (!in[v]) continue; const Vec3 d(D[p], D[NP + p], D[2 * NP + p]); const f32 lo = 0.05f * luma(d) + 1e-5f; for (int c = 0; c < 3; c++) x[v][c] = mmin(A[c][p] / mmax(d[c], lo), 3.0f); }
-            if (g.h) { const u32 P = g.h->d->pts; for (size_t v = g.n; v-- > 0;) if (!in[v] && v % P + 1 < P) x[v] = x[v + 1], in[v] = 1; }      // 髮根埋在頭皮裡：抄下一點的
+    // 露出幾成＝量到的 ÷ 沒有人擋的。表面拿前後三次一起平均（頭髮前後五次；被蓋住的那幾次不算），再開根號：先開根號再平均會偏暗。
+    // 八個位置分成兩半，各算一份：兩份差多少，就是這個點的雜訊有多大（half 記一半的差，calmGlow 要用）
+    // 一邊量一邊收：第 j 次要用到前後各兩次，所以手上只留五次（cell、seen 輪流用），不必等全部量完
+    std::vector<i16> half(NP * W); std::vector<Near> lock; auto even = [&](size_t j) {
+        std::vector<Vec3> X[3]; for (auto& x : X) x.assign(NP, Vec3()); std::vector<u8> in(NP, 0); const f64 e0 = nowSec();
+        for (auto& g : sg) { static const int TS[5] = {0, 1, 3, 1, 0}, TH[5] = {1, 4, 6, 4, 1}; const int *T = g.h ? TH : TS, R = g.h ? RAYH : RAY; const f32 need = 0.6f * (f32)J * (g.h ? 16.0f : 5.0f) / 9; parallelFor((g.to - g.from + 1023) / 1024, [&](size_t bl) { for (size_t i = g.from + bl * 1024; i < mmin(g.to, g.from + bl * 1024 + 1024); i++) {
+            Vec3 A[2], D[2]; f32 sw[2] = {0, 0}; for (size_t q = 0; q < J; q++) {
+                Vec3 a, d; f32 n = 0, op = 0, m = 0, h = 0; for (int e = -2; e <= 2; e++) { const i64 s = (i64)j + e; if (!T[e + 2] || s < 0 || s >= NT) continue; const size_t r = ((size_t)s % WIN) * NO + i; if (!seen[r]) continue; const Cell& c = cell[r * J + q]; const f32 z = (f32)seen[r] / 255, k = (f32)T[e + 2] * z, y = k * (f32)c.n / (f32)R; op += z * c.open; n += z * (f32)(g.h ? R : c.n); a += unpack9(c.e) * k; d += unpack9(c.e0) * y; h += y; m += k; }
+                if (h <= 0) continue; const f32 w = (g.h ? 1 - msmooth(0.3f, 0.6f, op / n) : msmooth(0.01f, 0.07f, op / n)) * m; A[q & 1] += a * (w / h); D[q & 1] += d * (w / h); sw[q & 1] += w; }
+            if (sw[0] + sw[1] <= need) continue; const u32 p = of[i]; in[p] = 1; auto part = [&](Vec3 a, Vec3 d) { const f32 lo = 0.05f * luma(d) + 1e-5f; Vec3 r; for (int c = 0; c < 3; c++) r[c] = mmin(a[c] / mmax(d[c], lo), 3.0f); return r; };
+            X[0][p] = part(A[0] + A[1], D[0] + D[1]); for (int k = 0; k < 2; k++) X[k + 1][p] = sw[0] > 0 && sw[1] > 0 ? part(A[k], D[k]) : X[0][p]; } }, 1); }
+        parallelFor(sg.size() * 3, [&](size_t i) {
+            const Seg& g = sg[i / 3]; std::vector<Vec3>& Y = X[i % 3]; std::vector<Vec3> x(Y.begin() + (std::ptrdiff_t)g.at, Y.begin() + (std::ptrdiff_t)(g.at + g.n)); std::vector<u8> ok(in.begin() + (std::ptrdiff_t)g.at, in.begin() + (std::ptrdiff_t)(g.at + g.n));
+            if (g.h) { const u32 P = g.h->d->pts; for (size_t v = g.n; v-- > 0;) if (!ok[v] && v % P + 1 < P) x[v] = x[v + 1], ok[v] = 1; }      // 髮根埋在頭皮裡：抄下一點的
             else {      // 往隔壁抹：布抹掉大約一道皺褶的寬度（皺褶的明暗由當下的法線和谷的深淺決定，這裡只留身體、手臂、別層布擋掉的），身體只在三角形很小的地方抹掉雜點
-                const Near& q = nb[g.part]; const std::vector<f32>& ed = edge[g.part]; const bool cloth = C.parts[g.part].cloth; fillIn(q, x, in, 60); std::vector<Vec3> y; for (int it = 0; it < (cloth ? o.glowBlur : 1); it++) { y = x; for (size_t v = 0; v < g.n; v++) { const u32 a = q.at[v], b = q.at[v + 1]; if (b == a) continue; Vec3 s; for (u32 e = a; e < b; e++) s += x[q.to[e]]; const f32 k = cloth ? 0.6f : 0.6f * (1 - msmooth(0.006f, 0.02f, ed[v])); y[v] = lerp(x[v], s / (f32)(b - a), k); } x.swap(y); }
+                const Near& q = nb[g.part]; const std::vector<f32>& ed = edge[g.part]; const bool cloth = C.parts[g.part].cloth; fillIn(q, x, ok, 60); std::vector<Vec3> y; for (int it = 0; it < (cloth ? o.glowBlur : 1); it++) { y = x; for (size_t v = 0; v < g.n; v++) { const u32 a = q.at[v], b = q.at[v + 1]; if (b == a) continue; Vec3 s; for (u32 e = a; e < b; e++) s += x[q.to[e]]; const f32 k = cloth ? 0.6f : 0.6f * (1 - msmooth(0.006f, 0.02f, ed[v])); y[v] = lerp(x[v], s / (f32)(b - a), k); } x.swap(y); }
             }
-            for (size_t v = 0; v < g.n; v++) for (int c = 0; c < 3; c++) A[c][g.at + v] = sqrtf(mmax(0.0f, x[v][c]));
+            for (Vec3& v : x) for (int c = 0; c < 3; c++) v[c] = sqrtf(mmax(0.0f, v[c])); std::copy(x.begin(), x.end(), Y.begin() + (std::ptrdiff_t)g.at);
         }, 1);
+        for (int c = 0; c < 3; c++) { f32* A = &L[(j * 3 + (size_t)c) * NP]; i16* B = &half[(j * 3 + (size_t)c) * NP]; for (size_t v = 0; v < NP; v++) { A[v] = X[0][v][c]; B[v] = (i16)floorf((X[1][v][c] - X[2][v][c]) * 0.5f * 32768 / 2 + 0.5f); } } te += nowSec() - e0;
     };
     for (int j = 0; j < NT; j++) {
-        const int f = mmin(j * C.glowEvery, N - 1); const f32 t = mmin((f32)f / F.fps, F.duration); G0.St.frame(t); size_t last = ~(size_t)0; const size_t now = (size_t)j % WIN; const u32 salt = (u32)(j + 1) << 8;      // 每一刻換一組亂數，時間上平均才消得掉雜點
+        const f64 p0 = nowSec(); const int f = mmin(j * C.glowEvery, N - 1); const f32 t = mmin((f32)f / F.fps, F.duration); G0.St.frame(t); size_t last = ~(size_t)0; const size_t now = ((size_t)j % WIN) * NO; const u32 salt = (u32)j << 8;      // salt：第幾刻。同一個頂點每一刻接著同一串亂數往下用
         for (auto& g : sg) {
-            if (g.h) { hp.resize(g.n); hr.resize(g.h->d->guides); F.actors[(size_t)g.h->actor]->writeGuides(g.h->part, {hp.data(), hr.data()}); const Vec3* q = hp.data(); for (size_t i = 0; i < g.n; i++) { BakePoint& b = pts[g.at + i]; b.p = q[i]; b.mode = salt | 1u; b.n = Vec3(0, 1, 0); b.r = 0.002f; } }
-            else {
-                const CastPart& p = C.parts[g.part]; Surf& s = *part[g.part]; if (last != g.part) { tmp.resize(s.mesh().p.size()); tn.resize(tmp.size()); put(s, tmp.data(), tn.data()); last = g.part; }
-                parallelFor((g.n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(g.n, bl * 1024 + 1024); v++) {
-                    if (p.isThin(p.mesh.aux[v])) continue; const Src& r = s.jit[v * JIT + (size_t)j % JIT]; BakePoint& b = pts[g.at + v]; b.p = tmp[r.v[0]] * r.w[0] + tmp[r.v[1]] * r.w[1] + tmp[r.v[2]] * r.w[2];
-                    b.mode = salt; b.n = norm(tn[r.v[0]] * r.w[0] + tn[r.v[1]] * r.w[1] + tn[r.v[2]] * r.w[2]) * ((g.side != 0) != (!s.flip.empty() && s.flip[v]) ? -1.0f : 1.0f); b.r = bakeRoams(s.kind(s.mesh().aux[r.v[0]] & 255)) ? 0.003f : 0; } }, 1);
-            }
-            // 著色器會拿來乘的：附近的光點說這個方向該有多亮
-            parallelFor((g.n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(g.n, bl * 1024 + 1024); v++) { const BakePoint& b = pts[g.at + v]; Vec3 l[4]; o.probe->sample(b.p, l); const Vec3 e = (g.h ? l[0] : liveIrr(l, b.n)); for (size_t c = 0; c < 3; c++) E0[(now * 3 + c) * NP + g.at + v] = e[(int)c]; } }, 1);
+            Surf* s = g.h ? nullptr : part[g.part];
+            if (g.h) { hp.resize(g.n); hr.resize(g.h->d->guides); F.actors[(size_t)g.h->actor]->writeGuides(g.h->part, {hp.data(), hr.data()}); }
+            else if (last != g.part) { tmp.resize(s->mesh().p.size()); tn.resize(tmp.size()); put(*s, tmp.data(), tn.data()); last = g.part; }
+            if (g.h && !j) {      // 頭髮的鄰居：同一根的上下兩點，和最近八根引導髮的同一點
+                const u32 P = g.h->d->pts, GN = (u32)(g.n / P); std::vector<u32> by(GN); std::vector<std::vector<u32>> to(g.n); std::vector<std::pair<f32, u32>> c(GN); for (u32 a = 0; a < GN; a++) { for (u32 b = 0; b < GN; b++) c[b] = {len2(hp[a * P + 1] - hp[b * P + 1]), b}; const size_t k = mmin<size_t>(9, GN); std::partial_sort(c.begin(), c.begin() + (std::ptrdiff_t)k, c.end()); for (size_t e = 1; e < k; e++) for (u32 v = 0; v < P; v++) to[a * P + v].push_back(c[e].second * P + v); for (u32 v = 0; v < P; v++) { if (v) to[a * P + v].push_back(a * P + v - 1); if (v + 1 < P) to[a * P + v].push_back(a * P + v + 1); } }
+                Near z; z.at.push_back(0); for (auto& t : to) { z.to.insert(z.to.end(), t.begin(), t.end()); z.at.push_back((u32)z.to.size()); } lock.push_back(std::move(z)); }
+            parallelFor((g.to - g.from + 255) / 256, [&](size_t bl) { for (size_t i = g.from + bl * 256; i < mmin(g.to, g.from + bl * 256 + 256); i++) {
+                const size_t v = of[i] - g.at; const f32 way = !g.h && (g.side != 0) != (!s->flip.empty() && s->flip[v]) ? -1.0f : 1.0f; Vec3 l[4];
+                for (size_t q = 0; q < J; q++) {
+                    BakePoint& b = go[i * J + q]; Cell& c = cell[(now + i) * J + q]; b.mode = salt | (g.h ? 1u : 0u);
+                    if (g.h) { b.p = hp[v]; b.n = Vec3(0, 1, 0); b.r = 0.002f; }
+                    else { const Src& r = s->jit[v * J + q]; b.p = tmp[r.v[0]] * r.w[0] + tmp[r.v[1]] * r.w[1] + tmp[r.v[2]] * r.w[2]; b.n = norm(tn[r.v[0]] * r.w[0] + tn[r.v[1]] * r.w[1] + tn[r.v[2]] * r.w[2]) * way; b.r = bakeRoams(s->kind(s->mesh().aux[r.v[0]] & 255)) ? 0.003f : 0; }
+                    if (!q || !g.h) o.probe->sample(b.p, l); c.e0 = pack9(vmax(g.h ? l[0] : liveIrr(l, b.n), Vec3(0)));      // 著色器會拿來乘的：附近的光點說這個方向該有多亮
+                } } }, 1);
         }
-        const f64 g0 = nowSec(); for (size_t i = 0; i < of.size(); i++) go[i] = pts[of[i]]; G0.R.bake(go, o.glowRays, B, G0.ro);
-        gpu += nowSec() - g0; f32* z = &w[now * NP]; std::fill_n(z, NP, 0.0f);
-        for (size_t i = 0; i < of.size(); i++) { const size_t p = of[i]; for (int c = 0; c < 3; c++) E[(now * 3 + (size_t)c) * NP + p] = mmax(0.0f, B[i].c[0][c]); z[p] = go[i].mode & 1u ? 1 - msmooth(0.3f, 0.6f, B[i].inside) : bare(B[i]); hid += z[p] < 0.5f; }
+        const f64 g0 = nowSec(); tp += g0 - p0; const size_t MOST = (size_t)1 << 16;      // 一次送六萬五千個頂點（各八個地方）：十個人的場景全部一起送，顯示卡要多兩百多 MB
+        for (size_t a = 0, n1 = 0; a < NO; a += n1) {
+            const bool h = a >= hair; const int R = h ? RAYH : RAY; n1 = mmin(MOST, (h ? NO : hair) - a); const f64 g1 = nowSec(); const Vec4* B = G0.R.bakeSum(&go[a * J], n1 * J, R, G0.ro, a * J, 3); gpu += nowSec() - g1;
+            parallelFor((n1 + 1023) / 1024, [&](size_t bl) { for (size_t i = bl * 1024; i < mmin(n1, bl * 1024 + 1024); i++) {
+                f32 n = 0, op = 0; for (size_t q = 0; q < J; q++) { const Vec4* b = B + (i * J + q) * 5; Cell& c = cell[(now + a + i) * J + q]; c.e = pack9(vmax(Vec3(b[0].x, b[0].y, b[0].z) / (f32)R, Vec3(0))); c.n = (u16)(b[1].w + 0.5f); c.open = (u16)((h ? b[0].w : b[3].w) + 0.5f); n += (f32)(h ? R : c.n); op += c.open; }
+                const f32 z = n <= 0 ? 0 : h ? 1 - msmooth(0.3f, 0.6f, op / n) : msmooth(0.01f, 0.07f, op / n); seen[now + a + i] = (u8)(z * 255 + 0.5f); } }, 1);
+        }
         // 被別塊布蓋住的正面這一刻不算（之後拿旁邊露出來的地方填）：不然那裡存的是一片黑，偶爾露出來一小塊就很刺眼
-        { CastFrame fr; C.eval(t, fr); std::vector<Sheet> sh; std::vector<size_t> to; size_t mv = 0; for (size_t k = 0; k < C.parts.size(); k++) { const CastPart& p = C.parts[k]; if (p.cloth && p.moving == p.mesh.p.size()) { sh.push_back({&fr.p[mv], p.moving, &p.mesh.idx}); for (auto& g : sg) if (!g.h && g.part == k && !g.side) to.push_back(g.at); } mv += p.moving; } covered(sh, 0.06f, [&](size_t k, size_t v) { z[to[k] + v] = 0; }); }
+        { CastFrame fr; C.eval(t, fr); std::vector<Sheet> sh; std::vector<const Seg*> to; size_t mv = 0; for (size_t k = 0; k < C.parts.size(); k++) { const CastPart& p = C.parts[k]; if (p.cloth && p.moving == p.mesh.p.size()) { sh.push_back({&fr.p[mv], p.moving, &p.mesh.idx}); for (auto& g : sg) if (!g.h && g.part == k && !g.side) to.push_back(&g); } mv += p.moving; } covered(sh, 0.06f, [&](size_t k, size_t v) { const auto a = of.begin() + (std::ptrdiff_t)to[k]->from, b = of.begin() + (std::ptrdiff_t)to[k]->to, i = std::lower_bound(a, b, (u32)(to[k]->at + v)); if (i != b && *i == to[k]->at + v) seen[now + (size_t)(i - of.begin())] = 0; }); }
+        for (size_t i = 0; i < NO; i++) hid += seen[now + i] < 128;
         if (j >= 2) even((size_t)j - 2);
     }
     for (int j = mmax(0, NT - 2); j < NT; j++) even((size_t)j);
-    E = std::vector<f32>(); E0 = std::vector<f32>(); w = std::vector<f32>();
+    cell = std::vector<Cell>(); seen = std::vector<u8>(); go = std::vector<BakePoint>();
     // 主成分：每個點照「多大、多近」算份量，眉毛那一大堆小點才不會把曲線都搶走
     std::vector<f32> pw(NP, 0); f64 PW = 0; for (auto& g : sg) { if (g.h) { for (size_t v = 0; v < g.n; v++) pw[g.at + v] = 5e-5f * o.body * 3; continue; } const CastPart& p = C.parts[g.part]; const Surf& s = *part[g.part]; const auto& I = p.mesh.idx; for (size_t i = 0; i < I.size(); i += 3) { const f32 a = len(cross(p.mesh.p[I[i + 1]] - p.mesh.p[I[i]], p.mesh.p[I[i + 2]] - p.mesh.p[I[i]])) / 6; for (int e = 0; e < 3; e++) pw[g.at + I[i + (size_t)e]] += a; } for (size_t v = 0; v < g.n; v++) pw[g.at + v] = p.isThin(p.mesh.aux[v]) ? 1e-14f : (pw[g.at + v] + 1e-8f) * (s.imp[s.src[v].v[0]] + 0.05f) * (g.side ? 0.4f : 1.0f); }
     for (f32& x : pw) { PW += x; x = sqrtf(x); } for (size_t a = 0; a < W; a++) { f32* x = &L[a * NP]; for (size_t p = 0; p < NP; p++) x[p] *= pw[p]; }
@@ -284,11 +320,12 @@ bool bakeGlow(Film& F, LiveCast& C, Rig& G0, const std::vector<Surf*>& part, con
     { f64 l = tot; for (int k = 0; k < 32 && k < (int)W; k++) { l -= ev[(size_t)by[(size_t)k]]; if (k == 0 || k == 3 || k == 7 || k == 11 || k == 15 || k == 23 || k == 31) how += strf(" %d 條 %.4f", k + 1, sqrt(mmax(0.0, l) / (PW * (f64)W))); } }
     for (u32 k = 0; k < G; k++) {
         const size_t e = (size_t)by[k]; std::vector<f32> c(W); f64 s = 0; for (size_t a = 0; a < W; a++) s += K[a * W + e]; for (size_t a = 0; a < W; a++) c[a] = (f32)(K[a * W + e] * sqrt((f64)W) * (s < 0 ? -1 : 1));
-        std::vector<f32> z(NP, 0); parallelFor((NP + 4095) / 4096, [&](size_t bl) { const size_t p0 = bl * 4096, p1 = mmin(NP, p0 + 4096); for (size_t a = 0; a < W; a++) { const f32 q = c[a] / (f32)W; const f32* x = &L[a * NP]; for (size_t p = p0; p < p1; p++) z[p] += q * x[p]; } }, 1);
+        std::vector<f32> z(NP, 0), zd(NP, 0); parallelFor((NP + 4095) / 4096, [&](size_t bl) { const size_t p0 = bl * 4096, p1 = mmin(NP, p0 + 4096); for (size_t a = 0; a < W; a++) { const f32 q = c[a] / (f32)W; const f32* x = &L[a * NP]; const i16* y = &half[a * NP]; for (size_t p = p0; p < p1; p++) z[p] += q * x[p], zd[p] += q * (f32)y[p] / 16384; } }, 1);
+        parallelFor(sg.size(), [&](size_t i) { const Seg& g = sg[i]; std::vector<f32> x(g.n), d(zd.begin() + (std::ptrdiff_t)g.at, zd.begin() + (std::ptrdiff_t)(g.at + g.n)); for (size_t v = 0; v < g.n; v++) x[v] = z[g.at + v] / pw[g.at + v]; size_t h = 0; for (size_t q = 0; q < i; q++) h += sg[q].h != nullptr; calmGlow(g.h ? lock[h] : nb[g.part], x, d); for (size_t v = 0; v < g.n; v++) z[g.at + v] = x[v] * pw[g.at + v]; }, 1);
         f64 r = 0; for (size_t p = 0; p < NP; p++) { r += sq((f64)z[p]); Z[p * G + k] = (i16)mclamp(floorf(z[p] / pw[p] / CAST_GLOW + 0.5f), -32000.0f, 32000.0f); } const f32 st = mclamp((f32)(0.004 / sqrt(r / PW + 1e-12)), 0.002f, 0.5f); for (int ch = 0; ch < 3; ch++) C.glowCurve[(size_t)k * 3 + (size_t)ch] = trackOf(&c[(size_t)ch], NT, 3, st);
     }
     for (auto& g : sg) { const i16* q = &Z[g.at * G]; if (g.h) { C.hairs[(size_t)(std::find(tress.begin(), tress.end(), g.h) - tress.begin())].glow.assign(q, q + g.n * G); } else { auto& x = C.parts[g.part].glow; x.insert(x.end(), q, q + g.n * G); } }
-    C.solve(); if (o.verbose) { printf("  身上的光：%zu 個點 × %d 個時刻 × %d 條光線，追光 %.1f 秒、全部 %.1f 秒（主成分 %.1f）；被蓋住的 %.0f%%；平均亮度開根號 %.3f，剩下的誤差：%s（用 %u 條）\n", NP, NT, o.glowRays, gpu, nowSec() - t0, nowSec() - t1, hid * 100 / (f64)(of.size() * (size_t)NT), sqrt(tot / (PW * (f64)W)), how.c_str(), G); }
+    C.solve(); if (o.verbose) { printf("  身上的光：%zu 個點（量 %zu 個）× %d 個時刻 × %d 條光線，追光 %.1f 秒（顯示卡 %.1f）、全部 %.1f 秒（擺姿勢 %.1f、收 %.1f、主成分 %.1f）；被蓋住的 %.0f%%；平均亮度開根號 %.3f，剩下的誤差：%s（用 %u 條）\n", NP, NO, NT, RAY * JIT, gpu, G0.R.stats.msBake / 1e3 - ms0, nowSec() - t0, tp, te, nowSec() - t1, hid * 100 / (f64)(NO * (size_t)NT), sqrt(tot / (PW * (f64)W)), how.c_str(), G); }
     return true;
 }
 
@@ -367,8 +404,9 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     // 追光用的那一份（顯示卡）要用的時候才接上。先縮小畫面再接，不然會照影片的大小開一整組緩衝
     std::unique_ptr<Rig> rig; auto light = [&] { if (rig || o.glowRays <= 0) return true; rig = std::make_unique<Rig>(); if (!rig->R.init(err)) return false; rig->R.thrift = true; rig->R.resize(64, 64); if (!rig->St.attach(rig->R, F, err)) return false; Camera cam; cam.exposure = 1; rig->R.setCamera(cam); rig->ro.bounces = mmax(1, F.bounces - 1); return true; };
     auto sphere = [](u32 h) { const f32 z = 1 - 2 * hashf(h), r = sqrtf(mmax(0.0f, 1 - z * z)), a = hashf(hash32(h + 77)) * TAU; return Vec3(r * cosf(a), z, r * sinf(a)); };
-    // 一次只擺一個姿勢，問完就換下一個：八個姿勢的樹和頂點同時留著，十個人就要八 GB
+    // 一次只擺一個姿勢，問完就換下一個：八個姿勢的樹和頂點同時留著，十個人就要八 GB。已經有 PLAIN 條出得去的就不必再問：看得到六分之一以上都算完全看得到（往旁邊擴兩圈、各打九折之後也還夠）
     {
+        const u8 PLAIN = 10;
         struct Look { size_t at = 0; std::vector<u8> hit, seen; std::vector<u32> near, big; std::vector<u16> more; }; std::vector<Look> lk(S.size()); size_t all = 0; std::vector<u32> ix;      // hit：八個姿勢、每個六條，幾條出得去；near、more：眼睛附近的，另外問的；big、seen：大的三角形
         for (size_t si = 0; si < S.size(); si++) {
             Surf& s = S[si]; Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); l.at = all; all += n; l.hit.assign(n, 0); for (size_t i = 0; i < M.idx.size(); i += 3) if (!liveClear(s.kind(M.aux[M.idx[i]] & 255))) for (size_t e = 0; e < 3; e++) ix.push_back((u32)l.at + M.idx[i + e]);      // 玻璃不擋：燈罩裡的火苗、鏡片後面的眼睛都看得到
@@ -382,12 +420,12 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
             auto out = [&](Vec3 p, Vec3 d, Vec3 g) { return !V.hit(p + g * (dot(d, g) > 0 ? 0.0008f : -0.0008f), d, 3.0f); };
             for (size_t si = 0; si < S.size(); si++) {
                 Surf& s = S[si]; Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); const Vec3 *p = P.data() + l.at, *g0 = N.data() + l.at;
-                parallelFor((n + 255) / 256, [&](size_t bl) { for (size_t v = bl * 256; v < mmin(n, bl * 256 + 256); v++) for (int e = 0; e < 6; e++) l.hit[v] += out(p[v], sphere(hash3((u32)v, (u32)(k * 8 + e), 5)), g0[v]); }, 1);
+                parallelFor((n + 255) / 256, [&](size_t bl) { for (size_t v = bl * 256; v < mmin(n, bl * 256 + 256); v++) if (l.hit[v] < PLAIN) for (int e = 0; e < 6; e++) l.hit[v] += out(p[v], sphere(hash3((u32)v, (u32)(k * 8 + e), 5)), g0[v]); }, 1);
                 // 嘴巴微張時看得到一點牙齒：洞很小，四十八條光常常一條都沒從嘴縫出去。眼睛附近（十四公分內）到現在都問不到的，再問三百八十四條（每個姿勢四十八條；之後問到了，這些就不算）
                 parallelFor((l.near.size() + 63) / 64, [&](size_t bl) { for (size_t j = bl * 64; j < mmin(l.near.size(), bl * 64 + 64); j++) { const u32 v = l.near[j]; if (l.hit[v]) continue; for (int e = 0; e < 48; e++) l.more[j] += out(p[v], sphere(hash3(v, (u32)(k * 64 + e), 11)), g0[v]); } }, 1);
                 // 大的三角形不能只問三個角：插在木板裡的支柱、插在輪圈裡的輻條，角都埋著，中間露在外面。面上再抽幾點問
                 if (!k) { for (u32 i = 0; i < (u32)M.idx.size(); i += 3) { const Vec3 a = p[M.idx[i]], b = p[M.idx[i + 1]], c = p[M.idx[i + 2]]; if (mmax(len2(a - b), mmax(len2(b - c), len2(c - a))) > sq(0.025f)) l.big.push_back(i); } l.seen.assign(l.big.size(), 0); }
-                parallelFor((l.big.size() + 63) / 64, [&](size_t bl) { for (size_t j = bl * 64; j < mmin(l.big.size(), bl * 64 + 64); j++) { const u32* t = &M.idx[l.big[j]]; for (int e = k; e < 64; e += NS) { const u32 h = hash3(l.big[j], (u32)e, 9); f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v; const Vec3 a = p[t[0]], ab = p[t[1]] - a, ac = p[t[2]] - a; l.seen[j] += out(a + ab * u + ac * v, sphere(h), norm(cross(ab, ac))); } } }, 1);
+                parallelFor((l.big.size() + 63) / 64, [&](size_t bl) { for (size_t j = bl * 64; j < mmin(l.big.size(), bl * 64 + 64); j++) { if (l.seen[j] >= PLAIN * 4 / 3 + 1) continue; const u32* t = &M.idx[l.big[j]]; for (int e = k; e < 64; e += NS) { const u32 h = hash3(l.big[j], (u32)e, 9); f32 u = hashf(hash32(h + 1)), v = hashf(hash32(h + 2)); if (u + v > 1) u = 1 - u, v = 1 - v; const Vec3 a = p[t[0]], ab = p[t[1]] - a, ac = p[t[2]] - a; l.seen[j] += out(a + ab * u + ac * v, sphere(h), norm(cross(ab, ac))); } } }, 1);
                 // 鏡頭會多靠近：把每一刻的鏡頭搬到「跟這個角色一起走」的座標，看一公尺是幾個像素
                 if (k != NS / 2) continue; const Xf base = F.actors[(size_t)s.actor]->root(ts[NS / 2]); struct Eye { Vec3 p, f; f32 k, c; }; std::vector<Eye> E; for (int i = 0; i < KC; i++) { const Xf q = base * inverse(rt[(size_t)i][(size_t)s.actor]); const Camera& c = cam[(size_t)i]; const f32 th = tanf(c.fovy * DEG * 0.5f); E.push_back({q.pt(c.pos), q.dir(c.fwd()), 540 / th, 1 / sqrtf(1 + th * th * 4.2f)}); }
                 s.imp.assign(n, 0); if (!s.cloth) s.px.assign(n, 0); parallelFor((n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(n, bl * 1024 + 1024); v++) { f32 m = 0; for (auto& e : E) { const Vec3 d = p[v] - e.p; const f32 l2 = len(d); if (l2 > 0.05f && dot(d, e.f) > l2 * e.c) m = mmax(m, e.k / l2); } s.imp[v] = (s.cloth ? o.cloth : o.body) * mclamp(sq(m / 770), 1.0f, 8.0f); if (!s.cloth) s.px[v] = m * s.size; } }, 1);
@@ -402,7 +440,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     }
     if (o.verbose) printf("  人物：%zu 塊、%zu 叢頭髮，看得到多少 %.1f 秒\n", S.size(), H.size(), nowSec() - t0); if (o.told && !S.empty()) o.told("人物哪裡看得到算好了，接著減面");
     size_t heavy = 0; for (auto& s : S) heavy += s.mesh().tris(); if (!light()) return false;
-    if (rig) { const f64 q = nowSec(); lightFirst(S, ts, *rig, put); if (heavy > 5000000) rig.reset(); if (o.verbose) printf("  先看光在哪裡變化 %.1f 秒\n", nowSec() - q); }      // 人很多：先還給系統，烘光的時候再接一次
+    if (rig) { const f64 q = nowSec(); lightFirst(S, ts, *rig, put); if (heavy > 5000000) rig.reset(); if (o.verbose) { size_t n = 0, k = 0; for (auto& s : S) for (f32 v : s.vis) n++, k += v > 0; printf("  先看光在哪裡變化 %.1f 秒（%zu 個頂點，看得到的 %zu 個）\n", nowSec() - q, n, k); } }      // 人很多：先還給系統，烘光的時候再接一次
     // 三、減面：主要的樣子之外，另外幾個姿勢的位置也當成屬性，關節和衣褶才留得住
     const f64 t1 = nowSec(); auto shave = [&](size_t si) {
         Surf& s = S[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); const int main = NS / 2, OP[4] = {0, 2, 5, 7}; bool woven = false; for (u32 x : M.aux) woven |= s.kind(x & 255) == K_CLOTH; const int KP = s.rigid >= 0 ? 0 : 12, K = 10 + KP + (woven ? 2 : 0);      /* 十個樣子、四個姿勢、布的花紋座標 */ auto weave = [&](u32 slot) { if (s.kind(slot) != K_CLOTH) return 0.0f; const f32 two = slot < s.mats->size() ? (*s.mats)[slot].x2 : 0; return two > 0 ? mclamp(1.2f / two, 4.0f, 40.0f) : 4.0f; };      /* 花紋偏一公尺等於多少誤差：有條紋、格子的看多寬。花紋在接縫（背後正中、袖子）會跳掉，那一條窄帶自然留得住；沒顧到的話，跳掉的地方會攤成好幾公分寬，擠出一圈圈的線 */ const f32 wn = 0.55f, wc = 1.0f, wa = 0.3f, wm = 0.5f; ReduceOpt q; q.rate = o.rate; q.least = 1; q.nrm = 0;
@@ -569,7 +607,9 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     }
     for (size_t a = 0; a < F.actors.size(); a++) { CastActor q; q.id = F.actors[a]->id; std::vector<Vec3> p(NF); for (size_t f = 0; f < NF; f++) p[f] = head[f * F.actors.size() + a]; q.bone = calm(p.data(), 1); for (size_t f = 0; f < NF; f++) q.at += D[f * U + (size_t)q.bone].inv(p[f]) / (f32)N; C.actors.push_back(q); }
     C.solve();
-    if (o.probe && !light()) return false; if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
+    if (o.probe && !light()) return false;
+
+    if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
     if (o.verbose) printf("  變形和光 %.1f 秒；人物全部 %.1f 秒\n", nowSec() - t4, nowSec() - t0);
     return true;
 }
