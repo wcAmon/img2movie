@@ -7,7 +7,8 @@ namespace i2m {
 const f64 RAD = 3.141592653589793 / 180, TAU64 = 6.283185307179586;
 struct D3 {
     f64 x = 0, y = 0, z = 0; constexpr D3() {} constexpr D3(f64 a, f64 b, f64 c) : x(a), y(b), z(c) {} explicit D3(Vec3 v) : x(v.x), y(v.y), z(v.z) {}
-    f64& operator[](int i) { return (&x)[i]; } f64 operator[](int i) const { return (&x)[i]; } Vec3 v3() const { return Vec3((f32)x, (f32)y, (f32)z); } bool operator==(const D3& b) const { return x == b.x && y == b.y && z == b.z; }
+    f64& operator[](int i) { return i == 0 ? x : i == 1 ? y : z; } f64 operator[](int i) const { return i == 0 ? x : i == 1 ? y : z; }      // 不能寫成 (&x)[i]：編譯器會當成只用到 x，把 y、z 省掉（-Os 時飛的方向就錯了）
+    Vec3 v3() const { return Vec3((f32)x, (f32)y, (f32)z); } bool operator==(const D3& b) const { return x == b.x && y == b.y && z == b.z; }
 };
 inline D3 operator+(D3 a, D3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline D3 operator-(D3 a, D3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }

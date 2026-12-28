@@ -17,8 +17,7 @@ for f in "${GLSL[@]}"; do
   printf ')GLSL"},\n'
 done > "$OUT/shaders.inc"
 
-# 鏡頭和擋路一格只花幾十微秒，編小一點就好（壓完少 4.5 KB）
-printf '%s\n' "${SRC[@]}" | xargs -P 8 -I '{}' bash -c 'f=$1; shift; case $f in */player.cpp|*/things.cpp) set -- "$@" -Os;; esac; "$@" -c "$f" -o "$OUT/${f//\//_}.o" 2> "$OUT/${f//\//_}.log" || echo "$f 編不過"' _ '{}' "$WASI_SDK/bin/clang++" "${FLAGS[@]}"; cat "$OUT"/*.log; ! grep -q 'error:' "$OUT"/*.log || exit 1
+printf '%s\n' "${SRC[@]}" | xargs -P 8 -I '{}' bash -c 'f=$1; shift; "$@" -c "$f" -o "$OUT/${f//\//_}.o" 2> "$OUT/${f//\//_}.log" || echo "$f 編不過"' _ '{}' "$WASI_SDK/bin/clang++" "${FLAGS[@]}"; cat "$OUT"/*.log; ! grep -q 'error:' "$OUT"/*.log || exit 1
 "$WASI_SDK/bin/clang++" "${FLAGS[@]}" -mexec-model=reactor -Wl,-z,stack-size=1048576 -Wl,--strip-debug -Wl,--gc-sections "$OUT"/*.o -o "$OUT/engine.wasm"
 gzip -9 -n -c "$OUT/engine.wasm" > web/live/engine.wasm.gz; echo "$(wc -c < "$OUT/engine.wasm" | tr -d ' ') → $(wc -c < web/live/engine.wasm.gz | tr -d ' ') bytes"
 # 用到的每個原始檔記一筆 cksum：改了卻忘記重編，測試會說出來
