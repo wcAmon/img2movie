@@ -210,7 +210,7 @@ void LiveCull::prep(const LiveScene& S) {                                     //
     model_.back() = (u32)layer_.size(); of_ = &S; clusters_ = S.cl.size();
 }
 f32 LiveCull::leafFit(f32 lo, f32 hi, f32 most, f32 room) const {
-    auto count = [&](f32 p) { f32 n = 0; for (int i = 0; i < 32; i++) { const f32 x = exp2f(((f32)i - 11.5f) / 4) / p; n += load_[i] * mmin(1.0f, x * x); } return n; }; const f32 was = count(px_); if (was <= 0) return hi;
+    auto count = [&](f32 p) { f32 n = 0; for (int i = 0; i < 32; i++) { const f32 x = (1.125f + 0.25f * (f32)(i & 3)) * (f32)(1 << (i >> 2)) / 8 / p; n += load_[i] * mmin(1.0f, x * x); } return n; }; const f32 was = count(px_); if (was <= 0) return hi;
     const f32 k = (f32)leaves_ / was, other = (f32)(tris - leaves_), rest = room * mmax(most, 1.12f * (other + count(hi) * k)) - other; if (count(lo) * k <= rest) return lo; if (count(hi) * k >= rest) return hi; for (int i = 0; i < 12; i++) { const f32 m = sqrtf(lo * hi); (count(m) * k > rest ? lo : hi) = m; } return hi;      // k：直方圖只數了最粗的那一層，照真的送了幾個三角形校正
 }
 void LiveCull::run(const LiveScene& S, const LiveView& V) {
@@ -227,7 +227,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
         if (k == LK_STEM) { g = mmin(g, 1.5f); if (l < Q.stemPx * g) return; const int e = 0.025f * px < Q.stemTol * g ? 2 : 0.006f * px < Q.stemTol * g ? 1 : 0; const f32 N = (f32)C.n[e], n = N * (C.h * px < Q.line ? C.h * px / Q.line : 1.0f) * TAIL + 0.01f; b_[LS_STEM][perOf(mmin(n, N))].push_back({ii, q | (u32)e << 30, n, 1, d}); return; }
         f32 f, s; LiveShape sh;
         if (k == LK_BLADE) { f = mmin(1.0f, l / (Q.bladePx * g)); s = 1 / f; const f32 h = C.h * px; sh = h > Q.blade4 * g ? LS_BLADE4 : h > Q.blade2 * g ? LS_BLADE2 : LS_BLADE1; }
-        else { if (Y.lo == 0 && k != LK_FUZZ) load_[mclamp((int)(4 * log2f(l / g) + 12), 0, 31)] += (f32)C.n[0] / Y.hi; const f32 P = mmax(Q.leafPx * g, Q.soft * high * V.ppm), x = l / P; f = mmin(1.0f, x * x); s = 1 / mmin(1.0f, x); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) * g ? (LiveShape)(LS_LEAF7 + k) : k == LK_IVY && l > Q.leafNear * 0.45f * g ? LS_LEAF7 : mmax(l, P) > Q.leafTri * g ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) return; }
+        else { if (Y.lo == 0 && k != LK_FUZZ) { const f32 u = l / g; u32 v; memcpy(&v, &u, 4); load_[mclamp((int)(v >> 21) - 496, 0, 31)] += (f32)C.n[0] / Y.hi; } const f32 P = mmax(Q.leafPx * g, Q.soft * high * V.ppm), x = l / P; f = mmin(1.0f, x * x); s = 1 / mmin(1.0f, x); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) * g ? (LiveShape)(LS_LEAF7 + k) : k == LK_IVY && l > Q.leafNear * 0.45f * g ? LS_LEAF7 : mmax(l, P) > Q.leafTri * g ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) return; }
         if (f <= Y.lo) return; const f32 n = (f32)C.n[0] * (f >= Y.hi ? 1.0f : (f - Y.lo) / (Y.hi - Y.lo)) * TAIL + 0.01f; b_[sh][perOf(mmin(n, (f32)C.n[0]))].push_back({ii, q, n, s, d});      // 最後一成慢慢長出來，走近的時候不會一片片冒
     };
     auto all = [](f32 x) { return F4{x, x, x, x}; }; auto pick = [](I4 m, F4 a, F4 b) { return (F4)(((I4)a & m) | ((I4)b & ~m)); }; auto some = [](I4 m) { return (m[0] | m[1] | m[2] | m[3]) != 0; };
