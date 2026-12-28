@@ -8,13 +8,13 @@ GLSL=(web/live/glsl/*.glsl engine/gfx/shaders/{material,shade}.glsl)
 # -O3 不要換成 -Os 省大小：Vec3 的 [i] 寫成 (&x)[i]，-Os 會把 y、z 省掉，按 W 變成往上飛（試過）
 FLAGS=(--target=wasm32-wasip1 "--sysroot=$WASI_SDK/share/wasi-sysroot" -std=c++20 -O3 -msimd128 -ffp-contract=off -fno-exceptions -fno-rtti -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers -Wno-unused-but-set-variable "-I$OUT")
 
-# 著色器：註解和縮排不必送給每個訪客。材質程式和電影版是同一份，只換掉查噪聲的兩行（瀏覽器用 8 位元的圖），圖片材質那一段不要
+# 著色器：註解、縮排、符號旁邊的空白不必送給每個訪客（# 開頭的行照原樣，巨集的空白有意義；所以不要寫 a - -b，去掉空白就變成 a--b）。材質程式和電影版是同一份，只換掉查噪聲的兩行（瀏覽器用 8 位元的圖），圖片材質那一段不要
 for f in "${GLSL[@]}"; do
   n=$(basename "$f"); printf '{"%s", R"GLSL(' "$n"
   if [ "$n" = material.glsl ]; then
     sed -e '/^Surf evalSurf(/,$d' -e '/^struct HitI/d' -e '/^const uint K_PLAIN/s/= \([0-9][0-9]*\)/= \1u/g' \
       -e 's/^vec4 nz(.*$/vec4 nz(vec3 p, float lod) { return (textureLod(tN, p * 0.125, lod) * 2.0 - 1.0) * vec4(1.25, 3.2, 3.2, 3.2); }/' -e 's/^vec4 wz(.*$/vec4 wz(vec3 p, float lod) { return (textureLod(tW, p * 0.125, lod) * 2.0 - 1.0) * vec4(1.5, 1.0, 1.0, 1.0); }/' "$f"
-  else cat "$f"; fi | sed -e 's,//.*$,,' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'
+  else cat "$f"; fi | sed -e 's,//.*$,,' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/!s/ *\([-+*\/=<>(){},;?:&|!]\) */\1/g'
   printf ')GLSL"},\n'
 done > "$OUT/shaders.inc"
 
