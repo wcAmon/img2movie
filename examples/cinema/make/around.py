@@ -29,7 +29,7 @@ put("右樓", id="右樓")
 XS = XR
 shape("側牆", "灰泥", palette(CINEMA, 4, 3, -5) + [box(XS-.02, 3.56, BZ, XS+.06, 3.80, -.02), box(XS-.02, WH-.02, BZ, XS+.12, WH+.14, -.3), box(XS-.02, -.05, BZ, XS+.044, .5, -.3, material="紅木", round=0), box(XS-.02, .5, BZ, XS+.07, .57, -.02, material="紅木"),
   *[q for z in (-2.2, -7.4) for q in (box(XS-.01, 2.11, z-.5, XS+.012, 2.99, z+.5, material="窗玻璃", round=0), box(XS-.02, 2.02, z-.6, XS+.09, 2.1, z+.6), box(XS-.02, 3.0, z-.58, XS+.05, 3.08, z+.58), *[box(XS, 2.1, z+k*.17-.012, XS+.04, 3.0, z+k*.17+.012, material="鐵黑") for k in range(-3, 4)])],
-  box(XS-.02, 0, -5.45, XS+.05, 2.2, -4.35, material="鐵皮"), box(XS+.0, .02, -5.36, XS+.07, 2.1, -4.44, material="綠漆"), box(XS+.06, 1.0, -4.62, XS+.12, 1.04, -4.52, material="鐵黑"), box(XS, 2.3, -5.7, XS+.75, 2.36, -4.1, material="綠漆"), *[part("capsule", [[XS+.02, 2.75, z], [XS+.7, 2.36, z]], r=.015, material="鐵黑") for z in (-5.6, -4.2)],
+  box(XS-.02, 0, -5.45, XS+.05, 2.2, -4.35, material="鐵皮"), box(XS+.0, .02, -5.36, XS+.075, 2.1, -4.44, material="綠漆"), box(XS+.06, 1.0, -4.62, XS+.12, 1.04, -4.52, material="鐵黑"), box(XS, 2.3, -5.7, XS+.75, 2.36, -4.1, material="綠漆"), *[part("capsule", [[XS+.02, 2.75, z], [XS+.7, 2.36, z]], r=.015, material="鐵黑") for z in (-5.6, -4.2)],
   part("tube", [[XS+.09, .12, -.75], [XS+.09, 5.95, -.75]], r=.045, material="鐵皮", smooth=False), *[part("torus", [.05, .012], [XS+.09, y, -.75], material="鐵黑") for y in (.6, 2.6, 4.6)], part("lathe", [[.0, 0], [.02, .02], [.05, .03], [.07, .1], [0, .1]], [XS+.09, 5.86, -.75], material="鐵皮"),
   box(XS, 1.25, -3.75, XS+.16, 1.8, -3.35, material="鐵皮", round=.01)])
 put("側牆", id="側牆")
