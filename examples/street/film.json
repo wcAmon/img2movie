@@ -60,13 +60,13 @@
       { "cone": [3.6, 0.9, 3.6], "at": [2.5, 20.5, 2.6], "material": "鋅" }, { "box": [1.4, 1.9, 1.6], "at": [2.5, 20.1, 0.5], "round": 0, "material": "窗" }, { "box": [4.4, 3.2, 1.6], "at": [2.5, 22.9, 6.5], "round": 0, "material": "煙囪磚" } ] },
     "塔": { "make": "shape", "material": "牆面", "parts": [ { "cylinder": [1.7, 20.6], "at": [0, 10.3, 0] }, { "cylinder": [1.95, 0.4], "at": [0, 20.4, 0] }, { "cylinder": [1.9, 0.3], "at": [0, 12.2, 0] }, { "cone": [1.95, 0.35, 4.6], "at": [0, 22.9, 0], "material": "鋅" }, { "box": [1.0, 2.2, 0.4], "at": [0, 7.4, -1.6], "round": 0, "material": "窗", "repeat": { "count": 1, "step": [0, 0, 0], "rows": 4, "rowStep": [0, 3.4, 0] } } ] },
     "街屋": { "make": "shape", "material": "牆面", "parts": [
-      { "box": [34, 17, 12], "at": [17, 13.2, 6], "round": 0 }, { "box": [34, 4.8, 11.8], "at": [17, 2.4, 6.05], "round": 0, "material": "店面藍" },
+      { "box": [34, 17, 12], "at": [17, 13.2, 6], "round": 0 }, { "box": [34.04, 4.8, 11.8], "at": [17, 2.4, 6.05], "round": 0, "material": "店面藍" },
       { "box": [34, 0.3, 0.5], "at": [17, 4.9, 0], "round": 0 }, { "box": [34, 0.22, 1.1], "at": [17, 8.3, -0.2], "round": 0 }, { "box": [34, 0.2, 0.4], "at": [17, 11.7, 0], "round": 0 }, { "box": [34, 0.22, 1.1], "at": [17, 15.1, -0.2], "round": 0 }, { "box": [34, 0.6, 1.2], "at": [17, 21.6, 0], "round": 0 },
       { "box": [34, 0.05, 0.05], "at": [17, 9.3, -0.7], "round": 0, "material": "店面藍", "repeat": { "count": 1, "step": [0, 0, 0], "rows": 2, "rowStep": [0, 6.8, 0] } }, { "box": [0.03, 0.95, 0.03], "at": [0.08, 8.85, -0.7], "round": 0, "material": "店面藍", "repeat": { "count": 212, "step": [0.16, 0, 0], "rows": 2, "rowStep": [0, 6.8, 0] } },
       { "box": [1.5, 2.6, 0.14], "at": [1.7, 6.7, 0], "round": 0, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [1.8, 0.14, 0.34], "at": [1.7, 8.1, 0], "round": 0, "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
-      { "box": [1.0, 2.1, 0.18], "at": [1.7, 6.65, 0], "round": 0, "material": "窗", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.05, 2.1, 0.22], "at": [1.7, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [1.05, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [2.35, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
+      { "box": [1.0, 2.07, 0.18], "at": [1.7, 6.65, 0], "round": 0, "material": "窗", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.05, 2.1, 0.22], "at": [1.7, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [1.05, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } }, { "box": [0.42, 2.1, 0.20], "at": [2.35, 6.65, 0], "round": 0, "material": "百葉", "repeat": { "count": 13, "step": [2.6, 0, 0], "rows": 5, "rowStep": [0, 3.4, 0] } },
       { "box": [2.0, 3.4, 0.2], "at": [1.7, 1.9, 0.1], "round": 0, "material": "窗", "repeat": { "count": 13, "step": [2.6, 0, 0] } },
-      { "extrude": [[0, 21.8], [-1.6, 25.2], [-12, 26], [-12, 21.8]], "depth": 34, "turn": [0, 90, 0], "at": [17, 0, 0], "material": "鋅" }, { "box": [1.0, 3, 3], "at": [4, 27, 5], "round": 0, "material": "煙囪磚", "repeat": { "count": 3, "step": [12, 0, 0] } } ] },
+      { "extrude": [[0, 21.8], [-1.6, 25.2], [-12, 26], [-12, 21.8]], "depth": 33.96, "turn": [0, 90, 0], "at": [17, 0, 0], "material": "鋅" }, { "box": [1.0, 3, 3], "at": [4, 27, 5], "round": 0, "material": "煙囪磚", "repeat": { "count": 3, "step": [12, 0, 0] } } ] },
     // 右邊的店面：牆面朝 −X。下半綠、上半紅，有框線和一根水管
     "店面": { "make": "shape", "material": "紅漆", "parts": [
       { "box": [0.5, 5.2, 17], "at": [0.25, 2.6, 0], "round": 0 }, { "box": [0.52, 0.92, 17], "at": [0.25, 0.46, 0], "round": 0, "material": "綠漆" }, { "box": [0.60, 0.10, 17], "at": [0.25, 0.05, 0], "round": 0.01, "material": "綠漆" }, { "box": [0.58, 0.07, 17], "at": [0.25, 0.94, 0], "round": 0.01, "material": "綠漆" },
@@ -81,9 +81,9 @@
     "咖啡館": { "make": "shape", "material": "金漆", "parts": [ { "text": "CAFÉ DE LA PLUIE", "size": 0.5, "gap": 0.1, "depth": 0.06 } ] },
     // 店面樓上三層：參考圖拍不到，走進去抬頭才看得到
     "樓上": { "make": "shape", "material": "牆面", "parts": [
-      { "box": [17, 11.4, 8], "at": [8.5, 5.7, 4], "round": 0 }, { "box": [17, 0.3, 0.6], "at": [8.5, 0.1, 0], "round": 0 }, { "box": [17, 0.22, 1.0], "at": [8.5, 3.6, -0.2], "round": 0 }, { "box": [17, 0.6, 1.0], "at": [8.5, 11.3, 0], "round": 0 },
+      { "box": [17, 11.4, 8], "at": [8.5, 5.7, 4], "round": 0 }, { "box": [17, 0.3, 0.6], "at": [8.5, 0.1, -0.045], "round": 0 }, { "box": [17, 0.22, 1.0], "at": [8.5, 3.6, -0.2], "round": 0 }, { "box": [17, 0.6, 1.0], "at": [8.5, 11.3, 0], "round": 0 },
       { "box": [1.5, 2.6, 0.14], "at": [1.9, 2.0, 0], "round": 0, "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } }, { "box": [1.0, 2.1, 0.18], "at": [1.9, 1.95, 0], "round": 0, "material": "窗", "repeat": { "count": 6, "step": [2.65, 0, 0], "rows": 3, "rowStep": [0, 3.6, 0] } },
-      { "extrude": [[0, 11.5], [-1.6, 14.6], [-8, 15.2], [-8, 11.5]], "depth": 17, "turn": [0, 90, 0], "at": [8.5, 0, 0], "material": "鋅" } ] },
+      { "extrude": [[0, 11.5], [-1.6, 14.6], [-8, 15.2], [-8, 11.5]], "depth": 17.04, "turn": [0, 90, 0], "at": [8.5, 0, 0], "material": "鋅" } ] },
     // 原點在握把上面一點：手握住的地方。傘面 8 片，半徑 0.5
     "傘": { "make": "shape", "parts": [
       { "cylinder": [0.007, 0.77], "at": [0, 0.275, 0], "material": "wood" }, { "tube": [[0, -0.10, 0], [0, -0.17, 0], [0.02, -0.20, 0], [0.045, -0.18, 0]], "r": 0.009, "material": "wood" }, { "cone": [0.006, 0.003, 0.06], "at": [0, 0.685, 0], "material": "iron" },
@@ -137,7 +137,7 @@
     { "id": "女士", "name": "挽著他的女士", "make": "human", "path": "人行道上", "start": 7.7, "side": -0.47, "speed": 0.85, "motion": "walk", "seed": 7, "height": 1.68, "face": { "from": "woman-2" }, "hairStyle": "bun", "hairColor": "#2a1c14",
       "wear": [ { "kind": "top", "color": "#5d524c", "neck": "high", "fit": "slim", "length": "hip", "buttons": 12, "buttonColor": "#2c221e", "flare": 0.16, "material": "wool", "tuck": false }, { "kind": "skirt", "color": "#574d48", "length": "floor", "flare": 0.30, "pleats": 18, "material": "wool" }, { "kind": "boots", "color": "#1c1614" },
                 { "kind": "hat", "crown": 0.105, "brim": 0.03, "curl": 0.6, "dome": 2.6, "y": 0.058, "color": "#33261e", "material": "felt" } ],
-      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.03, 0.05, 0.08], "follow": 1, "grip": "relaxed" } }, 
+      "hands": { "right": { "near": "紳士.LeftForeArm", "offset": [0.02, 0.09, 0.12], "follow": 1, "grip": "relaxed" } }, 
       "parts": [ { "model": "耳環", "on": "head", "at": [0.070, -0.058, -0.045], "mirror": true } ],
       "gaze": [ { "t": 0, "at": [0.2, 1.45, 6] }, { "t": 3.3, "at": [2.9, 1.45, 3.4], "over": 0.8 }, { "t": 6.4, "at": "紳士.head", "over": 0.6 }, { "t": 8.3, "at": [0.5, 1.45, 9], "over": 0.7 } ],
       "expression": [ { "t": 0, "smile": 0.15 }, { "t": 6.6, "smile": 0.6, "over": 0.5 }, { "t": 8.4, "smile": 0.3, "over": 0.6 } ] },

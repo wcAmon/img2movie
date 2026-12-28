@@ -6,6 +6,7 @@
 
 #include "../core/os.h"
 #include "count.h"
+#include "flush.h"
 #include "pack.h"
 #include "plantcodec.h"
 #include "reduce.h"
@@ -19,6 +20,7 @@ bool packFilm(const std::string& path, const PackOpt& o, LivePack& P, std::strin
     say(strf("場景讀好、減好面：%.1f 秒", nowSec() - t0)); tell("場景讀好、減好面了，接著看走得到哪裡、哪裡看得到");
     // 植物先壓再解開：烘光要看到瀏覽器會長出來的那個樣子
     std::vector<std::string> plant(S.models.size()); std::atomic<bool> bad{false}; parallelFor(plant.size(), [&](size_t i) { LiveSrcModel& m = S.models[i]; if (!m.f.count()) return; plant[i] = encodePlant(m.f, m.limbs, PlantOpt()); Foliage f; if (!decodePlant(plant[i].data(), plant[i].size(), m.limbs, f)) { bad = true; return; } m.f = std::move(f); }); if (bad) { if (err) *err = "植物壓過之後解不開"; return false; }
+    for (auto& q : flushSay(flushFaces(F))) P.notes.push_back(q);      // 要在數零件之前：鏡頭會跟著角色，數完角色就放掉了
     WalkMap W = walkLive(G, S); say(strf("走得到的地方 %.0f 平方公尺", (f32)W.h.size() * W.step * W.step)); { KeptScene K; const std::string key = keep ? keyScene(G, S, areaOf(G, S), W, o.scene) : "";
         if (keep && !o.fresh && keepLoad(F, "scene", key, readG, K)) { K.S.stand = S.stand; S = std::move(K.S); P.kept |= 1; const std::string m = "場景和上次一樣，光直接用上次的"; say(m); tell(m); }
         else { focusLive(G, S, W, o.scene); tell("接著烘場景的光"); if (!bakeLive(G, S, o.scene, err)) return false; if (keep) { K.S = std::move(S); keepSave(F, "scene", key, readG, K); S = std::move(K.S); } } }

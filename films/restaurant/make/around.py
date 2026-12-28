@@ -44,7 +44,7 @@ def neighbor(name, wall, x0, x1, h, trim, cloth, z=.04):
         a, b = x0+w*i+.12, x0+w*(i+1)-.12
         if i == d: c = (a+b)/2; p += [box(c-.5, .02, z-.02, c+.5, 2.42, z+.02, material=trim, round=0), box(c-.36, 1.0, z+.01, c+.36, 2.2, z+.032, material="窗玻璃", round=0), part("ball", .03, [c+.42, 1.0, z+.05], material="黃銅", sides=14)]
         else: p += [box(a, .49, z-.02, b, 2.41, z+.012, material="窗玻璃", round=0), box((a+b)/2-.03, .49, z-.02, (a+b)/2+.03, 2.42, z+.03, material=trim, round=0)]
-        p += [box(x-.05, 0, z-.03, x+.05, 2.6, z+.05, material=trim, round=0) for x in (a-.07, b+.07)]
+        p += [box(x-.046, 0, z-.03, x+.046, 2.6, z+.05, material=trim, round=0) for x in (a-.07, b+.07)]      # 窄 4 公釐：最旁邊那一根才不會和牆的側面在同一個平面
     shape(name, wall, p + awning(x0+.2, x1-.2, 2.98, z, 1.0, 1, int((x1-x0)/.52), cloth))
 neighbor("左店", "淡牆", -12.0, XL-.06, 5.6, "藍漆", "藍布" if False else "綠布"); put("左店", id="左店")
 neighbor("右樓", "紅磚", XR+.06, 12.4, 6.1, "綠漆", "紅布"); put("右樓", id="右樓")

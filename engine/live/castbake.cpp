@@ -2,6 +2,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include "../gfx/render.h"
 #include "dark.h"
@@ -129,6 +130,7 @@ void unfold(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& a, in
     }
 }
 
+const f32 CALM = 0.02f;                                                        // 只有靜止的樣子才看得到的，當作看得到這麼多（一般的是 0.05 到 0.6）
 const int JIT = 8;                                                            // 量光的時候，每個頂點在它負責的範圍裡輪流取幾個地方
 struct Surf {
     int actor = 0, part = 0, rigid = -1; bool skinned = false, cloth = false, crisp = false; int wraps = 0; u32 mat = 0; f32 size = 1, most = 1; Mesh own; Mat34 undo; const Mesh* rest = nullptr;      // undo：形狀已經做進 own 的，算位置時要扣掉。size：道具的 scale，own 裡的一公尺現在是世界的幾公尺；most：抽樣的姿勢裡最大的
@@ -152,15 +154,15 @@ static std::vector<f32> rounder(const Surf& s, const std::vector<u32>& back, con
     for (size_t l = 1; l < tris.size(); l++) {
         std::vector<u32> of, i0, t0; std::vector<Vec3> p0; std::vector<f32> a0, w0; Box3 b; for (u32 v : tris[l]) { if (nw[v] == ~0u) { nw[v] = (u32)of.size(); of.push_back(v); p0.push_back(p[v]); b.add(p[v]); t0.push_back(tag[v]); w0.push_back(imp[v]); a0.insert(a0.end(), a.begin() + (std::ptrdiff_t)(v * k), a.begin() + (std::ptrdiff_t)((v + 1) * k)); } i0.push_back(nw[v]); }
         std::vector<f32> px(of.size(), 0); for (size_t v = 0; v < of.size(); v++) if (s.vis[back[of[v]]] > SEEN) px[v] = mmax(s.px[back[of[v]]], NEAR * s.most);
-        f32 f = 1, good = 0, x = 0; size_t first = 0, last = 0;
+        f32 f = 1, good = 0, x = 0; size_t first = 0, last = 0; const f32 turn = mclamp(len(b.hi - b.lo) * 0.5f * NEAR * s.most * 0.01f, 0.2f, TURN);      // 小東西（眼鏡框、鈕扣）照自己的大小算：差半個像素，圓框就是十三邊形
         for (int it = 0; it < 5; it++) {
             std::vector<Vec3> p1 = p0; std::vector<u32> i1 = i0, t1 = t0; std::vector<f32> a1 = a0, w1 = w0, d; for (size_t v = 0; v < of.size(); v++) { if (px[v] > 0) w1[v] *= f; soften(a1, v, 1 / sqrtf(f)); }
             reduceMesh(p1, i1, a1, K, t1, w1, q); Bvh Q; if (!i1.empty()) Q.build(p1, i1); const f32 all = len(b.hi - b.lo) * 0.5f;      // 整塊減到不見：差的就是它自己有多大
             for (size_t v = 0; v < of.size(); v++) if (px[v] > 0) { Vec3 c, m; d.push_back((i1.empty() ? all : Q.closest(p0[v], all, &c, &m)) * px[v]); }
-            if (d.empty()) x = 0; else { const auto at = d.begin() + (std::ptrdiff_t)((d.size() - 1) * 95 / 100); std::nth_element(d.begin(), at, d.end()); x = *at / TURN; } last = i1.size() / 3; if (!it) first = last, far0 = mmax(far0, x * TURN);
+            if (d.empty()) x = 0; else { const auto at = d.begin() + (std::ptrdiff_t)((d.size() - 1) * 95 / 100); std::nth_element(d.begin(), at, d.end()); x = *at / turn; } last = i1.size() / 3; if (!it) first = last, far0 = mmax(far0, x * turn);
             if (x < 1.1f) good = good > 0 ? mmin(good, f) : f; if (x < 1.1f && (f <= 1 || x > 0.8f)) break; if (it < 4) f = mclamp(f * x * x * x, 1.0f, 4096.0f * sq(sq(mmax(1.0f, s.most))));
         }
-        const f32 m = much[l] = good > 0 ? good : f; was += first; now += last; far1 = mmax(far1, x * TURN); for (size_t v = 0; v < of.size(); v++) { const u32 u = of[v]; nw[u] = ~0u; tag[u] |= (u32)l << 8; if (px[v] > 0) imp[u] *= m; soften(a, u, 1 / sqrtf(m)); }
+        const f32 m = much[l] = good > 0 ? good : f; was += first; now += last; far1 = mmax(far1, x * turn); for (size_t v = 0; v < of.size(); v++) { const u32 u = of[v]; nw[u] = ~0u; tag[u] |= (u32)l << 8; if (px[v] > 0) imp[u] *= m; soften(a, u, 1 / sqrtf(m)); }
     }
     if (say && now != was) printf("  角色 %d 不變形的 %zu 塊要近看也圓：%zu → %zu 個三角形，九成五的點差 %.1f → %.1f 像素以內\n", s.actor, tris.size() - 1, was, now, far0, far1); return much;
 }
@@ -378,6 +380,29 @@ std::vector<std::vector<u32>> bandsOf(const Surf& s, size_t NF, const std::vecto
     out.resize(k); for (u32 v = 0; v < (u32)n; v++) out[L[v]].push_back(v); out.erase(std::remove_if(out.begin(), out.end(), [](const std::vector<u32>& x) { return x.empty(); }), out.end()); return out;
 }
 
+// 封閉的殼，三角形一律繞成從外面看是逆時針，瀏覽器就照繞的方向決定哪一面是外面（材質的 flags 2）。減面以後三角形很大，彎得厲害的地方（坐著的膝蓋、夾著的手肘），
+// 跟著骨頭轉的法線可以歪到九十度以上：照法線判斷，正面會被當成背面不畫，膝蓋上就是一塊黑三角形。連在一起的布本來就繞同一個方向，所以整片一起決定：和法線比，反的多就整片翻過來
+void aim(std::vector<Surf>& S) {
+    parallelFor(S.size(), [&](size_t i) {
+        Surf& s = S[i]; Mesh& M = s.m; if (!s.skinned || M.idx.empty()) return; const std::vector<u32> rep = weldIds(M.p); std::vector<u32> up(M.p.size()); for (u32 v = 0; v < (u32)up.size(); v++) up[v] = v; auto top = [&](u32 v) { v = rep[v]; while (up[v] != v) v = up[v] = up[up[v]]; return v; };
+        for (size_t t = 0; t < M.idx.size(); t += 3) for (size_t e = 1; e < 3; e++) { const u32 a = top(M.idx[t]), b = top(M.idx[t + e]); up[a] = b; } std::vector<f64> same(M.p.size(), 0); for (size_t t = 0; t < M.idx.size(); t += 3) { const u32* v = &M.idx[t]; same[top(v[0])] += dot(cross(M.p[v[1]] - M.p[v[0]], M.p[v[2]] - M.p[v[0]]), M.n[v[0]] + M.n[v[1]] + M.n[v[2]]); }
+        for (size_t t = 0; t < M.idx.size(); t += 3) if (same[top(M.idx[t])] < 0) std::swap(M.idx[t + 1], M.idx[t + 2]);
+    }, 1);
+}
+
+// 蓋在別層衣服底下的點，不算照得到光。瀏覽器靠「照到多少光」分前後（cast.vert.glsl：暗的往後退），背心在大衣領子的影子裡很暗，底下的襯衫從領口照進來反而比較亮，
+// 就會從背心裡穿出來一塊白的。蓋著的點反正看不到，光一律當作零，退到最後面。靜止的樣子裡，正面十二公釐以內有別種衣服的才算蓋著
+void under(LiveCast& C, const std::vector<Material>& mats, u32 matBase) {
+    parallelFor(C.parts.size(), [&](size_t i) {
+        CastPart& P = C.parts[i]; const Mesh& M = P.mesh; const size_t G = C.glows; if (P.cloth || !G || P.glow.size() < M.p.size() * G) return; auto woven = [&](u32 v) { const size_t m = P.mat - matBase + (M.aux[v] & 255); return m < mats.size() && mats[m].kind == K_CLOTH; };
+        std::vector<u32> ix; std::vector<u8> on(M.p.size(), 0); std::set<u32> kinds; for (size_t t = 0; t < M.idx.size(); t += 3) if (woven(M.idx[t])) for (size_t e = 0; e < 3; e++) ix.push_back(M.idx[t + e]), on[M.idx[t + e]] = 1, kinds.insert(M.aux[M.idx[t + e]] & 255); if (kinds.size() < 2) return; Bvh B; B.build(M.p, ix);
+        for (size_t v = 0; v < M.p.size(); v++) if (on[v]) {
+            Vec3 at = M.p[v] + M.n[v] * 0.0004f; f32 far = 0.012f; bool hid = false;
+            for (int k = 0; k < 6 && far > 0 && !hid; k++) { const Hit h = B.ray(at, M.n[v], far); if (!h.ok()) break; hid = (M.aux[ix[B.order[h.tri] * 3]] & 255) != (M.aux[v] & 255); at += M.n[v] * (h.t + 1e-5f); far -= h.t + 1e-5f; }
+            if (hid) std::fill_n(P.glow.begin() + (std::ptrdiff_t)(v * G), G, (i16)0);
+        }
+    }, 1);
+}
 }  // namespace
 
 bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& steps, const CastBake& o, std::string* err) {
@@ -406,7 +431,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     auto sphere = [](u32 h) { const f32 z = 1 - 2 * hashf(h), r = sqrtf(mmax(0.0f, 1 - z * z)), a = hashf(hash32(h + 77)) * TAU; return Vec3(r * cosf(a), z, r * sinf(a)); };
     // 一次只擺一個姿勢，問完就換下一個：八個姿勢的樹和頂點同時留著，十個人就要八 GB。已經有 PLAIN 條出得去的就不必再問：看得到六分之一以上都算完全看得到（往旁邊擴兩圈、各打九折之後也還夠）
     {
-        struct Look { size_t at = 0; std::vector<u8> hit, seen; std::vector<u32> near, big; std::vector<u16> more; }; std::vector<Look> lk(S.size()); size_t all = 0; std::vector<u32> ix;      // hit：八個姿勢、每個六條，幾條出得去；near、more：眼睛附近的，另外問的；big、seen：大的三角形
+        struct Look { size_t at = 0; std::vector<u8> hit, seen, calm; std::vector<u32> near, big; std::vector<u16> more; }; std::vector<Look> lk(S.size()); size_t all = 0; std::vector<u32> ix;      // hit：八個姿勢、每個六條，幾條出得去；near、more：眼睛附近的，另外問的；big、seen：大的三角形
         for (size_t si = 0; si < S.size(); si++) {
             Surf& s = S[si]; Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); l.at = all; all += n; l.hit.assign(n, 0); for (size_t i = 0; i < M.idx.size(); i += 3) if (!liveClear(s.kind(M.aux[M.idx[i]] & 255))) for (size_t e = 0; e < 3; e++) ix.push_back((u32)l.at + M.idx[i + e]);      // 玻璃不擋：燈罩裡的火苗、鏡片後面的眼睛都看得到
             if (s.skinned) { Box3 bb; bool any = false; for (size_t v = 0; v < n; v++) if (s.kind(M.aux[v] & 255) == K_EYE && v % 5 == 0) bb.add(M.p[v]), any = true; if (any) for (size_t v = 0; v < n; v++) if (s.kind(M.aux[v] & 255) != K_EYE && len2(vmax(vmax(bb.lo - M.p[v], M.p[v] - bb.hi), Vec3(0))) < sq(0.14f)) l.near.push_back((u32)v); l.more.assign(l.near.size(), 0); }
@@ -430,10 +455,24 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
                 s.imp.assign(n, 0); if (!s.cloth) s.px.assign(n, 0); parallelFor((n + 1023) / 1024, [&](size_t bl) { for (size_t v = bl * 1024; v < mmin(n, bl * 1024 + 1024); v++) { f32 m = 0; for (auto& e : E) { const Vec3 d = p[v] - e.p; const f32 l2 = len(d); if (l2 > 0.05f && dot(d, e.f) > l2 * e.c) m = mmax(m, e.k / l2); } s.imp[v] = (s.cloth ? o.cloth : o.body) * mclamp(sq(m / 770), 1.0f, 8.0f); if (!s.cloth) s.px[v] = m * s.size; } }, 1);
             }
         }
+        // 八個姿勢剛好都夾住的地方（腋下、手肘內側、大腿根），別的時刻會張開；當作看不到丟掉的話，手一伸，那裡就是一個三角形的洞。
+        // 所以再看一次靜止的樣子：手腳都張開，穿在裡面的還是蓋著。只有這時候看得到的留下來，但是減得很粗
+        for (size_t i = 0; i < S.size(); i++) { const Mesh& M = S[i].mesh(); const Vec3 far = Vec3((f32)S[i].actor * 10, S[i].rigid >= 0 ? -50.0f : 0.0f, 0); for (size_t v = 0; v < M.p.size(); v++) P[lk[i].at + v] = M.p[v] + far, N[lk[i].at + v] = M.n[v]; } V.build(P, std::move(V.idx));
+        for (size_t si = 0; si < S.size(); si++) if (S[si].rigid < 0) {
+            Look& l = lk[si]; const size_t n = S[si].mesh().p.size(); const Vec3 *p = P.data() + l.at, *g = N.data() + l.at; l.calm.assign(n, 0);
+            parallelFor((n + 255) / 256, [&](size_t bl) { for (size_t v = bl * 256; v < mmin(n, bl * 256 + 256); v++) if (!l.hit[v]) for (int e = 0; e < 16; e++) l.calm[v] += !V.hit(p[v] + g[v] * 0.0008f, norm(g[v] * 1.05f + sphere(hash3((u32)v, (u32)e, 23))), 3.0f); }, 1);
+        }
         parallelFor(S.size(), [&](size_t si) {
-            Surf& s = S[si]; const Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); s.vis.resize(n); for (size_t v = 0; v < n; v++) s.vis[v] = (f32)l.hit[v] / (NS * 6); for (size_t j = 0; j < l.near.size(); j++) if (!l.hit[l.near[j]]) s.vis[l.near[j]] = (f32)l.more[j] / (f32)(NS * 48);
+            Surf& s = S[si]; const Look& l = lk[si]; const Mesh& M = s.mesh(); const size_t n = M.p.size(); s.vis.resize(n); for (size_t v = 0; v < n; v++) s.vis[v] = l.hit[v] ? (f32)l.hit[v] / (NS * 6) : l.calm.empty() ? 0 : (f32)l.calm[v] / 16 * CALM; for (size_t j = 0; j < l.near.size(); j++) if (!l.hit[l.near[j]]) s.vis[l.near[j]] = (f32)l.more[j] / (f32)(NS * 48);
             for (size_t j = 0; j < l.big.size(); j++) for (int e = 0; e < 3; e++) { f32& x = s.vis[M.idx[l.big[j] + (u32)e]]; x = mmax(x, (f32)l.seen[j] / 64); }
             for (int it = 0; it < 2; it++) { std::vector<f32> q = s.vis; for (size_t i = 0; i < M.idx.size(); i += 3) { f32 x = 0; for (int e = 0; e < 3; e++) x = mmax(x, s.vis[M.idx[i + (size_t)e]]); for (int e = 0; e < 3; e++) q[M.idx[i + (size_t)e]] = mmax(q[M.idx[i + (size_t)e]], x * 0.9f); } s.vis.swap(q); }      // 往旁邊擴兩圈：抽樣的姿勢之間還會再動一點
+            // 布再多留三公分，減得很粗：手臂夾得最緊的地方，靜止的樣子也看不到。只多留外面那一層：貼在外層背後的裡層也多留的話，減面以後會從肩膀的稜線冒出來，黑黑的一條
+            if (s.rigid < 0) {
+                f64 l = 0; size_t k = 0; for (size_t i = 0; i < M.idx.size(); i += 3 * 97) if (s.kind(M.aux[M.idx[i]] & 255) == K_CLOTH) l += dist(M.p[M.idx[i]], M.p[M.idx[i + 1]]), k++; const int rings = k ? (int)mclamp(ceilf(0.03f / mmax(1e-4f, (f32)(l / (f64)k))), 0.0f, 24.0f) : 0; std::vector<u8> on(n), was; for (size_t v = 0; v < n; v++) on[v] = s.vis[v] > 0;
+                std::vector<u8> lining(n, 0); { std::vector<u32> T; for (size_t i = 0; i < M.idx.size(); i += 3) if (s.kind(M.aux[M.idx[i]] & 255) == K_CLOTH) T.insert(T.end(), &M.idx[i], &M.idx[i] + 3);
+                    if (rings && !T.empty()) { Bvh R; R.build(M.p, T); parallelFor((n + 255) / 256, [&](size_t bl) { for (size_t v = bl * 256; v < mmin(n, bl * 256 + 256); v++) if (!on[v]) { const Vec3 d = -M.n[v]; f32 far = 1e-4f; for (int k = 0; k < 4 && far < 0.02f; k++) { const Hit h = R.ray(M.p[v] + d * far, d, 0.02f - far); if (!h.ok()) break; if (dot(R.triN(h.tri), d) > 0) { const u32* t = &T[R.order[h.tri] * 3]; lining[v] = on[t[0]] || on[t[1]] || on[t[2]]; break; } far += h.t + 1e-4f; } } }, 1); } }
+                for (int it = 0; it < rings; it++) { was = on; for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (was[t[0]] + was[t[1]] + was[t[2]] && s.kind(M.aux[t[0]] & 255) == K_CLOTH) for (int e = 0; e < 3; e++) if (!lining[t[e]]) on[t[e]] = 1; } } for (size_t v = 0; v < n; v++) if (on[v] && !(s.vis[v] > 0)) s.vis[v] = CALM * 0.5f;
+            }
             for (size_t v = 0; v < n; v++) s.imp[v] *= mclamp(s.vis[v] * 6, 0.05f, 1.0f);
         }, 1);
     }
@@ -455,6 +494,8 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
           std::vector<u32> solid; for (size_t i = 0; i < idx.size(); i += 3) { const int kd = s.kind(M.aux[back[idx[i]]] & 255); if ((kd == K_COAT || kd == K_SKIN) && !rim[idx[i]] && !rim[idx[i + 1]] && !rim[idx[i + 2]]) for (int e = 0; e < 3; e++) solid.push_back(back[idx[i + (size_t)e]]); }
           if (!solid.empty()) { Bvh C; C.build(P0, solid); for (u32 k = 0; k < (u32)back.size(); k++) { const u32 v = back[k]; const int kd = s.kind(M.aux[v] & 255); if (!rim[k] || (kd != K_COAT && kd != K_SKIN)) continue; Vec3 on, gn; u32 tri = 0; if (C.closest(P0[v], 0.008f, &on, &gn, &tri) >= 0.008f) continue; const u32* t = &solid[C.order[tri] * 3]; if ((M.aux[t[0]] & 255) != (M.aux[v] & 255)) continue; const Vec3 m = norm(M.n[t[0]] + M.n[t[1]] + M.n[t[2]]); if (dot(m, nn[v]) > -0.85f) nn[v] = m; } } }
         std::vector<f32> fuss = dear(P0, M.idx, s.rigid >= 0);
+        // 細長的帶子（韁繩）只有四公釐厚，誤差照一般的布算，一成的地方會塌到不到一公釐：側著看就斷成幾截。面積只有外框的幾分之一的，多算幾倍重
+        if (s.cloth) { f32 A = 0; Box3 bb; for (size_t i = 0; i < M.idx.size(); i += 3) A += len(cross(P0[M.idx[i + 1]] - P0[M.idx[i]], P0[M.idx[i + 2]] - P0[M.idx[i]])) / 2; for (auto& x : P0) bb.add(x); const f32 k = sq(mclamp(0.25f * len2(bb.hi - bb.lo) / mmax(1e-6f, A), 1.0f, 5.0f)); for (f32& x : fuss) x *= k; }
         std::vector<Vec3> room; if (s.skinned && s.rigid < 0) { std::vector<u8> body(n, 0); for (size_t v = 0; v < n; v++) { const u32 kd = s.kind(M.aux[v] & 255); body[v] = kd == K_SKIN || kd == K_COAT || kd == K_EYE || kd == K_HAIR; } std::vector<u32> all; for (size_t i = 0; i < M.idx.size(); i += 3) if (s.kind(M.aux[M.idx[i]] & 255) != K_HAIR) all.insert(all.end(), {M.idx[i], M.idx[i + 1], M.idx[i + 2]}); std::vector<f32> tight; room = apart(P0, M.n, all, body, tight); for (size_t v = 0; v < n; v++) if (!body[v]) fuss[v] *= 1 + 5 * tight[v]; }      // 薄薄的領子、袖口：面多留一點，邊才是圓的
         std::vector<Vec3> p; std::vector<f32> a, imp; auto U = [](u32 v, int b) { return ((v >> b) & 255) / 255.0f; };
         for (u32 v : back) { p.push_back(room.empty() ? P0[v] : P0[v] + room[v]); const u32 c = M.c[v], x = M.aux[v]; const f32 look = s.lit.empty() ? 0 : sqrtf(luma(Vec3(srgbToLin(U(c, 0)), srgbToLin(U(c, 8)), srgbToLin(U(c, 16)))) * 1.6f) * s.lit[v] * o.light, z[10] = {nn[v].x * wn, nn[v].y * wn, nn[v].z * wn, U(c, 0) * wc * 0.5f, U(c, 8) * wc, U(c, 16) * wc * 0.4f, U(c, 24) * wa, U(x, 8) * wm, U(x, 16) * wm, look}; a.insert(a.end(), z, z + 10); if (KP) for (int k : OP) { const Vec3 w = s.at[(size_t)k][v]; a.push_back(w.x * q.wPos); a.push_back(w.y * q.wPos); a.push_back(w.z * q.wPos); } if (woven) { const f32 k = weave(x & 255); a.push_back(M.uv[v].x * k); a.push_back(M.uv[v].y * k); } tag.push_back(x & 255); const u32 kd = s.kind(x & 255); imp.push_back(s.imp[v] * stiff[imp.size()] * (kd == K_EYE ? o.skin * 200 : kd == K_SKIN ? o.skin * mmax(mlerp(o.eyes, 1.0f, msmooth(0.005f, 0.028f, eyeD[v])), mlerp(o.face, 1.0f, msmooth(0.10f, 0.14f, eyeD[v]))) : kd == K_COAT ? 1.0f : fuss[v])); }      // 眼睛和眼皮最多人看
@@ -557,9 +598,9 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     auto melt = [&](size_t b) {
     std::vector<u8> on(F.actors.size(), 0); for (size_t a : lot[b]) on[a] = 1; std::vector<Grp> G; std::vector<int> of; for (size_t a : lot[b]) { Grp g; g.what = "表情"; g.K = 16; g.tol = 0.0002f; g.qstep = o.faceStep; for (auto& s : S) if (s.actor == (int)a && !s.cloth && !s.m.p.empty() && s.rigid < 0) g.s.push_back({&s, {}}); if (!g.s.empty()) G.push_back(std::move(g)), of.push_back(0); }
     for (auto& s : S) if (on[(size_t)s.actor] && s.cloth && !s.m.p.empty()) {
-        // 細長的東西（韁繩、綁帶）：兩邊差一點點就看得出忽粗忽細，多給一點
+        // 細長的東西（韁繩、綁帶）：只有幾公釐厚，兩面各差一點點就忽粗忽細，側著看會斷掉。誤差算得重，格子也細
         f32 A = 0; Box3 bb; for (size_t i = 0; i < s.m.idx.size(); i += 3) { const u32* t = &s.m.idx[i]; A += len(cross(s.path[t[1]] - s.path[t[0]], s.path[t[2]] - s.path[t[0]])) / 2; } for (size_t v = 0; v < s.m.p.size(); v++) bb.add(s.path[v]); const f32 full = A / mmax(1e-6f, len2(bb.hi - bb.lo)), thin = mclamp(0.25f / mmax(1e-6f, full), 1.0f, 6.0f); if (o.verbose) printf("  布（%s/%d）：面積 %.2f m²、只有外框的 %.2f，份量 ×%.1f\n", F.actors[(size_t)s.actor]->id.c_str(), s.part, A, full, thin);
-        s.m.skin.assign(s.m.p.size(), Skin4()); for (auto& b : bandsOf(s, NF, weigh(s), mmax((size_t)1, (s.m.p.size() + (size_t)o.band / 2) / (size_t)o.band))) { Grp g; g.what = "布"; g.K = o.comps; g.rate = o.clothRate / thin; g.qstep = o.clothStep; g.s.push_back({&s, std::move(b)}); G.push_back(std::move(g)); of.push_back(1); } }
+        s.m.skin.assign(s.m.p.size(), Skin4()); for (auto& b : bandsOf(s, NF, weigh(s), mmax((size_t)1, (s.m.p.size() + (size_t)o.band / 2) / (size_t)o.band))) { Grp g; g.what = "布"; g.K = o.comps; g.rate = o.clothRate / sq(thin); g.qstep = o.clothStep / mmin(thin, 3.0f); g.s.push_back({&s, std::move(b)}); G.push_back(std::move(g)); of.push_back(1); } }
     for (auto& h : H) if (on[(size_t)h.actor]) { Grp g; g.h = &h; g.what = "頭髮"; g.K = o.hairComps; g.tol = 0.0015f; g.qstep = o.hairStep; G.push_back(std::move(g)); of.push_back(2); }
     for (auto& g : G) {
         // 每個頂點每一格在骨頭座標裡的位置
@@ -582,7 +623,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     for (auto& s : S) if (on[(size_t)s.actor]) s.path = {};
     for (auto& h : H) if (on[(size_t)h.actor]) { h.path = {}; h.root = std::vector<HairRootGpu>(h.root.begin() + (std::ptrdiff_t)(NF / 2 * h.d->guides), h.root.begin() + (std::ptrdiff_t)((NF / 2 + 1) * h.d->guides)); }
     };
-    melt(0); for (size_t b = 1; b < lot.size(); b++) { pose(b); melt(b); } outward(S, o.verbose);
+    melt(0); for (size_t b = 1; b < lot.size(); b++) { pose(b); melt(b); } outward(S, o.verbose); aim(S); for (auto& s : S) if (s.skinned) for (u32 k = 0; k < (u32)mmin(s.mats->size(), (size_t)256); k++) if (u32& f = mats[s.mat - o.matBase + k].flags; f & 1) f |= 2;
     std::vector<Grp> G; for (auto& k : kind) for (auto& g : k) { g.comp = (u32)C.curve.size(); for (auto& t : g.curve) C.curve.push_back(std::move(t)); G.push_back(std::move(g)); }
     // 七、收成資料
     std::vector<Surf*> partOf; std::vector<const Tress*> tressOf;
@@ -607,6 +648,7 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     for (size_t a = 0; a < F.actors.size(); a++) { CastActor q; q.id = F.actors[a]->id; std::vector<Vec3> p(NF); for (size_t f = 0; f < NF; f++) p[f] = head[f * F.actors.size() + a]; q.bone = calm(p.data(), 1); for (size_t f = 0; f < NF; f++) q.at += D[f * U + (size_t)q.bone].inv(p[f]) / (f32)N; C.actors.push_back(q); }
     C.solve();
     if (o.probe && !light()) return false; if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
+    under(C, mats, o.matBase);
     if (o.verbose) printf("  變形和光 %.1f 秒；人物全部 %.1f 秒\n", nowSec() - t4, nowSec() - t0);
     return true;
 }
