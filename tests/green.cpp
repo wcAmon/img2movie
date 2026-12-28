@@ -113,11 +113,16 @@ TEST(g_lone, "引擎 沒有人物的場景，全場景的葉子也會一起算�
         return o; };
     for (bool folk : {false, true}) { const std::vector<u32> o = run(folk); CHECK(o.size() == 4 && o[0] == 1 && o[2] > 1000 && o[3] < 200, "%s人物的場景，排了 %zu 次：第一眼 %u 格，最後 %u 格、最暗 %u", folk ? "有" : "沒有", o.size() / 2, o[0], o.size() > 2 ? o[2] : 0, o.size() > 3 ? o[3] : 255); }
 }
+// 一種植物（leaves 片葉子，e 公尺見方）在 wide 公尺見方的地上擺 n 次
+static LiveSrc sow(u32 leaves, f32 e, u32 n, f32 wide) { LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); auto h = [](u32 i, u32 k) { return hashf(hash3(i, k, 7)); }; for (u32 i = 0; i < leaves; i++) M.f.leaf.push_back(leaf(Vec3(h(i, 0), h(i, 1), h(i, 2)) * e, 0.05f)); for (u32 i = 0; i < n; i++) { LiveSrcItem t; t.xf = at(Vec3(h(i, 3), 0, h(i, 4)) * wide); S.items.push_back(t); } return S; }
 TEST(g_flood, "引擎 一點點資料說自己有幾億團葉子的場景檔：這一層不算，記憶體和時間都不會爆") {
     // 場景檔是別人給的。兩萬片葉子的灌木擺三萬次，檔案只有十五萬個位元組，以前背景執行緒要一 GB（再多擺一點就放不下）；一公尺多的盆栽擺五十萬次，光這一層就要算七秒
-    auto sow = [](u32 leaves, f32 e, u32 n, f32 wide) { LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); auto h = [](u32 i, u32 k) { return hashf(hash3(i, k, 7)); }; for (u32 i = 0; i < leaves; i++) M.f.leaf.push_back(leaf(Vec3(h(i, 0), h(i, 1), h(i, 2)) * e, 0.05f)); for (u32 i = 0; i < n; i++) { LiveSrcItem t; t.xf = at(Vec3(h(i, 3), 0, h(i, 4)) * wide); S.items.push_back(t); } return S; };
     for (int k = 0; k < 3; k++) { const LiveSrc S = k == 0 ? sow(20000, 3, 30000, 60) : k == 1 ? sow(12, 1.45f, 500000, 28) : sow(20000, 3, 300, 60); LiveScene L; const f64 t0 = nowSec(); liveBuild(S, L); const f64 t = nowSec() - t0;
         CHECK(k == 2 ? L.field.v.size() > 1000 : L.field.v == std::vector<u8>{255} && t < 4, "%s：%zu 件，格子 %zu 格，%.1f 秒", k == 0 ? "灌木" : k == 1 ? "盆栽" : "一般的場景照算", S.items.size(), L.field.v.size(), t); }
+}
+TEST(g_crowd, "引擎 五百 KB 說自己擺了幾億叢葉子的場景檔：不排，網頁說場景太大；真的場景的好幾倍以內照排") {
+    // 畫面那一邊每一格都要把看得到的一叢一叢排好（一叢五十幾個位元組）：五十萬個位元組的檔，主執行緒就吃掉 2,092 MB。真的場景最多三十五萬叢（遺跡）
+    for (u32 n : {300u, 13000u, 20000u}) { Crater C; C.L.src = sow(20000, 3, n, 60); C.L.lit.resize(1); C.build(WAY_LEAFY); u64 all = 0; for (auto& t : C.O.items) { const LiveModel& M = C.O.models[t.model]; all += M.at[LK_SOLID][1] - M.at[LK_LEAF][0]; } CHECK((n < 20000) == (all <= 1 << 21) && C.out.empty() == (all > 1 << 21), "擺 %u 次，%llu 叢：交出去 %zu 個位元組", n, (unsigned long long)all, C.out.size()); }
 }
 TEST(g_long, "引擎 一長排的樹：遮蔽的格子一邊不超過 256 格（顯示卡只保證這麼多）；長到一格比一叢還大就不算，不會整排一起變暗") {
     Foliage f; Rng r(4); for (int i = 0; i < 3000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(p * 1.2f + Vec3(0, 1.2f, 0), 0.12f)); }
