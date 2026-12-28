@@ -80,7 +80,7 @@ void main() {
                     vec3 E = ao * amb / max(diff * (1.0 - (F0 + (1.0 - F0) * pow(1.0 - nv, 5.0)) * (1.0 - 0.6 * rough)) + sp * (1.0 - near), vec3(1e-3)); float f = min(open * (0.5 + 0.5 * N.y), 0.6 * luma(E) / max(1e-4, luma(uSkyAvg.rgb)));
                     envIn.rgb = max(E - uSkyAvg.rgb * f, E * 0.12) / (1.0 - min(f, 0.9));
                 }
-                envIn.w = toSky(open, reflect(-V, N)) * (1.0 - wideOf(rough)); envOut = open; envLess = 0.25 * sq(1.0 - open);
+                envIn.w = toSky(open, reflect(-V, N)) * (1.0 - wideOf(rough)); envOut = open; envLess = 1.0 - open;
             }
             vec4 m = mirror(P, N, N, V, rough, body ? open : near, vec2(rnd, ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0))), mine ? RAYS : 1); c += m.rgb * sp; if (mine) noisy = 0.25 + 0.75 * sat(mirrorErr * luma(sp) * 60.0 / max(1e-4, luma(c)) - 0.2); sp *= 1.0 - near; c -= amb * ao * sp / max(diff + sp, vec3(1e-4)) * m.a;
         }

@@ -5,6 +5,7 @@
 set -euo pipefail; cd "$(dirname "$0")/../.."; : "${WASI_SDK:?請設定 WASI_SDK}"; OUT=$(mktemp -d); export OUT; trap 'rm -rf "$OUT"' EXIT
 SRC=(engine/web/{main,render,people,stage,player,things,crate,gl}.cpp engine/live/{live,cast,comb,meshcodec,pack,plantcodec,bundle,walk}.cpp engine/gfx/sky.cpp engine/geo/mesh.cpp engine/core/{noise,json}.cpp)
 GLSL=(web/live/glsl/*.glsl engine/gfx/shaders/{material,shade}.glsl)
+# -O3 不要換成 -Os 省大小：Vec3 的 [i] 寫成 (&x)[i]，-Os 會把 y、z 省掉，按 W 變成往上飛（試過）
 FLAGS=(--target=wasm32-wasip1 "--sysroot=$WASI_SDK/share/wasi-sysroot" -std=c++20 -O3 -msimd128 -ffp-contract=off -fno-exceptions -fno-rtti -DNDEBUG -fvisibility=hidden -ffunction-sections -fdata-sections -Wall -Wextra -Wno-misleading-indentation -Wno-missing-field-initializers -Wno-unused-but-set-variable "-I$OUT")
 
 # 著色器：註解和縮排不必送給每個訪客。材質程式和電影版是同一份，只換掉查噪聲的兩行（瀏覽器用 8 位元的圖），圖片材質那一段不要

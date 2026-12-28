@@ -349,6 +349,13 @@ TEST(l_seed, "走進去 植物 同一種樹放六棵（有一棵種子很大）�
     CHECK(trees >= 6 && same == trees, "%d 棵樹裡，%d 棵的花紋和影片一樣", trees, same); CHECK(off < 0.001f, "位置最多差 %.2f 公分", off * 100);
 }
 
+TEST(l_lamparm, "走進去 燈 電線桿伸出手臂掛一盞燈：桿子的影子要在牆上") {
+    // 《老街上的招牌》：燈離桿子 1.4 公尺，燈罩、手臂、桿子是同一件，從燈看過去也不到 4%，以前整件當成燈桿，不畫進影子圖；每個方向剩幾成只有 16×16 格，桿子比一格細，鐵捲門上就少一道影子（網頁 97、影片 41）
+    Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
+      "lights":[{"at":[0,4.45,-1.4],"look":[0,0,-2],"spot":[50,72],"color":"#ffbf80","power":20,"radius":0.09}],
+      "models":{"桿":{"make":"shape","parts":[{"cylinder":[0.13,7.4],"at":[0,3.5,0]},{"tube":[[0,4.4,0],[0,4.75,-0.5],[0,4.7,-1.3]],"r":0.03},{"cone":[0.24,0.05,0.18],"at":[0,4.66,-1.4]}]}},"place":[{"model":"桿"}]})", &e); CHECK(e.empty(), "%s", e.c_str()); if (!F.open(d, "x.json")) { CHECK(false, "%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    LiveSrc S; gatherLive(F, S, LiveGather()); lampsLive(F, S); CHECK(S.more.lamps.size() == 1); int n = 0; for (auto& t : S.items) if (S.models[t.model].name == "桿") { n++; CHECK(!(t.mask & LIVE_POST), "被當成燈桿，牆上就沒有它的影子"); } CHECK(n == 1);
+}
 TEST(l_lampsign, "走進去 燈 薄招牌上緣夾一盞燈、前面還有一盞：前面那盞照得到招牌，招牌也照常擋住它") {
     // 從夾在上緣的那盞看，招牌只是一條線，會被當成燈桿；從前面那盞看是一整面。以前兩盞都不畫它的影子，擋掉的光又不分遠近算進「每個方向剩幾成」，招牌正面就只剩一成半的光
     Film F; F.world.useCache = false; std::string e; const Json d = Json::parse(R"({"title":"x","fps":24,"duration":1,"ground":{"noise":0,"hillHeight":0},"shots":[{"from":0,"to":1,"at":[0,1.6,5],"look":[0,1,0],"fov":45}],
