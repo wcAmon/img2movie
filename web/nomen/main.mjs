@@ -15,8 +15,8 @@ const readTo = (to) => { const m = /^([a-z0-9][a-z0-9-]{0,39})(?:~(\d{1,5}(?:\.\
 const go = async (to) => { try { await site.context.set("go", { to, sent: sent() }); } catch {} site.reload(); };
 const asked = (async () => { try { const [g, h] = await Promise.all(["go", "here"].map((k) => site.context.get(k))); if (g) seed(g.sent); if (g && typeof g.to === "string") return { ...readTo(g.to), spot: h, link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();      // spot：重新載入之前停在哪裡（時間、看法、鏡頭）
 
-// 人多的時候，第一眼要排隊（server.js「人多的時候」）：要等 1.5 秒以上才說。估的時間會差個幾秒，所以五秒五秒地說；輪到了、斷線了（重新連上就直接拿）就收起來
-let turn = 0, told = ""; const mine = () => { turn = 0; $("#note").classList.remove("turn"); if (told && now) note(""); told = ""; }, inLine = () => { if (!turn || !now || scene) return; const ms = turn - performance.now(); if (ms < 1500 && !told) return; const s = ms < 1500 ? "現在很多人在看，快輪到你了" : `現在很多人在看，大約再等 ${Math.ceil(ms / 5000) * 5} 秒就輪到你`; if (s !== told) { $("#note").classList.add("turn"); note(told = s, 0); } setTimeout(inLine, 500); };
+// 人多的時候，第一眼要排隊（server.js「人多的時候」）：要等 1.5 秒以上才說。估的時間會差個幾秒，所以五秒五秒地說；輪到了、斷線了（重新連上就直接拿）、打不開了就收起來
+let turn = 0, told = ""; const mine = () => { turn = 0; $("#note").classList.remove("turn"); if (told && now) note(""); told = ""; }, inLine = () => { if (!$("#fail").hidden) return mine(); if (!turn || !now || scene) return; const ms = turn - performance.now(); if (ms < 1500 && !told) return; const s = ms < 1500 ? "現在很多人在看，快輪到你了" : `現在很多人在看，大約再等 ${Math.ceil(ms / 5000) * 5} 秒就輪到你`; if (s !== told) { $("#note").classList.add("turn"); note(told = s, 0); } setTimeout(inLine, 500); };
 on("turn", (ms) => { turn = performance.now() + ms; if (!told) inLine(); }); on("go", (m) => { if (!m.o) mine(); }); on("state", (s) => { if (s) mine(); });
 
 async function enter(s, at = null, spot = null) {

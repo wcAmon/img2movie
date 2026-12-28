@@ -178,7 +178,7 @@ fr = lambda w, h, t, z: [box(-w/2, -h/2, 0, -w/2+t, h/2, z, round=.008), box(w/2
 shape("相框", "深木", fr(.78, 1.095, .062, .045))
 for i, (n, x) in enumerate((("poster1", 2.558), ("poster2", 3.472))): put("相框", (x, 1.617, 0)); put("海報-"+n, (x, 1.617, .010), turn=180)
 # 片名用 text 積木寫。字的背面貼在紙上（紙厚 3 公釐），正面離紙 4.5 公釐：網頁版的座標只準到 2 公釐，再薄會有一半被紙吃掉
-for n, x, say, col in (("1", 2.558, "遠方來信", "#8c1f1a"), ("2", 3.472, "星空旅人", "#d9a53c")): shape("片名"+n, "紙", [{"text": say, "size": .118, "depth": .0045, "gap": .02, "color": col}]); put("片名"+n, (x, 1.283, .013), turn=180)
+for n, say, col in (("1", "遠方來信", "#8c1f1a"), ("2", "星空旅人", "#d9a53c")): shape("片名"+n, "紙", [{"text": say, "size": .118, "depth": .0045, "gap": .02, "color": col}])
 shape("圖釘", "黃銅", [part("ellipsoid", [.007, .007, .004], [0, 0, .002])])
 for n, x, y, w, h, t in (("small1", -2.124, 1.568, .375, .545, 1.2), ("small2", -1.812, 1.292, .335, .44, -1.0), ("small3", 1.846, 1.488, .33, .48, .8)):
     z = .006 if n != "small2" else .018; put("海報-"+n, (x, y, z), turn=180, tilt=[0, -t]); 
@@ -272,6 +272,8 @@ for i in range(46):
     put(rnd.choice(["楓葉", "葉子橘", "葉子黃"]), (x, .004, z), scale=rnd.uniform(.8, 1.5), turn=rnd.uniform(0, 360))
 exec(open(os.path.join(HERE, "around.py")).read())        # 鏡頭背後和側面：巷子、鄰居、馬路、對街
 exec(open(os.path.join(HERE, "people.py")).read())        # 三個人
+# 後來才加的東西放在清單最後面：沒寫 seed 的，花紋照「第幾件」決定，插在中間的話，後面每一件的花紋都會換掉
+for n, x in (("1", 2.558), ("2", 3.472)): put("片名"+n, (x, 1.283, .013), turn=180)
 
 # ───────────── 寫出來 ─────────────
 J = lambda v: json.dumps(v, ensure_ascii=False)
