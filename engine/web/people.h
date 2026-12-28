@@ -29,7 +29,7 @@ struct People {
     bool turn(int k);                                                         // 停下來細修的第幾次：每次換下一批髮絲
     void light(Prog* p);                                                      // 身上的光：這一刻的十幾個顏色 × 每一點的係數
     void points(Prog* p, int most);                                           // 髮絲上的每一點在哪裡（畫成一張貼圖）；不在畫面裡的只算 most 根（影子要用）
-    template <class F> void mesh(F pick) { begin(); for (auto& p : parts) if (!(gone >> (p.actor & 63) & 1)) for (size_t i = 0; i < p.runs.size();) { Prog* q = pick(p.runs[i]); Run r = p.runs[i++]; while (i < p.runs.size() && pick(p.runs[i]) == q && p.runs[i].at == r.at + r.n) r.n += p.runs[i++].n; if (q) run(p, r, q); } }      // 用同一個程式畫、又連在一起的，併成一次
+    template <class F> void mesh(F pick, size_t only = ~(size_t)0) { begin(); for (auto& p : parts) if (!(gone >> (p.actor & 63) & 1) && (only == ~(size_t)0 || &p == &parts[only])) for (size_t i = 0; i < p.runs.size();) { Prog* q = pick(p.runs[i]); Run r = p.runs[i++]; while (i < p.runs.size() && pick(p.runs[i]) == q && p.runs[i].at == r.at + r.n) r.n += p.runs[i++].n; if (q) run(p, r, q); } }      // 用同一個程式畫、又連在一起的，併成一次。only：只畫第幾塊
     void strands(Prog* p);                                                    // 畫面
     void body(Prog* p, int actor);                                            // 一個人的身體，不要衣服（會飄開的不能算擋住）
     void every(Prog* p, const Hair& h);                                       // 一叢的每一根，不分遠近
