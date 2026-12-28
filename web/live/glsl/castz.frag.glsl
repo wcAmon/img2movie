@@ -12,7 +12,8 @@ void main() {
 #if KIND == 6
     if (!front && !throat(vP)) discard;
 #else
-    if (!front && vF.x < 0.0 && matOf(vM.x).k.y > 0.5) discard;
+    float shell = matOf(vM.x).k.y; if (vF.x < 0.0 && shell > 1.5) front = gl_FrontFacing;
+    if (!front && vF.x < 0.0 && shell > 0.5) discard;
 #endif
 #endif
 }

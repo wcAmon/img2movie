@@ -35,7 +35,7 @@ void main() {
     { vec3 e = P - uCam.xyz; float l = length(e), f = cloth ? smoothstep(-0.25, 0.25, dot(vN, -e / l)) : 1.0, K = max(0.01, dot(mix(vF, vE, f), vec3(0.2126, 0.7152, 0.0722))), d = clamp(log2((cloth ? 0.5 : 0.25) / K), 0.0, 2.5);
         if (skirt) d = mix(2.0 + 0.5 * clamp(log2(K / 0.08), 0.0, 3.0), d, max(f, fold));
 #ifdef LINING
-        d += 1.5;                                                             // 底襯：退到自己這一層的正面和裡層後面，前面真的沒有東西的地方才輪到它
+        d = 4.0;                                                              // 底襯：退到最暗的正面和裡層後面，前面真的沒有東西的地方才輪到它。只比自己退多一點的話，領子、下襬這種薄的地方，亮的外層的背面會跑到暗的正面前面，沿著邊一條黑線
 #endif
         vec4 g = uVP * vec4(P + e / l * 0.016 * d, 1.0); gl_Position.z = g.z / g.w * gl_Position.w; }
 #endif
