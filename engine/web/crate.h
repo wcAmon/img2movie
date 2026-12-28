@@ -26,6 +26,7 @@ struct Land {                                                                 //
     void lay(const Crate& c, std::vector<f32> f); void take(const Crate& c); void fence(const Crate& c);
     void survey(const LiveSrc& s);                                            // 量哪裡有東西擋著（背景執行緒做，跟著 Crate 過來）
     f64 clear(D3 a, D3 b) const;                                              // 從 a 直直往 b，走幾公尺會碰到東西；一路都空著就是全長
+    bool crosses(D3 a, D3 b) const;                                           // 鏡頭從 a 滑到 b 會不會穿過牆、玻璃，或停在裡面（a 本來就在裡面的，出來不算）
     bool room(D3 p, f64 r = 0.12) const;                                      // 這裡放得下鏡頭（四周 r 公尺沒有東西）
     f64 ground(f64 x, f64 z) const;
     f64 dim(D3 p) const;                                                      // 這一點的天空光和反彈光

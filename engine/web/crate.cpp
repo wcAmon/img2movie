@@ -52,6 +52,7 @@ bool Land::room(D3 p, f64 w) const { if (walls.hit(p)) return false; for (f64 r 
 f64 Land::clear(D3 a, D3 b) const {
     const D3 d = b - a; const f64 l = len(d); if (walls.bit.empty() || l < 1e-6) return l; const D3 u = d * (1 / l); D3 s = cross(u, D3(0, 1, 0)); const f64 m = len(s); s = m > 1e-3 ? s * (0.05 / m) : D3(0.05, 0, 0); for (f64 x = 0.1; x < l; x += 0.05) { const D3 p = a + u * x; if (!walls.wide.empty() && !walls.near(p)) { x += 0.3; continue; } if (walls.hit(p) || walls.hit(p + s) || walls.hit(p - s)) return x; } return l;      // 前十公分不看：頭本來就可能靠在牆上
 }
+bool Land::crosses(D3 a, D3 b) const { if (walls.hit(b)) return true; const int n = (int)ceil(len(b - a) / 0.01); bool in = true; for (int i = 0; i < n; i++) { const bool h = walls.hit(a + (b - a) * ((f64)i / n)); if (h && !in) return true; in &= h; } return false; }
 f64 Land::ground(f64 x, f64 z) const {
     const Grid& g = grid[0]; if (floor.empty() || g.n[0] < 2 || g.n[2] < 2) return 0; const f64 u = clamp((x - g.lo[0]) / g.step, 0, g.n[0] - 1.01), v = clamp((z - g.lo[1]) / g.step, 0, g.n[2] - 1.01), i = ::floor(u), k = ::floor(v), a = u - i, b = v - k;
     auto F = [&](f64 q, f64 r) { return (f64)floor[(size_t)(r * g.n[0] + q)]; }; return (F(i, k) * (1 - a) + F(i + 1, k) * a) * (1 - b) + (F(i, k + 1) * (1 - a) + F(i + 1, k + 1) * a) * b;
@@ -73,7 +74,9 @@ bool Crater::take(u32 kind, u32 index, const void* p, size_t n) {
     if (kind == PK_HEAD) head.assign((const char*)p, n); if (kind == PK_EXTRA) extra.assign((const char*)p, n); if (kind == PK_HEAD || kind == PK_EXTRA || kind == PK_GRID) light = true; return L.take(kind, index, p, n);
 }
 void Crater::build(u32 way) {
-    L.build(O, way & WAY_LEAFY); Crate C; std::vector<std::vector<u8>> own(CR_COUNT); const void* src[CR_COUNT] = {}; auto put = [&](CrateSpan k, const auto& v) { src[k] = v.data(); C.bytes[k] = (u32)(v.size() * sizeof(v[0])); }; auto mine = [&](CrateSpan k, const auto& v) { own[k].assign((const u8*)v.data(), (const u8*)v.data() + v.size() * sizeof(v[0])); put(k, own[k]); };
+    L.build(O, way & WAY_LEAFY); u32 all = 0; out.clear();
+    for (auto& t : O.items) { const LiveModel& M = O.models[t.model]; if ((all += M.at[LK_SOLID][1] - M.at[LK_LEAF][0]) > 1 << 21) return; }      // 擺出去幾叢。畫面那一邊每一格都要把看得到的一叢一叢排好，幾億叢就要兩 GB。真的場景最多三十五萬；超過六倍就什麼都不交，網頁會說場景太大（engine.mjs 的 build）
+    Crate C; std::vector<std::vector<u8>> own(CR_COUNT); const void* src[CR_COUNT] = {}; auto put = [&](CrateSpan k, const auto& v) { src[k] = v.data(); C.bytes[k] = (u32)(v.size() * sizeof(v[0])); }; auto mine = [&](CrateSpan k, const auto& v) { own[k].assign((const u8*)v.data(), (const u8*)v.data() + v.size() * sizeof(v[0])); put(k, own[k]); };
     put(CR_LEAF, O.leaf); put(CR_STEM, O.stem); put(CR_BLADE, O.blade); put(CR_FUZZ, O.fuzz); put(CR_VTX, O.vtx); put(CR_IDX, O.idx); put(CR_CL, O.cl); put(CR_MODELS, O.models); put(CR_ITEMS, O.items); put(CR_GROUPS, O.groups); put(CR_LIMB, O.limb); mine(CR_RECS, O.itemRecs()); put(CR_LEAFY, O.field.v); for (int i = 0; i < 3; i++) { C.leafLo[i] = O.field.lo[i]; C.leafN[i] = O.field.n[i]; } C.leafCell = O.field.cell;
     { std::vector<u32> v; v.reserve(L.src.vert.size()); for (auto& q : L.src.vert) v.push_back(rgb9e5(q)); mine(CR_LIGHT, v); }
     { const size_t n = O.style.size() / 8, h = (n + 1023) / 1024; std::vector<f32> a(1024 * h * 8, 0); for (size_t i = 0; i < n; i++) { const size_t x = i & 1023, y = (i >> 10) * 2; memcpy(&a[(y * 1024 + x) * 4], &O.style[i * 8], 16); memcpy(&a[((y + 1) * 1024 + x) * 4], &O.style[i * 8 + 4], 16); } C.styleH = (i32)h * 2; mine(CR_STYLE, a); }      // 葉子的樣式：一筆上下兩格
