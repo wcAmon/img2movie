@@ -32,6 +32,11 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
     for (let i = 0; i < first; i++) ok(full(await T[i].say({ op: "get", p: 1, r: some(L, 0) })), "輪到的人沒有拿到"); const no = await last.say({ op: "get", p: 1, w: 1, r: some(L, 0) }); ok(!full(no) && opened(no).w > 0 && !called().length, `前面的人正在收，還沒輪到就來問，要說再等多久：${JSON.stringify(opened(no))}，叫了 ${called()}`);
     await wait(1200); const yes = await last.say({ op: "get", p: 1, w: 1, r: some(L, 0) }); await H.idle(); ok(full(yes), "前面的人都沒有聲音了、房裡又安靜，來問的人還是拿不到"); ok(called().length > 1 && called()[0] === first, `前面的人一秒沒有聲音，位子還是沒有讓出來：只叫了 ${called()}`); clean(H);
   }));
+  // 一直切換場景的人、壞掉的頁面：每次打開都坐下，還沒叫到就來拿。以前三秒每次重新算起，五個人就佔住全部的位子
+  add("人多：有人一直重新打開，三秒以後就不算他佔位子，後來的人不必等", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const T = [], again = async (t) => { const e = opened(await t.say({ op: "open", id: "ruins", p: 1 })); await t.say({ op: "get", p: 1, r: [] }); return e; }; let full = false; await H.idle(); const t0 = Date.now(); while (!full && T.length < 9) { T.push(talker(H, "p" + T.length, {})); full = (await again(T.at(-1))).w > 0; } ok(full && T.length > 3, `坐了 ${T.length} 個人，位子還沒有滿`);
+    while (Date.now() - t0 < 3600) { await wait(150); for (const t of T) await again(t); } const e = opened(await talker(H, "new", {}).say({ op: "open", id: "ruins", p: 1 })); ok(!e.w, `${T.length} 個人一直重新打開，後來的人要排隊：${JSON.stringify(e)}`); clean(H);
+  }));
   add("人多：同一個人開第二個分頁，舊的那一頁晚一點才離開，新的那一頁的號碼還在", () => inRoom(async (H) => {
     await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 6 }, (_, i) => talker(H, "p" + i, {})); await H.idle(); for (const t of T) await t.say({ op: "open", id: "ruins", p: 1 }); const old = talker(H, "me", {}); await H.idle(); H.held = []; const mine = talker(H, "me", {}); await H.idle(); ok(H.held.length === 1, "舊的那一頁沒有被換掉"); ok(opened(await mine.say({ op: "open", id: "ruins", p: 1 })).w > 0, "應該要排隊");
     for (const f of H.held) f(); H.held = null; await H.idle(); for (const t of T) t.b.leave(); await H.idle(); ok(mine.b.msgs("go").some((m) => !m.o), "舊的那一頁離開，新的那一頁排的號碼就不見了，沒有人叫他"); ok(!old.b.msgs("go").length, "叫到舊的那一頁去了"); clean(H);

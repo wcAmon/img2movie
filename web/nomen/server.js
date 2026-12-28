@@ -82,6 +82,7 @@ async function waiting(dig) { const o = []; for (const r of await all("SELECT id
 //   人少的時候這幾格都沒有，頁面和以前一樣一口氣要。以前的頁面不說這一則是第一眼還是其餘（m.p），也看不懂這幾格：照樣馬上回答。
 //   now1：輪到的人 → { n 還要幾則, s 什麼時候輪到的, t 最近一次聽到他, on 來過了沒有 }；line1：在等的人（先來的在前面）→ 還要幾則；owed：在等的一共幾則；rest：正在收其餘的人 → 最近一次來問；cost：一則 get 佔多久（邊做邊量）；share：其餘的可以用掉幾成時間（rest 裡也有已經收完的人，所以可以超過 1）；dozing：叫他等一下再來拿其餘的（等最久的在前面）；spare：剛才閒著幾毫秒
 //   有人輪到了卻不來（點完就切到背景、那一刻斷線），也有人收到一半就不見。這裡看不出來，只知道多久沒有聲音：超過 mute() 就不算他佔位子，讓下一個來。他晚一點真的來了，照樣馬上給，位子再算回去
+//   一個人十二秒（4 × SPELL）內再坐下（又打開一次、還沒叫到就自己來拿），三秒從第一次坐下算起，不重新來：不然幾個一直重新打開的人就佔住全部的位子，後來的人要等半分鐘。只是不算他佔位子，要什麼照樣馬上給；排到、叫到的才是新的位子
 //   come：從叫到他，到收到他的第一則，平常要多久（網路來回，加上在平台那裡排的時間；邊做邊量）
 let come = 250; const mute = () => Math.min(SPELL, 200 + 3 * come);
 const SPELL = 3000, now1 = new Map(), line1 = new Map(), rest = new Map(); let way = 32, owed = 0, cost = 12, share = 0.8, ended = 0, idle = 0, mark = 0, spare = 0; const dozing = new Map();      // SPELL：一個位子最多佔這麼久（網路慢的人，自己接著收就好）
@@ -89,10 +90,10 @@ const SPELL = 3000, now1 = new Map(), line1 = new Map(), rest = new Map(); let w
 //   low：兩個 callback 背對背的時候，中間最短隔幾毫秒。那是平台自己要用的，這裡看不到它在忙什麼，但是不算空檔（一次加一點點，碰到更短的就換掉）
 let low = 1; function pace() { const g = Math.max(0, t0 - ended); low = Math.min(g, 8, low + 0.05); const gap = Math.max(0, g - low - 1); idle += gap; spare = Math.min(100, spare / 2 + gap); if (t0 - mark > 500) { const k = idle / (t0 - mark); share = Math.min(rest.size > 60 ? 1.2 : 2, Math.max(0.1, share * (k < 0.05 ? 0.8 : k > 0.2 ? 1.25 : 1))); way = Math.min(40, Math.max(12, way + (k < 0.02 ? -4 : k > 0.1 ? 4 : 0))); idle = 0; mark = t0; } }
 function queue(p, n) { const x = { t: "end" }; if (line1.has(p.id)) { owed += n - line1.get(p.id); line1.set(p.id, n); } else if (n > 0) { if (now1.has(p.id) || !line1.size && fits(n)) sit(p.id, n); else { line1.set(p.id, n); owed += n; } } if (line1.has(p.id)) x.w = Math.round(owed * cost * 1.5); return next(p, x); }
-const sit = (id, n) => now1.set(id, { n, s: t0, t: t0, on: false }), fits = (n, sure) => { let k = Math.min(8, n); const g = mute(); for (const [id, a] of now1) { if (t0 - a.s > 4 * SPELL) now1.delete(id); else if ((a.on || !sure) && t0 - a.t <= g && t0 - a.s <= SPELL) k += Math.min(8, a.n); } return k <= way; };
+const sit = (id, n) => { const a = now1.get(id); now1.set(id, { n, s: a ? a.s : t0, t: t0, on: !!a }); }, fits = (n, sure) => { let k = Math.min(8, n); const g = mute(); for (const [id, a] of now1) { if (t0 - a.s > 4 * SPELL) now1.delete(id); else if ((a.on || !sure) && t0 - a.t <= g && t0 - a.s <= SPELL) k += Math.min(8, a.n); } return k <= way; };
 function call() {      // 有位子了：叫下一個。第一眼都沒有人在等、伺服器又閒著，就提早叫等最久的來拿其餘的。這一次送的要是快滿 64 KiB 了就等下一則：超過的話，連剛才送的都不算
   const go = (id, x) => { spent += 160; room.sendTo(id, x); }, full = () => spent > ALL - 400;
-  while (line1.size) { const [id, n] = line1.entries().next().value; if (full() || !fits(n)) return; line1.delete(id); owed -= n; sit(id, n); go(id, { t: "go" }); }
+  while (line1.size) { const [id, n] = line1.entries().next().value; if (full() || !fits(n)) return; line1.delete(id); owed -= n; now1.delete(id); sit(id, n); go(id, { t: "go" }); }
   for (const id of dozing.keys()) { if (spare < cost || full()) break; spare -= cost; dozing.delete(id); go(id, { t: "go", o: 1 }); }
 }
 function next(p, x) {
