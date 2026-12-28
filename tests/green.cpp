@@ -22,6 +22,9 @@ struct Eye {
 };
 Mat34 at(Vec3 p) { Mat34 M; for (int i = 0; i < 3; i++) M.m[i][3] = p[i]; return M; }
 LeafRec leaf(Vec3 p, f32 l) { LeafRec q; q.p = p; q.q = Quat(); q.L = l; q.W = l * 0.6f; return q; }
+f32 left(const LeafField& F, Vec3 p) {                                        // 這裡剩幾成光。和顯示卡一樣，八格之間平滑過去
+    const Vec3 q = (p - F.lo) / F.cell; f32 v = 0; for (int d = 0; d < 8; d++) { f32 w = 1; size_t at = 0; for (int i = 2; i >= 0; i--) { const f32 x = mclamp(q[i], 0.0f, (f32)F.n[i] - 1); const int k = mmin((int)x, F.n[i] - 2), e = d >> i & 1; w *= e ? x - (f32)k : 1 - (x - (f32)k); at = at * (size_t)F.n[i] + (size_t)(k + e); } v += w * (f32)F.v[at]; } return sq(v / 255);
+}
 }  // namespace
 
 TEST(g_box, "引擎 貼在牆上的藤是扁的：整片在牆後面就不畫，歪著放的一片都不能少") {
@@ -73,8 +76,20 @@ TEST(g_field, "引擎 兩叢靠在一起的地方比外面暗：葉子的遮蔽�
     // 一排七棵一公尺寬的矮樹，棵和棵的中心隔八十公分。以前每一棵只算自己的：棵和棵相接的地方，和一棵單獨站著的邊上一樣亮
     LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; Rng r(5); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); M.f.leaf.push_back(leaf(p * 0.5f + Vec3(0, 0.5f, 0), 0.05f)); }
     M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); for (int i = 0; i < 7; i++) { LiveSrcItem t; t.xf = at(Vec3(0.8f * (f32)(i - 3), 0, 0)); S.items.push_back(t); }
-    LiveScene L; liveBuild(S, L); const LeafField& F = L.field; auto f = [&](Vec3 p) {      // 和顯示卡一樣，八格之間平滑過去
-        const Vec3 q = (p - F.lo) / F.cell; f32 v = 0; for (int d = 0; d < 8; d++) { f32 w = 1; size_t at = 0; for (int i = 2; i >= 0; i--) { const f32 x = mclamp(q[i], 0.0f, (f32)F.n[i] - 1); const int k = mmin((int)x, F.n[i] - 2), e = d >> i & 1; w *= e ? x - (f32)k : 1 - (x - (f32)k); at = at * (size_t)F.n[i] + (size_t)(k + e); } v += w * (f32)F.v[at]; } return sq(v / 255); };
+    LiveScene L; liveBuild(S, L); auto f = [&](Vec3 p) { return left(L.field, p); };
     const f32 in = f(Vec3(0.4f, 0.4f, 0)), end = f(Vec3(2.95f, 0.8f, 0)), top = f(Vec3(0, 1.3f, 0)), out = f(Vec3(0, 0.5f, 8)); LiveScene Q; liveBuild(S, Q, false);
     CHECK(in < 0.5f * mmin(end, top) && out > 0.99f && Q.field.v == std::vector<u8>{255} && L.items[0].cal == 1, "剩幾成光：棵和棵相接的地方 %.2f、排頭的邊上 %.2f、頂上 %.2f、八公尺外 %.2f；先不算的時候 %zu 格", in, end, top, out, Q.field.v.size());
+}
+TEST(g_alone, "引擎 單獨一盆、一排一樣的矮花圃不會因為葉子的遮蔽變暗：自己的份、校正算過的份不再乘一次") {
+    // 打包時量過「這一種植物平均照到多少」，自己遮自己、旁邊固定有誰都已經在裡面。以前全場景的葉子又把它們算一次：盆栽、曬著太陽的花圃比影片暗一到兩成
+    auto bush = [](int n, Vec3 h, f32 l, u32 seed) { Foliage f; Rng r(seed); for (int i = 0; i < n; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(Vec3(p.x * h.x, (p.y + 1) * h.y, p.z * h.z), l)); } return f; };
+    auto make = [](LiveSrc& S, Foliage f, const std::vector<Vec3>& P, f32 cal) { S.models.resize(1); LiveSrcModel& M = S.models[0]; M.f = std::move(f); M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); for (auto& p : P) { LiveSrcItem t; t.xf = at(p); t.cal = cal; S.items.push_back(t); } };
+    auto seen = [](const LiveSrc& S, const LiveScene& L) {                    // 從斜上方看，每五公分一格最靠前的那一片：平均剩幾成
+        std::map<std::pair<int, int>, std::pair<f32, Vec3>> top; const Vec3 v = norm(Vec3(0, 1, 1)), r(1, 0, 0), u = cross(v, r); for (auto& t : S.items) for (auto& l : S.models[t.model].f.leaf) { const Vec3 x = t.xf.pt(l.p + Vec3(0, l.L * 0.5f, 0)); auto& q = top[{(int)floorf(dot(x, r) / 0.05f), (int)floorf(dot(x, u) / 0.05f)}]; if (q.first == 0 || dot(x, v) > q.first) q = {dot(x, v), x}; }
+        f64 s = 0; for (auto& q : top) s += left(L.field, q.second.second); return (f32)(s / (f64)top.size()); };
+    LiveSrc pot, bed, tree; LiveScene Lp, Lb, Lt, Ln; make(pot, bush(3000, Vec3(0.45f, 0.3f, 0.45f), 0.06f, 1), {Vec3()}, 1); liveBuild(pot, Lp);
+    std::vector<Vec3> row; for (int i = 0; i < 12; i++) row.push_back(Vec3(0.8f * (f32)i, 0, 0)); make(bed, bush(1600, Vec3(0.5f, 0.36f, 0.5f), 0.05f, 2), row, 1); liveBuild(bed, Lb);
+    make(tree, bush(20000, Vec3(2, 2, 2), 0.1f, 3), {Vec3()}, 0.6f); liveBuild(tree, Lt);
+    const f32 a = seen(pot, Lp), b = seen(bed, Lb), c = seen(tree, Lt); CHECK(a > 0.99f && b > 0.95f && c > 0.9f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f、單獨一棵大樹（校正 0.6）%.2f", a, b, c);
+    LiveGrid& g = bed.grid[0]; g.x = g.z = -10; g.step = 0.5f; g.nx = g.nz = 61; g.ny = 2; liveBuild(bed, Ln); CHECK(*std::min_element(Ln.field.v.begin(), Ln.field.v.end()) == 255, "光點半公尺一個的地方，光點自己就看得出裡面暗，不該再乘");
 }
