@@ -52,7 +52,7 @@ const Model* Film::model(const Json& ref, const std::string& where, std::string*
     // 和世界有關的（鋪石、藤蔓）連同它們依附的東西一起雜湊
     std::string h = def->dump() + "|" + doc["materials"].dump(); if (world_) { h += doc["paths"].dump() + doc["ground"].dump(); for (auto& id : (*def)["on"].a) for (auto& p : doc["place"].a) if (p.str("id", p["model"].str("")) == id.str("")) h += p.dump() + (p["model"].isStr() ? doc["models"][p["model"].str()].dump() : ""); }
     if (kind == "group") h += doc["models"].dump();                           // 裡面引用的模型改了也要重做
-    h += outside(*def, ref.isStr() ? "models." + key : where);
+    const std::string out = outside(*def, ref.isStr() ? "models." + key : where); if (!out.empty()) outer[key] = out; h += out;
     std::string cp = strf("%s/%s-%08x%08x.mdl", world.cacheDir.c_str(), kind.c_str(), hashStr(h + strf("%08x", GEN_HASH)), hashStr("x" + h));
     if (world.useCache && m->load(cp)) { touchFile(cp); def->markAll(); if (kind == "group") { std::vector<std::string> todo, seen; auto refs = [&](const Json& g) { for (auto& q : g["items"].a) if (q["model"].isStr()) todo.push_back(q["model"].str()); }; refs(*def); while (!todo.empty()) { std::string n = todo.back(); todo.pop_back(); if (std::find(seen.begin(), seen.end(), n) != seen.end()) continue; seen.push_back(n); const Json& d = doc["models"][n]; refs(d); d.markAll(); } } }
     else { *m = Model(); const std::string at = ref.isStr() ? "models." + key : where; if (generate(ctx, *def, *m, at) && world.useCache) { m->save(cp); made.push_back({at + ".", cp}); } }
