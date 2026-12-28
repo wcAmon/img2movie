@@ -46,10 +46,11 @@ function heard(f, a, run) {
   if (!f.work.length && !f.out) { setTimeout(() => { if (f.run === run && !f.work.length && !f.out) ask({ op: "more", k: f.k }).then((x) => heard(f, x, run), () => again(f, run)); }, a.left ? 1500 : 30); } else poke();      // 剩下的都在別人手上，或伺服器還在上架：過一下再問
 }
 // 一則訊息：一整列，或好幾包的尾巴湊在一起
+//   f.out：現在這一輪有幾則在路上。重新開始（begin）就從 0 算起，上一輪的晚一點才回來，不可以再扣：扣成負的，手上沒東西可傳的時候就不會再問，永遠停在快傳完的地方
 source(4, () => {
   const f = job; if (!f || !f.run || !f.work || !f.work.length) return null; const r = []; let left = 4096 - 72;
   for (let j = 0; j < f.work.length && r.length < 24; j++) { const [i, s] = f.work[j], [h, n] = f.P[i], z = sizeOf(n, s), w = wideOf(z) + 18; if (w > left) { if (z === ROW && r.length) continue; if (r.length) continue; } left -= w; r.push([i, s, toText(f.data.get(h).subarray(s * ROW, s * ROW + z))]); f.work.splice(j--, 1); if (left < 100) break; }
-  const run = f.run; f.out++; return { msg: { op: "put", k: f.k, r }, ok: (a) => { f.out--; heard(f, a, run); }, no: () => { f.out--; again(f, run); } };
+  const run = f.run, back = () => { if (f.run === run) f.out--; }; f.out++; return { msg: { op: "put", k: f.k, r }, ok: (a) => { back(); heard(f, a, run); }, no: () => { back(); again(f, run); } };
 }, 8);
 
 export function stop(f) { const mine = job === f; if (mine) { f.run = null; job = null; ask({ op: "drop", k: f.k }).catch(() => {}); } files.splice(files.indexOf(f), 1); tell(); next(); }
