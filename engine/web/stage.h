@@ -11,7 +11,7 @@ struct Lamp { D3 at, dir, p; f64 r = 0, ci = -1, co = -1, from = 0, to = 0, fps 
 struct World {
     Land land; std::vector<f32> mats;
     D3 sunDir, sunE, skyAvg, start; f64 sunSize = 0.5, fog[11] = {}, grade[8] = {}, wind[6] = {}, sunBox[3] = {}, stars = 0, yaw = 0; bool disc = true; u32 castMat = 0; Cam first; std::vector<D3> env; std::vector<Lamp> lamps;
-    Tex vol[3], volS, floorT, sky, skyA, windT[3]; int gust = 0; std::vector<Ubo> matU; f64 windU[4] = {}, volU[28] = {};      // windU、volU：著色器要的那幾個數（uWind、uVol）。windT：三張輪著填，這一格用第 gust 張。只有一張的話，顯示卡要等上一格讀完才能填、填完才能開始這一格的植物，兩格就疊不起來
+    Tex vol[3], volS, floorT, sky, skyA, leafy, windT[3]; int gust = 0; std::vector<Ubo> matU; f64 windU[4] = {}, volU[36] = {};      // windU、volU：著色器要的那幾個數（uWind、uVol）。windT：三張輪著填，這一格用第 gust 張。只有一張的話，顯示卡要等上一格讀完才能填、填完才能開始這一格的植物，兩格就疊不起來
     void take(const Crate& c);
     void matUp();                                                             // 材質表搬上去
     void blow(f64 t);                                                         // 第 t 秒的風

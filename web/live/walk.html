@@ -30,8 +30,10 @@ button svg { width: 20px; height: 20px; fill: currentColor; flex: none }
 
 #dock { position: fixed; left: var(--edge); right: var(--edge); bottom: max(12px, env(safe-area-inset-bottom)); padding: 6px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px var(--gap); align-items: center; transition: opacity .3s }
 #modes, #who, #tools, #play { display: flex; align-items: center; gap: 2px }
-#modes { overflow-x: auto; scrollbar-width: none } #modes button, #who button { flex: none }      /* 放不下就往旁邊捲，不要擠在一起：《雨後的巴黎街口》有十一個名字，手機上會疊成一團 */
+#modes { overflow-x: auto; scrollbar-width: none } /* 五個走法一定要全部看得到：螢幕窄的時候一起縮，不可以排到外面去 */
 #who { position: absolute; left: -1px; bottom: calc(100% + 8px); gap: 4px; padding: 5px; max-width: 100%; overflow-x: auto; scrollbar-width: none }
+#who button { display: block; flex: none; max-width: min(14em, 70vw); overflow: hidden; text-overflow: ellipsis } /* 名字相反，不可以擠：《雨後的巴黎街口》有十一個，擠了會疊成一團。放不下就往旁邊捲，太長的收掉尾巴 */
+@media (min-width: 821px) and (min-height: 481px) { #who { flex-wrap: wrap } } /* 大螢幕放不下就排成兩行，用滑鼠的人不必捲 */
 #tools { justify-content: flex-end; grid-column: 2 / -1 }
 #row { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--gap); align-items: center }
 #time { position: relative; height: 44px; cursor: pointer; touch-action: none; border-radius: 8px }
@@ -78,7 +80,7 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
   .sheet { bottom: calc(224px + env(safe-area-inset-bottom)); max-height: calc(100vh - 290px); max-height: calc(100dvh - 290px) } #stick, #lift { bottom: calc(218px + env(safe-area-inset-bottom)) } .wide { display: none }
 }
 @media (max-height: 480px) { /* 橫著拿的手機：高度只夠放面板，上面那一排先讓開；四個旋鈕排成兩欄，不必捲 */
-  .wide { display: none } #modes button, #tools button { padding: 0 9px } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 58px }
+  #dock { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) } .wide { display: none } #modes button, #tools button { padding: 0 9px } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 58px }
   .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 132px); max-height: calc(100dvh - 132px - env(safe-area-inset-bottom)) } .sheeted #lift, .sheeted #stick, .sheeted #head, .sheeted #hint { visibility: hidden }
   #lens { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; width: min(560px, calc(100vw - 24px)) } #lens h2 { margin: 0 } #lens .foot { grid-area: 1 / 2; justify-content: flex-end; margin: 0 } #lens p { grid-column: 1 / -1; margin: 2px 0 0 }
 }

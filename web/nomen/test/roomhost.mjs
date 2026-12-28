@@ -33,8 +33,8 @@ const COLORS = ["#e8b04a", "#6fb7e8", "#e87a6f", "#8fd694", "#c79be8", "#e8d36f"
 class Raw { constructor(text) { this.text = text; } toJSON() { return JSON.parse(this.text); } }
 
 // 跑 server.js 的行程
-function openEngine(db, scale) {
-  const other = process.env.ROOM_ENGINE, me = path.join(path.dirname(fileURLToPath(import.meta.url)), "engine.mjs"), c = other ? spawn(other, [db, String(scale)], { stdio: ["pipe", "pipe", "inherit"] }) : spawn(process.execPath, ["--jitless", "--no-lazy", "--no-expose-wasm", "--expose-gc", "--max-semi-space-size=64", me, db, String(scale)], { stdio: ["pipe", "pipe", "inherit"] }), wait = []; let dead = null;
+function openEngine(db, scale, old) {
+  const other = process.env.ROOM_ENGINE, me = path.join(path.dirname(fileURLToPath(import.meta.url)), "engine.mjs"), c = other ? spawn(other, [db, String(scale)], { stdio: ["pipe", "pipe", "inherit"] }) : spawn(process.execPath, ["--jitless", "--no-lazy", "--no-expose-wasm", "--expose-gc", "--max-semi-space-size=64", me, db, String(scale), ...(old ? ["old"] : [])], { stdio: ["pipe", "pipe", "inherit"] }), wait = []; let dead = null;
   readline.createInterface({ input: c.stdout, crlfDelay: Infinity }).on("line", (l) => wait.shift()(JSON.parse(l))); c.on("exit", (code) => { dead = { err: `跑 server.js 的行程結束了（${code}）`, kind: "HOST" }; for (const f of wait.splice(0)) f(dead); }); c.stdin.on("error", () => {});
   const put = (l) => dead ? Promise.resolve(dead) : new Promise((ok) => { wait.push(ok); c.stdin.write(l + "\n"); }), ask = (o) => put(JSON.stringify(o));
   return { load: (src) => ask({ op: "load", src }), call: (cb, player, msg) => msg instanceof Raw ? put(JSON.stringify({ op: "call", cb, player, text: msg.text }).slice(0, -1) + `,"msg":${msg.text}}`) : ask({ op: "call", cb, player, msg }), stop: () => ask({ op: "stop" }), cut: (n) => ask({ op: "cut", n }), close: () => new Promise((ok) => { if (dead) return ok(); c.on("exit", ok); c.stdin.end(); }) };
@@ -42,7 +42,7 @@ function openEngine(db, scale) {
 
 export function createRoomHost(opts = {}) {
   const L = ROOM_LIMITS, cpuScale = opts.cpuScale == null ? SCALE : opts.cpuScale, tmp = opts.dbFile && opts.dbFile !== ":memory:" ? "" : fs.mkdtempSync(path.join(os.tmpdir(), "room-")), file = tmp ? path.join(tmp, "room.db") : opts.dbFile;
-  const E = openEngine(file, cpuScale); let d1 = null; const look = () => d1 ??= openD1(file, { wal: !process.env.ROOM_ENGINE });      // look：測試直接看資料庫用的（server.js 自己的在另一個行程裡）
+  const E = openEngine(file, cpuScale, opts.old); let d1 = null; const look = () => d1 ??= openD1(file, { wal: !process.env.ROOM_ENGINE });      // look：測試直接看資料庫用的（server.js 自己的在另一個行程裡）
   const H = {
     dir: opts.dir, version: 1, players: new Map(), faults: [], violations: [], logs: [], calls: [],
     net: { drop: 0, dropIn: 0, rtt: 0, jitter: 0, rate: 0 }, serverState: "none",

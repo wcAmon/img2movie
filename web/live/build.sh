@@ -18,7 +18,8 @@ for f in "${GLSL[@]}"; do
 done > "$OUT/shaders.inc"
 
 printf '%s\n' "${SRC[@]}" | xargs -P 8 -I '{}' bash -c 'f=$1; shift; "$@" -c "$f" -o "$OUT/${f//\//_}.o" 2> "$OUT/${f//\//_}.log" || echo "$f 編不過"' _ '{}' "$WASI_SDK/bin/clang++" "${FLAGS[@]}"; cat "$OUT"/*.log; ! grep -q 'error:' "$OUT"/*.log || exit 1
-"$WASI_SDK/bin/clang++" "${FLAGS[@]}" -mexec-model=reactor -Wl,-z,stack-size=1048576 -Wl,--strip-debug -Wl,--gc-sections "$OUT"/*.o -o "$OUT/engine.wasm"
+# strip-all：連函式的名字也拿掉（壓縮後 15 KB，訪客用不到）。要看瀏覽器的效能圖時改成 --strip-debug
+"$WASI_SDK/bin/clang++" "${FLAGS[@]}" -mexec-model=reactor -Wl,-z,stack-size=1048576 -Wl,--strip-all -Wl,--gc-sections "$OUT"/*.o -o "$OUT/engine.wasm"
 gzip -9 -n -c "$OUT/engine.wasm" > web/live/engine.wasm.gz; echo "$(wc -c < "$OUT/engine.wasm" | tr -d ' ') → $(wc -c < web/live/engine.wasm.gz | tr -d ' ') bytes"
 # 用到的每個原始檔記一筆 cksum：改了卻忘記重編，測試會說出來
 { "$WASI_SDK/bin/clang++" "${FLAGS[@]}" -MM "${SRC[@]}" | tr ' \\' '\n\n' | grep '^engine/' | sed -e ':a' -e 's,[^/]*/\.\./,,' -e 'ta'; printf '%s\n' "${GLSL[@]}"; } | sort -u | xargs cksum > web/live/engine.wasm.src

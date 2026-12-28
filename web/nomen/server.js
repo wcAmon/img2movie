@@ -25,11 +25,12 @@ const jobs = new Map(), recent = new Map(), lists = new Map(); let shelf = null,
 //   上一個要是被平台中途停掉（began 沒有清掉）、出錯或跑太久，接下來就少做一點（weak＝1），再一次就只做最少的（weak＝2）；順利十二次才加回一級。這樣不會連續超時三次。
 //   中途停掉的那一個，記憶體裡的帳可能只記到一半（列已經存了，還沒算進去）：全部丟掉，從資料庫再讀一次。
 const LONG = 35; let t0 = 0, began = false, weak = 0, good = 0, asked = 0, spent = 0;      // asked、spent：這個 callback 查了幾次、送了大約幾個位元組
-const late = () => Date.now() - t0 > (weak ? 12 : LONG), less = () => { weak = Math.min(2, weak + 1); good = 0; }, wipe = () => { jobs.clear(); lists.clear(); hot.clear(); held8 = 0; shelf = null; held = -1; };
+const late = (more = 0) => Date.now() - t0 > (weak ? 12 : LONG + more), less = () => { weak = Math.min(2, weak + 1); good = 0; }, wipe = () => { jobs.clear(); lists.clear(); hot.clear(); held8 = 0; shelf = null; held = -1; };
 function start() { if (began) { less(); wipe(); } began = true; t0 = Date.now(); asked = spent = 0; pace(); if (quick) RegExp.prototype.exec = exec; }
 function stop() { began = false; ended = Date.now(); if (ended - t0 > 2 * LONG) less(); else if (weak && ++good > 12) { weak--; good = 0; } }
-// 平台每送一則，就用三次正規表示式數裡面有幾個多位元組的字：一萬兩千個字要五毫秒以上，佔掉一次回答的九成時間。
-// 場景的內容全部是 ASCII（幾個字就是幾個位元組），送這些的時候讓它不必找。平台收到以後自己會再數一次、由它決定，所以這裡不會讓任何上限失效；哪一天平台改了，也只是慢一點。
+// 平台每送一則，都要數它有幾個位元組：先看有沒有英數字以外的字，沒有就直接用字數（2026-12-28 起；以前一律用三次正規表示式數，更慢）。光是看那一眼，一次送滿 60 KB 就要 25 毫秒以上，比做這一則的其他工作（6 到 12 毫秒）還久。
+// 場景的內容全部是 ASCII（幾個字就是幾個位元組），送這些的時候讓它不必看。平台收到以後自己會再數一次、由它決定，所以這裡不會讓任何上限失效。
+// 用 crowd.mjs 量過要不要留（《遺跡》，留著 → 拿掉）：一個人的第一眼 1.2 → 1.6 秒；十六個人全部到齊 17 → 47 秒；五十個人 23 → 160 秒。哪一天平台換了寫法、這一步沒有用了，就是右邊的數字：慢，但不會停（rows 裡的 late(20) 就是留給這種時候的：一則照樣裝滿，不然一個人的第一眼要 6.7 秒）。
 const exec = RegExp.prototype.exec, none = () => null, quick = (() => { try { RegExp.prototype.exec = none; RegExp.prototype.exec = exec; return true; } catch { return false; } })();
 function send(to, x) { if (quick) RegExp.prototype.exec = none; try { if (to === null) room.broadcast(x); else room.sendTo(to, x); } finally { if (quick) RegExp.prototype.exec = exec; } }      // x 裡只能有 ASCII
 
@@ -111,7 +112,7 @@ async function rows(R, say, left, last) {
     L.push([h, a, k, H, H ? -1 : st.length]); if (!H) st.push(q("SELECT hash, seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? AND EXISTS (SELECT 1 FROM uses WHERE hash = piece.hash) ORDER BY seq", h, a, a + k));
   }
   let r = [], d = "", sent = 0; const A = st.length ? await batch(st) : [], size = () => d.length + r.length * 40 + 48, flush = (e) => { if (r.length || e) { sent += size() + 64; spent += size() + 64; say(Object.assign({ t: "d", r, d }, e)); } r = []; d = ""; };
-  send: for (const [h, a, k, H, i] of L) { const X = H ? null : A[i].results, m = H ? k : X.length; for (let j = 0; j < m; j++) { const s = H ? a + j : X[j].seq, x = H ? H.d[s] : X[j].data, w = x.length + 40; if (size() + w > OUT) { flush(); if (late()) { more = true; break send; } } if (sent + size() + w + 64 > left) { more = true; break send; } r.push([h, s, x.length]); d += x; } }
+  send: for (const [h, a, k, H, i] of L) { const X = H ? null : A[i].results, m = H ? k : X.length; for (let j = 0; j < m; j++) { const s = H ? a + j : X[j].seq, x = H ? H.d[s] : X[j].data, w = x.length + 40; if (size() + w > OUT) { flush(); if (late(20)) { more = true; break send; } } if (sent + size() + w + 64 > left) { more = true; break send; } r.push([h, s, x.length]); d += x; } }
   flush(last && more ? { ...last, c: 1 } : last); for (const a of A) keep(a.results);
 }
 const get = async (p, m, say) => { await rows(Array.isArray(m.r) ? m.r : [], (x) => say(x.e ? Object.assign(x, after(p, m.p)) : x, true), ALL - (news && shelf ? shelf.size : 0), { e: 1 }); };      // 有新的清單要告訴大家：留位子給它
