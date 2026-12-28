@@ -36,7 +36,7 @@ void main() {
     bool lit = vL.a < 0.0 && front; Lv l = lvol(vW + (vL.a < 0.0 ? n0 * 0.2 : vec3(0.0)), rnd); vec3 e1 = lirr(l, s.N), E = e1 * abs(vL.a), e0 = e1; if (lit) { e0 = lirr(l, n0); E = vL.rgb * clamp(luma(e1) / max(1e-4, luma(e0)), 0.35, 2.0); }      // 自己有烘好的光：凹凸偏向亮的一邊亮一點；沒有的（擺很多次的、背面）問空間光點
     vec3 Fr = (s.F0 + (1.0 - s.F0) * pow(1.0 - max(0.02, dot(s.N, V)), 5.0)) * (1.0 - 0.6 * s.rough);      // 斜斜看的時候反光拿走幾成，漫射光就少幾成（同 path.glsl）；少了這一步，柱子、牆的邊會發白
 #if KIND > 0 && KIND < 4
-    { vec3 a = cross(dFdx(vW), dFdy(vW)); if (dot(n0, V) < -0.1 && dot(a, V) * dot(a, n0) < 0.0) { s.diff = s.F0 = E = vec3(0.0); s.N = -n0; } }      // 石頭、地面、樹皮是實心的：從洞口看到背面，就是看到裡面，那裡沒有光
+    if (dot(n0, V) < -0.1 && gl_FrontFacing != det > 0.0) { s.diff = s.F0 = E = vec3(0.0); s.N = -n0; }      // 石頭、地面、樹皮是實心的：從洞口看到背面，就是看到裡面，那裡沒有光。這三種不可以用 dFdx：三角形比一格還小，用了每一個都要陪算四格，《遺跡》一格多 1.3 毫秒
 #endif
 #ifdef GLOSS
     { vec3 a = dFdx(s.N), b = dFdy(s.N); s.rough = sqrt(sqrt(min(1.0, sq1(s.rough * s.rough) + min(0.18, 0.5 * (dot(a, a) + dot(b, b)))))); }      // 這一格裡法線轉了多少，反光就多散開多少（Tokuyoshi、Kaplanyan 2019）：細柱子、比一格還細的凹凸只看一個方向，會變成一串小亮點
