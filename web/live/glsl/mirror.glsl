@@ -6,9 +6,9 @@ vec4 envTap(int k, vec3 d, float lod) { return textureLod(tEnv, vec3(octEnc(d) /
 #ifdef NOW
 vec3 envCol(int k, vec3 d, float lod) { return envTap(k, d, lod).rgb; }      // 毛玻璃（path.glsl）是把法線歪一圈，歪多少有上限（0.8 × 粗糙度²），沒有尾巴：一半的光落在 0.69 × 粗糙度² 以內，所以 clear.frag 把粗糙度乘 0.83。照漆面的樣子糊，亮的天空會混進整片門玻璃
 #else
-// 斜斜看的時候，反光散開的形狀是扁的：沿著看過去的方向一樣寬，垂直的方向只剩 N·V 倍。當成圓的一團去糊，牆頭上的天空會糊進來，柱子、牆、桌面斜著看就發白。所以照窄的那一邊糊，再沿著長的那一邊取三點（每一格、每一點錯開，前後幾格平均起來是連續的）
-vec3 envAx = vec3(0.0); float envXi = 0.0;                                    // 長的那一邊的方向和一半的長度（弧度）；這一點錯開多少（±1/3）
-vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; if (dot(envAx, envAx) > 1e-5) { c = vec3(0.0); for (int i = -1; i < 2; i++) c += envTap(k, normalize(d + envAx * (float(i) * 0.6667 + envXi)), lod).rgb / 3.0; } return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
+// 斜斜看的時候，反光散開的形狀是扁的：沿著看過去的方向一樣寬，垂直的方向只剩 N·V 倍。當成圓的一團去糊，牆頭上的天空會糊進來，柱子、牆、桌面斜著看就發白。所以照窄的那一邊糊，再沿著長的那一邊取兩點，短的取一點（每一格、每一點錯開，前後幾格平均起來是連續的）
+vec3 envAx = vec3(0.0); float envXi = 0.0;                                    // 長的那一邊的方向和一半的長度（弧度）；這一點錯開多少（±1/2）
+vec3 envCol(int k, vec3 d, float lod) { bool two = dot(envAx, envAx) > 4e-3; vec3 c = envTap(k, normalize(d + envAx * (two ? envXi + 0.5 : 2.0 * envXi)), lod).rgb; if (two) c = 0.5 * (c + envTap(k, normalize(d + envAx * (envXi - 0.5)), lod).rgb); return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
 #endif
 #ifndef ENVN
 #define ENVN 12
@@ -98,7 +98,7 @@ vec4 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r, int
 #ifdef NOW
             if (rough < 0.1) E = D;
 #else
-            vec3 up = N - Rn * dot(N, Rn); float nv = max(0.0, v.z), lo = min(2.0 * a, nv); envAx = up * (a + 0.5 * lo); envXi = (u.y - 0.5) * 0.6667; E = normalize(E + up * (a - 0.5 * lo)); al = a * max(nv, 0.15);      // 低於表面的那一半切掉，所以中間往外偏
+            vec3 up = N - Rn * dot(N, Rn); float nv = max(0.0, v.z), lo = min(2.0 * a, nv); envAx = up * (a + 0.5 * lo); envXi = u.y - 0.5; E = normalize(E + up * (a - 0.5 * lo)); al = a * max(nv, 0.15);      // 低於表面的那一半切掉，所以中間往外偏
             if (n == 1) { vec3 w = D - Rn, e = E + w * min(1.0, 2.0 * min(a, 0.03) / max(length(w), 1e-4)); if (dot(e, Ng) > 0.01) E = normalize(e); }      // 顏色已經照粗糙度糊過，可是撞到、沒撞到只有兩種，柱子、屋頂的輪廓會是硬的、一節一節。方向也照粗糙度歪一點點，前後幾格平均起來邊就是柔的
 #endif
             far.rgb = envSee(o + (T * (u.x - 0.5) + B * (u.y - 0.5)) * envJit, normalize(mix(E, N, a * a)), max(L0, envLod(al))) * occ; }
