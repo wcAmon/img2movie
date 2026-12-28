@@ -142,7 +142,8 @@ void Player::go(int m, bool hint) {                                          // 
 }
 void Player::pick(int i) { if (i < 0 || (size_t)i >= people.size()) return; who = i; fresh(); if (cast) me.head = target().yaw; cut = true; if (mode == GO_ORBIT || mode == GO_FOLLOW) settle(); }
 // 人還沒到就按了「繞著看」「跟著走」：看的是影片鏡頭前面四公尺那個空的地方。人到了就當成這時候才按，挑好第一眼；不然鏡頭一格跳好幾公尺，畫面還以為是同一個鏡頭（殘影、動態模糊拉成一片）
-void Player::meet(const LiveCast* c, const CastFrame* f) { cast = c; now = f; if (mode == GO_FILM) cut = true; else if (mode == GO_ORBIT || mode == GO_FOLLOW) { const int m = mode; mode = GO_ORBIT; go(m, false); } }
+// 名單來自場景的目錄，身體來自時間軸那一包，兩份都是別人給的：名單上有、時間軸裡沒有的人不算，不然會讀到別的記憶體
+void Player::meet(const LiveCast* c, const CastFrame* f) { cast = c; now = f; people.erase(std::remove_if(people.begin(), people.end(), [&](const Body& b) { return b.i < 0 || (size_t)b.i >= c->actors.size(); }), people.end()); if ((size_t)who >= people.size()) who = 0; if (mode == GO_FILM) cut = true; else if (mode == GO_ORBIT || mode == GO_FOLLOW) { const int m = mode; mode = GO_ORBIT; go(m, false); } }
 void Player::tell(int what) { say = what; told_ = what ? at_ : 0; more_ |= PT_SAY; }
 
 // ── 手 ──
