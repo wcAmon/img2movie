@@ -24,7 +24,7 @@ export function clockwork(seed = 1) {
     at(t, f) { const e = { at: Math.max(now, t), n: n++, f }; let i = H.push(e) - 1; while (i) { const p = (i - 1) >> 1; if (!less(e, H[p])) break; H[i] = H[p]; i = p; } H[i] = e; return e; },
     stop(e) { if (e && typeof e === "object") e.f = null; }, sleep: (ms) => new Promise((r) => W.at(now + ms, r)),
     async run(until, done) {      // 每做完一件，等所有接著要做的（promise）都做完，才往下
-      while (H.length && !done()) { const top = H[0], last = H.pop(); if (H.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= H.length) break; if (c + 1 < H.length && less(H[c + 1], H[c])) c++; if (!less(H[c], last)) break; H[i] = H[c]; i = c; } H[i] = last; } if (!top.f) continue; if (top.at > until) { now = until; return; } now = top.at; const f = top.f; top.f = null; f(); await new Promise(setImmediate); }
+      while (H.length && !done()) { if (H[0].at > until) { now = until; return; } const top = H[0], last = H.pop(); if (H.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= H.length) break; if (c + 1 < H.length && less(H[c + 1], H[c])) c++; if (!less(H[c], last)) break; H[i] = H[c]; i = c; } H[i] = last; } if (!top.f) continue; now = top.at; const f = top.f; top.f = null; f(); await new Promise(setImmediate); }
     },
   };
   return W;
@@ -44,7 +44,7 @@ export function openPlatform(W, { dir, db, net = NET, scale = SCALE }) {
     const { cost, out } = await one(j.name, args, t, j.msg === undefined ? j.name : K.parse(j.msg).op); W.at(W.now + t + cost + net.extra, () => { busy = false; for (const [head, text] of out) { const o = JSON.parse(`{${head}}`); for (const c of people.values()) if (o.to ? c.id === o.to : !o.shard || c.shard === o.shard) give(c, text); } next(); });
   }
   async function one(name, args, t, label = name) {
-    const S = K.S, from = W.now + t; d1.reset(); Object.assign(S, { live: true, out: [], bytes: 2, chars: 0, deep: 0, bad: "", logs: [], size: 0, now: () => Math.floor(EPOCH + from + ms()) }); let bad = ""; if (typeof program[name] === "function") try { await program[name](...args); } catch (e) { bad = String(e && e.message || e); } S.live = false; const cost = ms(); use(label, cost); if (globalThis.TAPE) globalThis.TAPE.push({ name, id: args[0] && args[0].id, msg: args[1] && JSON.stringify(args[1]), cost });
+    const S = K.S, from = W.now + t; d1.reset(); Object.assign(S, { live: true, out: [], bytes: 2, chars: 0, look: 0, deep: 0, bad: "", logs: [], size: 0, now: () => Math.floor(EPOCH + from + ms()) }); let bad = ""; if (typeof program[name] === "function") try { await program[name](...args); } catch (e) { bad = String(e && e.message || e); } S.live = false; const cost = ms(); use(label, cost); if (globalThis.TAPE) globalThis.TAPE.push({ name, id: args[0] && args[0].id, msg: args[1] && JSON.stringify(args[1]), cost });
     if (cost > LIMIT.work) { bad = `${label} 做了 ${cost.toFixed(0)} 毫秒`; if (++overruns >= ROOM.overruns) { down = true; bad += "，連續三次，房間的程式停了"; for (const c of people.values()) c.on.server({ state: "down" }); } } else overruns = 0; bad ||= S.bad || (d1.use.queries > LIMIT.queries ? "查太多次" : "") || (S.out.some(([, m]) => m.length > ROOM.outMsg) ? "一則太長" : ""); if (bad) T.faults.push(bad); for (const l of S.logs) T.faults.push("log " + l); T.out += S.bytes; return { cost, out: bad ? [] : S.out };
   }
   const give = (c, text) => {      // 排進這個人的線路：照頻寬一則一則送，順序不變
