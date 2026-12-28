@@ -353,19 +353,6 @@ void aim(std::vector<Surf>& S) {
     }, 1);
 }
 
-// 蓋在別層衣服底下的點，不算照得到光。瀏覽器靠「照到多少光」分前後（cast.vert.glsl：暗的往後退），背心在大衣領子的影子裡很暗，底下的襯衫從領口照進來反而比較亮，
-// 就會從背心裡穿出來一塊白的。蓋著的點反正看不到，光一律當作零，退到最後面。靜止的樣子裡，正面十二公釐以內有別種衣服的才算蓋著
-void under(LiveCast& C, const std::vector<Material>& mats, u32 matBase) {
-    parallelFor(C.parts.size(), [&](size_t i) {
-        CastPart& P = C.parts[i]; const Mesh& M = P.mesh; const size_t G = C.glows; if (P.cloth || !G || P.glow.size() < M.p.size() * G) return; auto woven = [&](u32 v) { const size_t m = P.mat - matBase + (M.aux[v] & 255); return m < mats.size() && mats[m].kind == K_CLOTH; };
-        std::vector<u32> ix; std::vector<u8> on(M.p.size(), 0); std::set<u32> kinds; for (size_t t = 0; t < M.idx.size(); t += 3) if (woven(M.idx[t])) for (size_t e = 0; e < 3; e++) ix.push_back(M.idx[t + e]), on[M.idx[t + e]] = 1, kinds.insert(M.aux[M.idx[t + e]] & 255); if (kinds.size() < 2) return; Bvh B; B.build(M.p, ix);
-        for (size_t v = 0; v < M.p.size(); v++) if (on[v]) {
-            Vec3 at = M.p[v] + M.n[v] * 0.0004f; f32 far = 0.012f; bool hid = false;
-            for (int k = 0; k < 6 && far > 0 && !hid; k++) { const Hit h = B.ray(at, M.n[v], far); if (!h.ok()) break; hid = (M.aux[ix[B.order[h.tri] * 3]] & 255) != (M.aux[v] & 255); at += M.n[v] * (h.t + 1e-5f); far -= h.t + 1e-5f; }
-            if (hid) std::fill_n(P.glow.begin() + (std::ptrdiff_t)(v * G), G, (i16)0);
-        }
-    }, 1);
-}
 }  // namespace
 
 bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& steps, const CastBake& o, std::string* err) {
@@ -611,7 +598,6 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     for (size_t a = 0; a < F.actors.size(); a++) { CastActor q; q.id = F.actors[a]->id; std::vector<Vec3> p(NF); for (size_t f = 0; f < NF; f++) p[f] = head[f * F.actors.size() + a]; q.bone = calm(p.data(), 1); for (size_t f = 0; f < NF; f++) q.at += D[f * U + (size_t)q.bone].inv(p[f]) / (f32)N; C.actors.push_back(q); }
     C.solve();
     if (o.probe && !light()) return false; if (rig && o.probe && !bakeGlow(F, C, *rig, partOf, tressOf, put, o)) return false;      // 八、身上的光
-    under(C, mats, o.matBase);
     if (o.verbose) printf("  變形和光 %.1f 秒；人物全部 %.1f 秒\n", nowSec() - t4, nowSec() - t0);
     return true;
 }
