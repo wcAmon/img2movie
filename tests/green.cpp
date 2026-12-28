@@ -69,3 +69,12 @@ TEST(g_shine, "引擎 葉子的反光照材質和正反面：記表面的和算�
     CHECK(has(v, "put(c, s.N, leafR(") && has(v, "kind == int(K_MOSS) ? s.rough : leafR(s.rough, s.F0)") && has(o, "KIND == 4 ? leafR(s.rough, s.F0) : s.rough"), "第 1 類的粗糙度那一格都要經過 leafR");
     for (const f32 rough : {0.3f, 0.5f, 0.75f, 1.0f}) for (const f32 F0 : {0.012f, 0.024f, 0.028f, 0.035f, 0.04f}) { const f32 z = floorf((floorf(rough * 63 + 0.5f) + 64 * floorf(msat(F0 * 20) * 15 + 0.5f)) / 1023 * 1023 + 0.5f), f = floorf(z / 64) / 300, r = (z - 64 * floorf(z / 64)) / 63; CHECK(z <= 1023 && fabsf(f - F0) < 0.0018f && fabsf(r - rough) < 0.009f, "粗糙 %.2f、反光 %.3f 讀回來是 %.2f、%.3f", rough, F0, r, f); }
 }
+TEST(g_field, "引擎 兩叢靠在一起的地方比外面暗：葉子的遮蔽連旁邊幾棵一起算，外面的不變") {
+    // 一排七棵一公尺寬的矮樹，棵和棵的中心隔八十公分。以前每一棵只算自己的：棵和棵相接的地方，和一棵單獨站著的邊上一樣亮
+    LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; Rng r(5); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); M.f.leaf.push_back(leaf(p * 0.5f + Vec3(0, 0.5f, 0), 0.05f)); }
+    M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); for (int i = 0; i < 7; i++) { LiveSrcItem t; t.xf = at(Vec3(0.8f * (f32)(i - 3), 0, 0)); S.items.push_back(t); }
+    LiveScene L; liveBuild(S, L); const LeafField& F = L.field; auto f = [&](Vec3 p) {      // 和顯示卡一樣，八格之間平滑過去
+        const Vec3 q = (p - F.lo) / F.cell; f32 v = 0; for (int d = 0; d < 8; d++) { f32 w = 1; size_t at = 0; for (int i = 2; i >= 0; i--) { const f32 x = mclamp(q[i], 0.0f, (f32)F.n[i] - 1); const int k = mmin((int)x, F.n[i] - 2), e = d >> i & 1; w *= e ? x - (f32)k : 1 - (x - (f32)k); at = at * (size_t)F.n[i] + (size_t)(k + e); } v += w * (f32)F.v[at]; } return sq(v / 255); };
+    const f32 in = f(Vec3(0.4f, 0.4f, 0)), end = f(Vec3(2.95f, 0.8f, 0)), top = f(Vec3(0, 1.3f, 0)), out = f(Vec3(0, 0.5f, 8)); LiveScene Q; liveBuild(S, Q, false);
+    CHECK(in < 0.5f * mmin(end, top) && out > 0.99f && Q.field.v == std::vector<u8>{255} && L.items[0].cal == 1, "剩幾成光：棵和棵相接的地方 %.2f、排頭的邊上 %.2f、頂上 %.2f、八公尺外 %.2f；先不算的時候 %zu 格", in, end, top, out, Q.field.v.size());
+}

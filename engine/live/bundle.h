@@ -28,7 +28,7 @@ bool unpackExtra(const void* d, size_t n, LiveExtra& e);
 struct LiveLoad {
     LiveHead head; LiveSrc src; LiveCast cast; WalkMap walk; std::vector<std::vector<std::vector<Vec3>>> lit;      // lit：每個模型、每一次擺放、每個頂點照到多少
     bool take(u32 kind, u32 index, const void* d, size_t n);                  // 收下一包（同一個模型的細網格會換掉粗的）
-    void build(LiveScene& out);                                               // 目前收到的 → 可以畫的清單
+    void build(LiveScene& out, bool all = true);                              // 目前收到的 → 可以畫的清單。all：連全場景的葉子互相遮多少也算（第一眼的畫面不等它）
     std::string json(const SkyMap& sky) const;                                // 網頁那邊要的數字
 };
 u32 rgb9e5(Vec3 c);                                                           // 顯示卡讀的 9995 格式

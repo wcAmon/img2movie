@@ -4,6 +4,7 @@
 #include "volume.glsl"
 #include "item.glsl"
 #include "leaf.glsl"
+uniform mediump sampler3D tLeafy;                                             // 全場景的葉子一起算的遮蔽：比周圍一公尺半暗多少（C++ 的 leafField）
 flat in highp uvec2 vR; in mediump ON vU;
 void main() {
     vec4 q4 = uInvVP * vec4(vec3(gl_FragCoord.xy * uRes.zw, gl_FragCoord.z) * 2.0 - 1.0, 1.0); vec3 vE = q4.xyz / q4.w;
@@ -26,6 +27,9 @@ void main() {
     C = vec4(iTint * toLin(vec3(float(r.w >> 16 & 255u) / 255.0)), iCal * (0.75 + 0.35 * sat((vE.y - iB.w) * 3.3))); M = ivec2(int(base), 0); U = vec4(vU, fract(float(r.y >> 24) / 255.0 + mine), 0.0);
 #else
     N = normalize(octDec(vec2(ivec2(int(r.z << 16) >> 16, int(r.z) >> 16)) / 32767.0) + vec3(0, 0.6, 0)); C = vec4(mix(toLin(vec3(float(r.y >> 24) / 255.0)), toLin(vec3(float(r.w & 255u), float(r.w >> 8 & 255u), float(r.w >> 16 & 255u)) / 255.0), vU), iCal); M = ivec2(int(base) + int(r.w >> 24), 0); U = vec4(0.0);
+#endif
+#if defined(LEAF) || defined(STEM)
+    if (C.a > 0.0) { float k = textureLod(tLeafy, (vE - uVol[7].xyz) * uVol[8].xyz, 0.0).r; C.a *= k * k; }
 #endif
     Mat m = matOf(M.x); int kind = int(m.k.x); vec3 V = normalize(uCam.xyz - vE); float dist = distance(uCam.xyz, vE), rn = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0));
     Surf s; s.P = vE; s.front = gl_FrontFacing; s.kind = uint(kind); s.trans = vec3(0); s.sheen = 0.0; s.uv = U.xy; s.F0 = vec3(0.04) * m.b.y; s.rough = m.base.a; vec3 n = N;

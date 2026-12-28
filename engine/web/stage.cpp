@@ -5,7 +5,8 @@ namespace i2m {
 
 // ── 共用的 ──
 void World::take(const Crate& c) {
-    land.fence(c); if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
+    land.fence(c); if (c.has(CR_LEAFY)) { drop(leafy); fill(leafy = tex(c.leafN[0], c.leafN[1], F_R8, {.linear = true, .d = c.leafN[2]}), c.get<u8>(CR_LEAFY)); for (int i = 0; i < 3; i++) { volU[28 + i] = c.leafLo[i] - 0.5 * c.leafCell; volU[32 + i] = 1 / ((f64)c.leafCell * c.leafN[i]); } }
+    if (!c.has(CR_HEAD)) return; LiveHead h; LiveExtra e; if (!unpackHead(c.get<u8>(CR_HEAD), c.count<u8>(CR_HEAD), h)) fail("場景的開頭解不開"); if (c.has(CR_EXTRA)) unpackExtra(c.get<u8>(CR_EXTRA), c.count<u8>(CR_EXTRA), e);
     auto d3 = [](Vec3 v) { return D3(six(v.x), six(v.y), six(v.z)); }; auto a3 = [](const f32* v) { return D3(six(v[0]), six(v[1]), six(v[2])); };
     land.take(c); const Land::Grid* grid = land.grid;
     sunDir = a3(c.sunDir); sunE = a3(c.sunE); skyAvg = a3(c.skyAvg); sunSize = six(h.sky.sunSize); for (int i = 0; i < 11; i++) fog[i] = six(h.fog[i]); for (int i = 0; i < 8; i++) grade[i] = six(h.grade[i]); for (int i = 0; i < 6; i++) wind[i] = six(h.wind[i]); for (int i = 0; i < 3; i++) sunBox[i] = six(h.sun[i]);
@@ -67,7 +68,7 @@ std::vector<f64> View::split(f64 most) {
     std::vector<LiveDraw> o; std::vector<f64> t; for (const LiveDraw& d : draws) { const f64 one = d.shape == LS_SOLID ? (f64)d.cnt / 3 : (f64)d.per * TRIS[d.shape]; const u32 m = (u32)mmax(1.0, floor(most / one)); for (u32 a = 0; a < d.count; a += m) { LiveDraw e = d; e.first += a; e.count = mmin(m, d.count - a); o.push_back(e); t.push_back(one * e.count); } } draws = std::move(o); return t;
 }
 void View::draw(const Kit& kit, size_t from, size_t end) {
-    Prog* last = nullptr; const f64* w = W->windU; bind(tItem, S->item); bind(tLimb, S->limb); bind(tWind, W->windT[W->gust]); bind(tStyle, S->style); const u32 buf = buf_[cur_];
+    Prog* last = nullptr; const f64* w = W->windU; bind(tItem, S->item); bind(tLimb, S->limb); bind(tWind, W->windT[W->gust]); bind(tStyle, S->style); bind(tLeafy, W->leafy); const u32 buf = buf_[cur_];
     static const u8 REC[LS_COUNT] = {4, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3}; const Tex* rec[5] = {&S->leaf, &S->stem, &S->blade, &S->fuzz, &S->light};      // tRec 和 tLight 同一格
     for (size_t i = from; i < mmin(draws.size(), end); i++) {
         const LiveDraw& d = draws[i]; Prog* p = d.shape == LS_SOLID ? kit.solid[d.matKind & 31] : kit.plant[d.shape]; if (!p) continue; Shape& q = d.shape == LS_SOLID ? S->solid : SH[d.shape]; if (kit.push) state(ST_DEPTH | ST_WRITE | (d.shape == LS_SOLID ? ST_OFFSET : 0)); if (p != last) { p->use().set(uWind, w[0], w[1], w[2], w[3]); last = p; } bind(tRec, *rec[REC[d.shape]]);
