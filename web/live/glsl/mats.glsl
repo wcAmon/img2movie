@@ -65,4 +65,9 @@ Mat matOf(int i) {
     return uMats[k];
 }
 #endif
+#ifdef NO_CELL
+uniform highp sampler3D tN;
+#define tW tN
+#else
 uniform highp sampler3D tN, tW;
+#endif

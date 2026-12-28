@@ -1,5 +1,6 @@
 // 玻璃和水：不透明的東西都算完了才畫。後面的樣子在 tSeen（這一格的），周圍的樣子問 look()
 // SOLID：實心的玻璃和水（光會折射、越深越有顏色），一次寫好整個顏色；不是 SOLID：薄玻璃，分兩次疊上去——先把後面乘上玻璃的顏色（TINT），再加上反光
+#define NO_CELL                                                              // 玻璃和水不查胞狀噪聲，不宣告就少佔一格貼圖：手機一個程式最多 16 張，薄玻璃剛好用滿
 #include "frame.glsl"
 #include "mats.glsl"
 #include "material.glsl"
@@ -40,7 +41,9 @@ void main() {
     if (front || water) discard; oC = vec4(octEnc(n), linZ(gl_FragCoord.z), 1.0); return;
 #endif
     if (!front) n = -n; vec3 N = n, tint = m.base.rgb * vC.rgb; float dist = distance(P, uCam.xyz), ior = m.b.z > 1.0 ? m.b.z : water ? 1.33 : 1.5, rough = m.base.a, rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)), rn2 = ign(gl_FragCoord.yx + 3.7 + 7.13 * mod(uMisc.y, 64.0));
+#ifdef SOLID
     if (water) { float fp = dist * uMisc.x / max(0.15, dot(n, V)), t = uFogC.w, l0 = log2(max(fp * m.a.y * 16.0, 1e-6)); vec3 q = vec3(P.x, 0.0, P.z) * m.a.y; vec4 a = nz(q * vec3(1.1, 1, 1.6) + vec3(t * 0.12, t * 0.30, t * 0.05), max(0.0, l0 + 0.5)), b = nz(q * 3.7 + vec3(-t * 0.25, 5.0 + t * 0.55, t * 0.2), max(0.0, l0 + 1.9)), c = nz(q * 13.0 + vec3(t * 0.5, 9.0 + t * 0.9, -t * 0.4), max(0.0, l0 + 3.7)); vec3 g = a.yzw + b.yzw * 0.7 + c.yzw * 0.35; N = bumpN(N, vec3(g.x, 0, g.z), 0.045 * m.a.x); }
+#endif
     float nv = dot(N, V); if (nv < 0.02) N = normalize(N + (0.02 - nv) * V);
     float c0 = sat(dot(N, V)), eta = 1.0 / ior, c1 = sqrt(max(0.0, 1.0 - eta * eta * (1.0 - c0 * c0))), rs = (eta * c0 - c1) / (eta * c0 + c1), rp = (c0 - eta * c1) / (c0 + eta * c1), f = 0.5 * (rs * rs + rp * rp);
 #ifdef TINT
