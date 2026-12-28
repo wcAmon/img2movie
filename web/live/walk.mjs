@@ -27,7 +27,7 @@ const download = (blob, name) => { const a = make("a", { href: URL.createObjectU
 export async function open({ early = {}, files = { engine: first(() => early.engine, () => fetch(early.file)) }, from = { ...fromWeb("data/"), list: first(fromWeb("data/", early.list).list, fromWeb("data/").list) }, at: at0 = 0, store = undefined, again = () => location.reload(), keep = null, save = download, place = inTab() } = {}) {
   const cv = $("canvas"), opt = new URLSearchParams(location.search), was = place.get(), back = was && was.key ? was : null; let E = null, lost = false, began = false, rejoin = null, last = "", hurt = was && was.lost || [];
   const fail = (why, more) => { show("#fail", true); $("#why").textContent = why; $("#more").textContent = more; lost = true; }; $("#again").addEventListener("click", again);
-  const nums = (at, n) => new Float64Array(E.X.memory.buffer, at, n), VIEW = 11, BODY = 21;      // 引擎裡的兩排數字：現在的鏡頭（player.h 的 Key）、自己走的時候的樣子（Me）
+  const nums = (at, n) => new Float64Array(E.X.memory.buffer, at, n), VIEW = 11, BODY = 24;      // 引擎裡的兩排數字：現在的鏡頭（player.h 的 Key）、自己走的時候的樣子（Me）
   const stay = () => { const P = E && E.P, v = { ...(began && !rejoin ? { t: P.t, play: P.play, back: P.back, speed: P.speed, mode: P.mode, who: P.who, key: [...nums(E.X.here(), VIEW)], me: [...nums(E.X.me(), BODY)] } : was), lost: hurt }, s = JSON.stringify(v); if (s !== last) { last = s; place.put(v); } };
   // 系統把顯示卡的畫面收走（手機切到別的程式、顯示卡重開）：記好現在的地方，自己重新載入。三分鐘裡第三次就停下來，讓人決定
   cv.addEventListener("webglcontextlost", (e) => {

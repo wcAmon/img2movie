@@ -104,7 +104,7 @@ static std::vector<Key> keys; EX(Key*, keysOf, u32 n) { keys.resize(n); return k
 EX(const Panel*, panel) { return &P.panel; } EX(int, folk) { return P.cast ? 1 : 0; } EX(int, held) { return P.held(); }      // folk：人物到了沒有；held：走路正被門或車擋著
 
 // ── 檢查用 ── 照指定的鏡頭畫一張、問影片在第幾秒的鏡頭……（web/live/peek.mjs）
-static f64 cam[26]; static_assert(sizeof(Me) == 21 * 8);
+static f64 cam[26]; static_assert(sizeof(Me) == 24 * 8);
 static const f64* give(const Cam& c) { f64* o = cam; for (const D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) *o++ = (*v)[i]; for (f64 x : {c.fov, c.lens, c.focus, c.exposure, c.room[0], c.room[1], c.room[2], c.room[3], c.fov0, (f64)c.shot, (f64)c.cut, c.face.x, c.face.y, c.face.z}) *o++ = x; return cam; }
 EX(f64*, camSpot) { return cam; } EX(const f64*, film, f64 t) { return give(P.film ? filmCamera(*P.film, t) : P.first); } EX(const f64*, camera, f64 dt) { return give(P.has && !dt ? P.seen : P.camera(dt)); } EX(Knobs*, knobs) { return &R->k; } EX(Me*, me) { return &P.me; } EX(const f64*, lapsOf) { return laps; } EX(f64, inside) { return (f64)P.inside; }      // inside：鏡頭正穿過誰（第幾個角色就是第幾位）
 EX(void, render, f64 t, int w, int h, int fine) { Cam c; const f64* o = cam; for (D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) (*v)[i] = *o++; c.fov = o[0]; c.lens = o[1]; c.focus = o[2]; c.exposure = o[3]; for (int i = 0; i < 4; i++) c.room[i] = o[4 + i]; c.fov0 = o[8]; c.shot = (int)o[9]; c.cut = o[10] > 0; c.face = D3(o[11], o[12], o[13]); R->render(c, t, w, h, fine > 0); }
