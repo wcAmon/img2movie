@@ -17,8 +17,8 @@
 2144080626 2845 engine/live/comb.cpp
 2283560737 1136 engine/live/comb.h
 3083269089 956 engine/live/format.h
-4190237825 43949 engine/live/live.cpp
-4279516904 11500 engine/live/live.h
+3031044110 48995 engine/live/live.cpp
+2589359604 11881 engine/live/live.h
 149436798 14119 engine/live/meshcodec.cpp
 1247943978 1374 engine/live/meshcodec.h
 1796091152 22800 engine/live/pack.cpp
@@ -29,11 +29,11 @@
 1524515777 8628 engine/live/source.h
 2971813121 10582 engine/live/walk.cpp
 1433547199 1997 engine/live/walk.h
-4118241573 13438 engine/web/crate.cpp
-721532596 3891 engine/web/crate.h
+2300390826 13876 engine/web/crate.cpp
+203325571 4464 engine/web/crate.h
 3192066883 12055 engine/web/gl.cpp
 611267641 11633 engine/web/gl.h
-3464714962 17093 engine/web/main.cpp
+3356727294 16586 engine/web/main.cpp
 2446381996 6091 engine/web/mat.h
 1232034894 1923 engine/web/names.h
 833335145 3630 engine/web/pace.h
@@ -85,7 +85,7 @@
 133735901 15516 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl
 870038791 15 web/live/glsl/none.frag.glsl
-1553435479 6028 web/live/glsl/plant.frag.glsl
+699658249 6058 web/live/glsl/plant.frag.glsl
 3757050183 7235 web/live/glsl/plant.vert.glsl
 1612965399 2511 web/live/glsl/post.frag.glsl
 4129350665 536 web/live/glsl/probe.frag.glsl

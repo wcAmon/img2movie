@@ -89,7 +89,7 @@ const Pieces& small() {                                                       //
 // 回傳空的：全部收下來了；不然就是講得出來的理由
 std::string still(const Pieces& P) {                                          // 石頭、植物、光、擺放：背景執行緒那一邊，接著是畫面那一邊拿到的那一整塊
     Crater C; for (auto& q : P) if (q.kind < PK_TIME || q.kind == PK_EXTRA) if (!C.take(q.kind, q.index, q.data.data(), q.data.size())) return strf("第 %u-%u 包解不開", q.kind, q.index);
-    C.build(true); const Crate& c = *(const Crate*)C.out.data(); Land l; if (c.has(CR_FLOOR)) { l.take(c); l.fence(c); (void)l.dim(D3(1, 1, 1)); (void)l.ground(2, -3); (void)l.clear(D3(0, 1, 0), D3(3, 1, 2)); }
+    C.build(); const Crate& c = *(const Crate*)C.out.data(); Land l; if (c.has(CR_FLOOR)) { l.take(c); l.fence(c); (void)l.dim(D3(1, 1, 1)); (void)l.ground(2, -3); (void)l.clear(D3(0, 1, 0), D3(3, 1, 2)); }
     LiveView V; memset((void*)V.pl, 0, sizeof V.pl); for (auto& p : V.pl) p[3] = 1e9f; for (Vec3 e : {Vec3(0, 1.6f, 3), Vec3(40, 9, 1)}) { V.eye = e; LiveCull K; K.run(C.O, V); }      // 哪些小叢要畫
 #ifdef FUZZ_MAIN
     static World W; static Stage Z; W.take(c); Z.free(); while (Z.step(c)) {}
