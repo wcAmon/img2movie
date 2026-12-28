@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -76,6 +77,9 @@ bool fileExists(const std::string& path);
 std::string dirOf(const std::string& path);
 std::string joinPath(const std::string& a, const std::string& b);
 bool makeDirs(const std::string& path);
+std::string dataHash(const void* d, size_t n);                                // 一段位元組的雜湊（16 個十六進位字）
+// 這個物件活著的時候，整個程式讀過哪些檔案、內容的雜湊是多少（讀不到的記成空的）
+struct FileLog { std::map<std::string, std::string> seen; FileLog(); ~FileLog(); std::map<std::string, std::string> all() const; FileLog(const FileLog&) = delete; FileLog& operator=(const FileLog&) = delete; };
 std::string fileHash(const std::string& path);                                // 內容的雜湊（16 個十六進位字）；讀不到＝空字串
 void touchFile(const std::string& path);                                      // 把時間改成現在（快取：剛用過）
 // 快取的整理：dir 底下結尾是 ext 的東西（檔案，或 ext 空白時的整個子資料夾）超過 maxBytes 就從最久沒用的開始刪；minAge 秒內用過的不刪

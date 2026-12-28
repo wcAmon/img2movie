@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "../gfx/render.h"
@@ -54,7 +55,7 @@ void viewLive(Film& F, LiveSrc& S) {
     S.eye.clear(); S.stand.clear(); for (f32 t = 0; t <= F.duration; t += 0.25f) { const Vec3 c = F.camera(t).pos; S.eye.push_back(c); for (auto& a : F.actors) { const Vec3 p = a->root(t).p; if (dist(p, c) < 30) S.stand.push_back(p); } }
 }
 // 走得到的範圍：影片檔有寫就照寫的；沒有就是鏡頭、角色和路線經過的地方，外加六公尺
-static Box3 areaOf(Film& F, const LiveSrc& S) {
+Box3 areaOf(Film& F, const LiveSrc& S) {
     Box3 b; const Vec4 a = F.explore; if (a.z > a.x && a.w > a.y) { b.add(Vec3(a.x, 0, a.y)); b.add(Vec3(a.z, 0, a.w)); return b; }
     for (Vec3 q : S.eye) b.add(q); for (Vec3 q : S.stand) b.add(q); for (auto& p : F.world.paths) for (auto& q : p.second.p) b.add(q); b.lo -= Vec3(6, 0, 6); b.hi += Vec3(6, 0, 6); return b;
 }
@@ -186,27 +187,38 @@ struct Around {
 // 切細過的平面烘好光之後，照「光的變化」把面收回來：影子的邊緣、牆角留得密，均勻的地方只剩幾個頂點
 // 大片的平面只有角落有頂點，存不下光的變化：切細。離別的東西越近光變得越快，所以看四周的東西平均多遠（和輻照度快取同一個道理），越近切得越細；小場景連桌子椅子的長邊也切
 static void splitNear(LiveSrc& S, const LiveGather& o, Around& A) {
-    std::vector<size_t> L; std::vector<u8> flat; for (size_t m = 0; m < S.models.size(); m++) { LiveSrcModel& M = S.models[m]; if (M.lit && M.limbs.size() < 2 && (M.sparse || S.fine)) { flat.push_back(M.sparse); M.sparse = true; L.push_back(m); } } if (L.empty()) return;
+    const f64 t0 = nowSec(); std::vector<size_t> L; std::vector<u8> flat; for (size_t m = 0; m < S.models.size(); m++) { LiveSrcModel& M = S.models[m]; if (M.lit && M.limbs.size() < 2 && (M.sparse || S.fine)) { flat.push_back(M.sparse); M.sparse = true; L.push_back(m); } } if (L.empty()) return;
     A.build(S); std::vector<std::vector<const LiveSrcItem*>> of(S.models.size()); for (auto& t : S.items) of[t.model].push_back(&t);
-    struct Keep { Mesh m; std::vector<f32> imp; std::vector<u8> hid; }; std::vector<Keep> was; for (size_t m : L) was.push_back({S.models[m].solid, S.models[m].imp, S.models[m].hid});
+    // k 要試好幾次，可是從同一個地方看出去的樣子和 k 無關：問過的記下來（每一次試，切出來的點也大半一樣）
+    struct Spot { Vec3 p, n; bool operator==(const Spot& o) const { return !memcmp(this, &o, sizeof o); } }; struct SpotHash { size_t operator()(const Spot& s) const { u64 h = 7; for (int i = 0; i < 6; i++) { u32 v; memcpy(&v, (const char*)&s + i * 4, 4); h = (h ^ v) * 0x9E3779B97F4A7C15ULL; h ^= h >> 29; } return (size_t)h; } };
+    struct Keep { Mesh m; std::vector<f32> imp; std::vector<u8> hid; std::unordered_map<Spot, u32, SpotHash> at; std::vector<Vec2> look;      // look：一列一個地方，一列裡一份（擺在哪裡）一筆：幾條光線（被蓋住的記 -1）、距離的倒數加起來
+        std::vector<u32> ask(const Mesh& s, u32 from, const std::vector<const LiveSrcItem*>& I, const Around& A) {
+            std::vector<u32> row(s.verts() - from), todo; const u32 had = (u32)at.size(); for (size_t i = 0; i < row.size(); i++) { const auto r = at.try_emplace({s.p[from + i], s.n[from + i]}, (u32)at.size()); row[i] = r.first->second; if (r.second) todo.push_back((u32)(from + i)); } look.resize(at.size() * I.size());
+            parallelFor(todo.size(), [&](size_t j) { for (size_t e = 0; e < I.size(); e++) { const Around::Look l = A.at(I[e]->xf.pt(s.p[todo[j]]), norm(I[e]->xf.nrm(s.n[todo[j]])), 1); look[(had + j) * I.size() + e] = Vec2(l.shut() ? -1.0f : (f32)l.n, l.inv); } }, 64); return row; } };
+    std::vector<Keep> was; for (size_t m : L) was.push_back({S.models[m].solid, S.models[m].imp, S.models[m].hid, {}, {}});
     for (f32 k = 0.3f, lo = 0.02f;; k *= 1.5f, lo *= 1.5f) {
         std::vector<std::vector<f32>> lims(L.size()); auto one = [&](size_t q, bool gaps) {
             LiveSrcModel& M = S.models[L[q]]; std::vector<f32>& lim = lims[q]; const auto& I = of[L[q]];
-            auto ask = [&](u32 from) { lim.resize(M.solid.verts()); parallelFor(lim.size() - from, [&](size_t i) { const size_t v = from + i; f32 best = 1e9f; for (auto* t : I) {
-                const f32 sc = len(t->xf.col(0)); const Around::Look l = A.at(t->xf.pt(M.solid.p[v]), norm(t->xf.nrm(M.solid.n[v])), 1); if (!l.shut()) best = mmin(best, mclamp(k * (f32)l.n / l.inv, lo, 1.0f) / sc); }
+            auto ask = [&](u32 from) { lim.resize(M.solid.verts()); const std::vector<Vec2>& look = was[q].look; const std::vector<u32> row = was[q].ask(M.solid, from, I, A); parallelFor(lim.size() - from, [&](size_t i) { const size_t v = from + i; f32 best = 1e9f; const Vec2* w = &look[row[i] * I.size()]; for (auto* t : I) {
+                const f32 sc = len(t->xf.col(0)); const Vec2 l = *w++; if (l.x > 0) best = mmin(best, mclamp(k * l.x / l.y, lo, 1.0f) / sc); }
                 if (best > 1e8f) best = COVER; else if (!M.imp.empty()) best /= sqrtf(mclamp(M.imp[v], 0.05f, 1.0f));
                 if (gaps && best < COVER) for (auto* t : I) {                  // 補切的點十公分內就有被蓋住的地方：這裡也切到十公分，露出來的那一條兩側比較暗，才存得下
                     const Vec3 p = t->xf.pt(M.solid.p[v]), z = norm(t->xf.nrm(M.solid.n[v])); Vec3 x, y; Around::axes(z, x, y); bool by = false; for (int a = 0; a < 8 && !by; a++) by = A.at(p + (x * cosf((f32)a * TAU / 8) + y * sinf((f32)a * TAU / 8)) * 0.1f, z, 4).shut(); if (by) best = mmin(best, 0.1f / len(t->xf.col(0))); }
                 lim[v] = best; }, 256); };
             if (!gaps) { M.solid = was[q].m; M.imp = was[q].imp; M.hid = was[q].hid; ask(0); splitLong(M.solid, lim, M.imp, M.hid, 200000, ask); return M.solid.verts(); }
             // 大平面上兩端都被蓋住的邊：沿路（固定從編號小的那端走，左右兩個三角形才會得到同一個答案，不會裂開）每兩公分半看一次，中間有沒有窄窄的一條露在外面（七到四十公分；石板之間的細縫不算，寬的地方本來就切得到；離眼睛八公尺以上的看不出來，不補）
-            if (!flat[q]) return M.solid.verts(); std::unordered_set<u64> no; auto bare = [&](u32 a, u32 b) {
-                if (a > b) std::swap(a, b); const u64 id = (u64)a << 32 | b; if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; if (no.count(id)) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
+            // 每一趟切之前，要問的邊先平行問好
+            if (!flat[q]) return M.solid.verts(); auto through = [&](u32 a, u32 b) {
+                if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
                 for (auto* t : I) { const Vec3 p = t->xf.pt(M.solid.p[a]), d = t->xf.pt(M.solid.p[b]) - p, z = norm(t->xf.nrm(g)); const f32 l = len(d); if (l < 0.1f) continue; const int N = mmin(64, (int)(l / 0.025f)); const f32 step = l / (f32)N; int r = 0; for (int i = 1; i <= N; i++) { if (i < N && !A.at(p + d * ((f32)i / (f32)N), z, 4).shut()) { r++; continue; } if ((f32)r * step > 0.07f && (f32)r * step < 0.4f) return true; r = 0; } }
-                no.insert(id); return false; };
-            splitLong(M.solid, lim, M.imp, M.hid, 200000, ask, bare); return M.solid.verts(); };
+                return false; };
+            std::unordered_map<u64, u8> known; auto ahead = [&] {
+                std::vector<u64> id; const auto& x = M.solid.idx; for (size_t t = 0; t < x.size(); t += 3) for (size_t e = 0; e < 3; e++) { const u32 a = x[t + e], b = x[t + (e + 1) % 3]; if (lim[a] >= COVER && lim[b] >= COVER && known.try_emplace((u64)mmin(a, b) << 32 | mmax(a, b), (u8)0).second) id.push_back((u64)mmin(a, b) << 32 | mmax(a, b)); }
+                std::vector<u8> r(id.size(), 0); parallelFor(id.size(), [&](size_t e) { r[e] = through((u32)(id[e] >> 32), (u32)id[e]); }, 16); for (size_t e = 0; e < id.size(); e++) known[id[e]] = r[e]; };
+            auto bare = [&](u32 a, u32 b) { const auto e = known.find((u64)mmin(a, b) << 32 | mmax(a, b)); return e != known.end() ? e->second != 0 : through(mmin(a, b), mmax(a, b)); }; ahead();
+            splitLong(M.solid, lim, M.imp, M.hid, 200000, [&](u32 from) { ask(from); ahead(); }, bare); return M.solid.verts(); };
         size_t n = 0; for (size_t q = 0; q < L.size(); q++) n += one(q, false);
-        if (n > o.split && k < 2) continue; size_t t = 0; for (size_t q = 0; q < L.size(); q++) one(q, true); for (size_t m : L) t += S.models[m].solid.tris(); if (o.verbose) printf("切細才存得下光：%zu 種東西，最細 %.0f 公分，一共 %zu 個三角形\n", L.size(), lo * 100, t); return;
+        if (n > o.split && k < 2) continue; size_t t = 0; for (size_t q = 0; q < L.size(); q++) one(q, true); for (size_t m : L) t += S.models[m].solid.tris(); if (o.verbose) printf("切細才存得下光：%zu 種東西，最細 %.0f 公分，一共 %zu 個三角形（%.1f 秒）\n", L.size(), lo * 100, t, nowSec() - t0); return;
     }
 }
 static void foldLight(LiveSrc& S, f32 expo, const LiveGather& o) {
@@ -261,7 +273,7 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
           }
           // 看得到的只佔一點點（同一棟樓放幾十次，只看得到最前面那一排的正面）：先多挑一些，把看得到的找出來再量，不然平均起來都是背面和窄縫
           if (area.empty() || area.back() <= 0 || S.look.empty()) continue; for (int g = 0; g < 2; g++) if (!at[g][m].empty()) {
-              int have = 0; for (size_t i = tr.size(); i-- > 0 && tr[i].model == m;) have += tr[i].g == g && (eyes(tr[i].p, tr[i].n, tr[i].ask) > 0 || eyes(tr[i].p, -tr[i].n, tr[i].ask) > 0); if (have >= 96) continue;
+              std::vector<const Try*> mine; for (size_t i = tr.size(); i-- > 0 && tr[i].model == m;) if (tr[i].g == g) mine.push_back(&tr[i]); std::vector<u8> can(mine.size(), 0); parallelFor(mine.size(), [&](size_t i) { const Try& t = *mine[i]; can[i] = eyes(t.p, t.n, t.ask) > 0 || eyes(t.p, -t.n, t.ask) > 0; }, 32); int have = (int)std::count(can.begin(), can.end(), 1); if (have >= 96) continue;
               Rng far(m * 131 + (u32)g + 17); std::vector<Try> c(360 * 16); std::vector<u8> ok(c.size()); for (auto& t : c) { const Mat34& x = S.items[at[g][m][far.next() % at[g][m].size()]].xf; const u32* I = &M.solid.idx[(size_t)(std::lower_bound(area.begin(), area.end() - 1, far.f() * area.back()) - area.begin()) * 3]; const f32 a = sqrtf(far.f()), b = far.f(), w[3] = {1 - a, a * (1 - b), a * b}; Vec3 p, n; for (int e = 0; e < 3; e++) { p += M.solid.p[I[e]] * w[e]; n += M.solid.n[I[e]] * w[e]; } t = {m, g, 1, 0, x.pt(p), norm(x.dir(n)), (u32)(&t - c.data())}; }
               parallelFor(c.size(), [&](size_t i) { ok[i] = eyes(c[i].p, c[i].n, c[i].ask) > 0 || eyes(c[i].p, -c[i].n, c[i].ask) > 0; }, 32); for (size_t i = 0; i < c.size() && have < 96; i++) if (ok[i]) { c[i].at = pts.size(); tr.push_back(c[i]); two(c[i].p, c[i].n, 0.004f); have++; }
           }

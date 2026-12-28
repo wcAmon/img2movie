@@ -109,7 +109,7 @@ Renderer::~Renderer() {
     vkDeviceWaitIdle(vk.dev);
     for (auto& g : gm_) freeMesh(g);
     if (tlas_) vkDestroyAccelerationStructureKHR(vk.dev, tlas_, nullptr);
-    for (Buf* b : {&mats_, &insts_[0], &insts_[1], &tinst_[0], &tinst_[1], &tlasBuf_, &tlasScratch_, &scratch_, &frameU_[0], &frameU_[1], &lampB_[0], &lampB_[1], &out_, &read_[0], &read_[1], &instGpu_, &softNode_[0], &softNode_[1], &softInst_[0], &softInst_[1], &softTop_, &softWho_}) vk.free(*b);
+    for (Buf* b : {&mats_, &insts_[0], &insts_[1], &tinst_[0], &tinst_[1], &tlasBuf_, &tlasScratch_, &scratch_, &frameU_[0], &frameU_[1], &lampB_[0], &lampB_[1], &out_, &read_[0], &read_[1], &instGpu_, &softNode_[0], &softNode_[1], &softInst_[0], &softInst_[1], &softTop_, &softWho_, &bakeIn_, &bakeAcc_, &bakeRd_}) vk.free(*b);
     for (auto& i : img_) vk.free(i);
     vk.free(noiseN_); vk.free(noiseW_); vk.free(sky_);
     for (VkSampler s : {sampRepeat_, sampSky_, sampClamp_}) if (s) vkDestroySampler(vk.dev, s, nullptr);
@@ -655,34 +655,34 @@ void Renderer::traceSliced(int s0, int count, bool clear) {
     }
     lane.drain(); stats.msTrace = (nowSec() - t0) * 1e3;
 }
-void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o, size_t first) {
-    const size_t N = pts.size(); out.assign(N, BakeLight()); if (!N) return; static_assert(sizeof(BakePoint) == 32);
+const Vec4* Renderer::bakeSum(const BakePoint* pts, size_t N, int samples, const RenderOpt& o, size_t first, int kin) {
+    static_assert(sizeof(BakePoint) == 32);
     if (!bake_) bake_ = vk.soft ? pipeline(SPV_bake_soft, sizeof SPV_bake_soft) : pipeline(SPV_bake, sizeof SPV_bake);
     if (!w_) resize(16, 16);
     if (dsDirty_ || !out_) { if (!out_) out_ = vk.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU); updateDescriptors(); }
     writeFrame(0, samples, o, 1, true);
-    Buf in = vk.buffer(N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD), acc = vk.buffer(N * 80, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU), rd = vk.buffer(N * 80, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
-    memcpy(in.map, pts.data(), N * 32);
+    // 每一點的光線分給 SUB 條執行緒，各寫各的小計，再加起來（bake.comp）。結果和怎麼分批無關
+    const int PER = 4, SUB = (samples + PER - 1) / PER; const size_t ROOM = SUB > 1 ? 1 << 18 : 0, most = SUB > 1 ? ROOM / (size_t)SUB : N;      // ROOM：小計一次最多放幾格（一格 80 個位元組）；一點只有一條執行緒的話，直接寫在答案那裡
+    auto grow = [&](Buf& b, u64 n, VkBufferUsageFlags u, MemKind k) { if (b.size < n) { vk.free(b); b = vk.buffer(n + n / 8, u, k); } };      // 留著下次用：人物身上的光要問幾百次
+    grow(bakeIn_, N * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MEM_UPLOAD); grow(bakeAcc_, (N + ROOM) * 80, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MEM_GPU); grow(bakeRd_, N * 80, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MEM_READBACK);
+    parallelFor((N + 65535) / 65536, [&](size_t k) { const size_t a = k * 65536; memcpy(bakeIn_.map + a * 32, pts + a, mmin<size_t>(65536, N - a) * 32); });
     const u32 set = (u32)slot_; { VkCommandBuffer cb = cmd(); vk.submit(cb, fence_[slot_] = (vkResetFences(vk.dev, 1, &fence_[slot_]), fence_[slot_])); recording_ = false; inflight_[slot_] = true; wait(); }      // 先把加速結構建好
-    auto run = [&](VkCommandBuffer cb, size_t a, size_t k, int s, int ns) {                 // 第 a 點起的 k 點，各算第 s 條起的 ns 條
-        struct { u64 p, d; u32 first, count, s0, ns; } q{in.addr - (u64)first * 32, acc.addr - (u64)first * 80, (u32)(first + a), (u32)k, (u32)s, (u32)mmin(ns, samples - s)};      // 著色器用全部裡面的編號，所以位址往前退
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (q.count + 63) / 64, 1, 1);
-    };
-    if (vk.sliceMs > 0) {                                                               // 幾點一段照量到的時間調整，不影響結果；每段幾條要固定，加起來的順序才會每次都一樣
-        const int PER = 4; Lane lane(vk); f64 rate = 0;                                 // rate：每毫秒追幾條。點多、每點只算幾條：每一組執行緒都很快收尾
+    {
+        const f64 slice = vk.sliceMs > 0 ? vk.sliceMs : 100; Lane lane(vk);                  // 一次送多少照量到的時間調整。桌面和別的服務用同一張顯示卡，送太久整個畫面會卡住
         for (size_t a = 0, k; a < N; a += k) {
-            k = mmin<size_t>((size_t)mclamp((rate > 0 ? rate * vk.sliceMs : 8192) / PER, 256.0, 4e6), N - a);
-            for (int s = 0; s < samples; s += PER) { VkCommandBuffer cb = vk.begin(); barrierAll(cb); run(cb, a, k, s, PER); const f64 did = (f64)k * mmin(PER, samples - s); lane.push(cb, [&rate, did](f64 ms) { rate = did / mmax(ms, 0.01); }); }
+            k = mmin(mclamp<size_t>((size_t)(bakeRate_ * slice / samples), 256, mmax<size_t>(256, most)), N - a);
+            struct { u64 p, d; u32 first, count, at, how; } q{bakeIn_.addr - (u64)first * 32, bakeAcc_.addr, (u32)(first + a), (u32)k, (u32)(SUB > 1 ? N : a), (u32)samples | (u32)PER << 16 | (u32)kin << 28};      // 著色器用全部裡面的編號，所以位址往前退
+            VkCommandBuffer cb = vk.begin(); barrierAll(cb); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bake_); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl_, 0, 1, &ds_[set], 0, nullptr); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (u32)((k * (size_t)SUB + 63) / 64), 1, 1);
+            if (SUB > 1) { q.first = (u32)a; q.how = (u32)SUB; barrierAll(cb); vkCmdPushConstants(cb, pl_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 32, &q); vkCmdDispatch(cb, (u32)((k + 63) / 64), 1, 1); }
+            const f64 did = (f64)k * samples; lane.push(cb, [this, did](f64 ms) { bakeRate_ = did / mmax(ms, 0.5); stats.msBake += ms; });
         }
         lane.drain();
-    } else {
-        const int PER = 32; const size_t MAXC = 2000000 / PER;                            // 一次送大約兩百萬條路徑：同一張顯示卡上別的服務插得進來
-        for (size_t a = 0; a < N; a += MAXC) for (int s = 0; s < samples; s += PER) { VkCommandBuffer cb = vk.begin(); run(cb, a, mmin(MAXC, N - a), s, PER); vk.endWait(cb); }
     }
-    { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 80}; vkCmdCopyBuffer(cb, acc.b, rd.b, 1, &c); vk.endWait(cb); }
-    const Vec4* v = (const Vec4*)rd.map;
+    { VkCommandBuffer cb = vk.begin(); barrierAll(cb); VkBufferCopy c{0, 0, N * 80}; vkCmdCopyBuffer(cb, bakeAcc_.b, bakeRd_.b, 1, &c); vk.endWait(cb); } return (const Vec4*)bakeRd_.map;
+}
+void Renderer::bake(const std::vector<BakePoint>& pts, int samples, std::vector<BakeLight>& out, const RenderOpt& o, size_t first) {
+    const size_t N = pts.size(); out.assign(N, BakeLight()); if (!N) return; const Vec4* v = bakeSum(pts.data(), N, samples, o, first);
     parallelFor(N, [&](size_t i) { const Vec4* q = v + i * 5; BakeLight& b = out[i]; const f32 n = q[1].w, k = n > 0 ? 1 / n : 0; b.inside = q[0].w / mmax(1.0f, q[0].w + n); b.near = q[2].w > 0 ? n / q[2].w : 100; b.open = q[3].w * k; const f32 k1 = pts[i].mode & 255 ? 3 * k : k; b.c[0] = Vec3(q[0].x, q[0].y, q[0].z) * k; for (int j = 1; j < 4; j++) b.c[j] = Vec3(q[j].x, q[j].y, q[j].z) * k1; b.glow = Vec3(q[4].x, q[4].y, q[4].z) * k; b.sky = q[4].w * k; }, 4096);
-    vk.free(in); vk.free(acc); vk.free(rd);
 }
 void Renderer::finish(int samples, const RenderOpt& o, int ow, int oh, bool resetHistory) {
     VkDeviceSize need = (VkDeviceSize)ow * oh * 4;
