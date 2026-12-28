@@ -1,5 +1,6 @@
 // 立體的文字、有洞的板子、印刷品。字型用測試自己組的（每台電腦都跑得到），有系統字型就再測真的
 #include <array>
+#include <atomic>
 #include <map>
 
 #include "../engine/core/image.h"
