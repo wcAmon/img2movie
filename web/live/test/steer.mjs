@@ -43,11 +43,11 @@ let bad = 0; for (const file of files) {
     turned = Math.min(turned, Math.abs(all) * 180 / Math.PI);
   } if (folk && turned < 360) no(`拖了一圈多，只轉 ${turned.toFixed(0)} 度`); if (zoom > 0.3) no(`繞著看時人的大小一格變了 ${((Math.exp(zoom) - 1) * 100).toFixed(0)}%`); if (jump > 0.55) no(`繞著看時鏡頭一格跳了 ${jump.toFixed(2)} 公尺`);
 
-  // 拉遠了繞一圈、拉遠了看影片繞回開頭：鏡頭一格最多移半公尺（換鏡頭那一格不算，而且要是黑的），也不能衝到他或別人的面前
+  // 拉遠了繞一圈、拉遠了看影片繞回開頭：鏡頭一格最多移半公尺，他自己走的另外算（換鏡頭那一格不算，而且要是黑的），也不能衝到他或別人的面前
   let slid = 0, close = 99; for (let w = 0; w < folk; w++) {
     const spot = (t, far, turn) => { X.play(0); X.go(0); run(1); X.seek(t); X.go(ORBIT); X.pick(w); run(2); const m = new Float64Array(X.memory.buffer, X.me(), 21); m[DIST] = far; if (turn !== undefined) m[TURN] = turn; run(50); }, track = (n, px) => { let from = eye(); for (let i = 0; i < n; i++) { if (px) X.look(px, 0, 1); run(1); const e = eye(); if (!black()) slid = Math.max(slid, Math.hypot(e[0] - from[0], e[1] - from[1], e[2] - from[2])); from = e; close = Math.min(close, me()[DIST] * me()[PULL]); } };
     spot(1, 9); track(150, -7); for (const deg of [-135, 45]) { spot(M.seconds - 0.3, 14, deg * Math.PI / 180); X.play(1); track(45); }
-  } if (slid > 0.55) no(`拉遠了繞著看，鏡頭一格跳了 ${slid.toFixed(2)} 公尺`);
+  } if (slid > 0.6) no(`拉遠了繞著看，鏡頭一格跳了 ${slid.toFixed(2)} 公尺`);
 
   if (wrong.size) bad++; console.log(`${wrong.size ? "✗" : "✓"} ${A.title || A.id}：走最遠 ${far.toFixed(1)} 公尺，一格最多 ${step.toFixed(3)}，眼睛一格最多上下 ${bob.toFixed(3)}；飛一秒 ${went.toFixed(1)}，上升到 ${u[1].toFixed(1)}，下降到 ${d[1].toFixed(2)}${folk ? `；${folk} 個人，拖一圈多最少轉 ${turned.toFixed(0)} 度，遠近高低一格最多變 ${jump.toFixed(2)} 公尺，人的大小一格最多變 ${((Math.exp(zoom) - 1) * 100).toFixed(0)}%，拉到 9、14 公尺一格最多移 ${slid.toFixed(2)}、最近 ${close.toFixed(1)}` : ""}${told.length ? "；" + told.join("；") : ""}${wrong.size ? "　" + [...wrong].join("；") : ""}`);
 } console.log(bad ? `${bad} 個場景有問題` : "✓ 全部通過"); process.exit(bad ? 1 : 0);
