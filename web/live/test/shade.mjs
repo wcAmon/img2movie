@@ -1,4 +1,4 @@
-// 近處的影子、暗處、斜著看的反光和遠處的房子，十二個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
+// 近處的影子、暗處、斜著看的反光和遠處的房子，十四個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
 //   藤：牆上爬著藤，十公尺外又有幾根桿子。葉子離牆才幾公分，影子要清楚；以前和桿子的距離混在一起平均，葉子的影子就糊到看不見，藤像畫在牆上的。藤莖和枯黃的葉子本來就暗，不算在牆裡；畫面底下四分之一是一大叢葉子，中間都是暗縫，也不算。
 //   柱：牆前面三十公分一根柱子，十公尺外一排桿子。影子圖一格只記得最靠近太陽的那一層，
 //       桿子蓋住柱子的地方看不到柱子；柱子的影子還是要從頭到尾一樣暗，不能裂開。
@@ -12,6 +12,9 @@
 //   路：貼著地面看深色的柏油路。粗糙的東西斜斜看，反光也不少；以前的近似式少了一大半，路面缺一層天空的顏色。
 //   窗：藍色的薄玻璃，後面是黑的，對面是一道暗的牆。背面照出來的光要再穿過前面那一片兩次，以前兩面都整份加上去；毛玻璃（右）只歪一點點，以前糊得太寬，牆頭上的天空整片混進來。
 //   裙：離地六公分的一大塊布（會動的東西），陰天。底下的地面要夠暗；以前布反回地面的光給太多。
+//   門：晚上，店門關著，店裡三盞燈。兩盞比較亮的在隔間後面，照不到門口；第三盞正對著門。門（會動的東西）要把它關在裡面；以前只有最亮的兩盞有人物的影子，光從關著的門穿出來。
+//       只看扇形的邊：烘好的反彈光沒有把會動的門算進去，門外的地整片還是比影片亮，那是另外一件事。
+//   洞：把鏡頭放進一塊石頭裡面。看到的都是石頭的背面，裡面沒有光；以前畫成外面曬到太陽的樣子（遺跡的牆頂缺了一塊，從下面看是一條亮綠色的縫）。
 //   遠：三百公尺外的三棟樓（後面還有一道更遠的牆）要看得到，邊走邊看也不能閃；以前一百六十公尺外就切掉了。
 //   node web/live/test/shade.mjs img2movie執行檔 [chromium|webkit …]      沒寫就是兩種瀏覽器都試，每一種都看高、省兩種畫質；環境變數 ONLY=縫,斜 只試這幾個
 // 需要 Playwright（npm i playwright && npx playwright install chromium webkit）；裝在別的資料夾就用環境變數 PLAYWRIGHT_DIR 指過去。截圖放 SHOTS 指的資料夾（沒設就不存）。
@@ -57,6 +60,11 @@ const worlds = [
       models: { 屋: solid("黑", box([5, 0.3, 2], [0, 0.15, -1]), box([5, 0.3, 2], [0, 2.95, -1]), box([0.3, 3, 2], [-2.35, 1.5, -1]), box([0.3, 3, 2], [2.35, 1.5, -1]), box([5, 3, 0.3], [0, 1.5, -2.1]), box([0.2, 3, 0.2], [0, 1.5, 0])), 清窗: solid("清", box([2.1, 2.5, 0.02], [-1.15, 1.55, 0])), 毛窗: solid("毛", box([2.1, 2.5, 0.02], [1.15, 1.55, 0])), 對: solid("褐", box([16, 3.2, 0.3], [0, 1.6, 0])) },
       place: [{ model: "屋", at: [0, 0, 0] }, { model: "清窗", at: [0, 0, 0] }, { model: "毛窗", at: [0, 0, 0] }, { model: "對", at: [0, 0, 6] }], explore: { area: [-3, 0.5, 3, 5.5] }, shots: shot([0, 1.6, 4.2], [0, 1.6, 0], 60) },
     pts: [...row([1, 1.4, 1.8], [-1.5, -1.1, -0.7], (x, y) => [x, y, 0.01]), ...row([1, 1.4, 1.8], [1.5, 1.1, 0.7], (x, y) => [x, y, 0.01]), ...row([2.45, 2.6], [-1.5, -1.1, -0.7], (x, y) => [x, y, 0.01])], judge(v) { const [a, b, c] = [v.slice(0, 9), v.slice(9, 18), v.slice(18)].map(avg); return [[c < 100 && "上緣沒有照出天空", a > 8 && "玻璃的背面照出來的光太多", b > 44 && "毛玻璃糊得太寬"].filter(Boolean).join("、"), `照著暗牆的地方：清玻璃 ${a.toFixed(0)}、毛玻璃 ${b.toFixed(0)}（影片 1、4）；照著天空的上緣 ${c.toFixed(0)}（影片 163）`]; } },
+  { id: "門", film: { ...base, sky: { azimuth: 180, elevation: 20, sunPower: 0, skyPower: 0.05 }, grade: { exposure: 8 }, materials: { 牆面: paint("#cfcac2") }, models: { 店: solid("牆面", box([2.1, 2.8, 0.2], [-1.55, 1.4, 0]), box([2.1, 2.8, 0.2], [1.55, 1.4, 0]), box([1, 0.7, 0.2], [0, 2.45, 0]), box([5.2, 2.8, 0.2], [0, 1.4, -4]), box([0.2, 2.8, 4], [-2.5, 1.4, -2]), box([0.2, 2.8, 4], [2.5, 1.4, -2]), box([5.2, 0.2, 4.2], [0, 2.9, -2]), box([0.1, 2.8, 2], [-1.1, 1.4, -1.1]), box([0.1, 2.8, 2], [1.1, 1.4, -1.1])), 門扇: solid("牆面", box([1.02, 2.12, 0.05], [0, 1.06, 0])) },
+      lights: [{ at: [-1.8, 1.7, -0.8], color: "#ffe6c0", power: 40, radius: 0.05 }, { at: [1.8, 1.7, -0.8], color: "#ffe6c0", power: 40, radius: 0.05 }, { at: [0, 2, -2.6], color: "#ffe6c0", power: 22, radius: 0.05 }], place: [{ model: "店", at: [0, 0, 0] }], actors: [{ id: "門", make: "prop", model: "門扇", at: [0, 0, -0.03] }], explore: { area: [-4, 0.5, 4, 6] }, shots: shot([1.4, 1.7, 3.6], [0, 0.4, 0.6], 50) },
+    pts: [...row([1, 1.3], [-0.65, 0.65], (x, z) => [x, 0, z]), ...row([1, 1.3], [-0.8, 0.8], (x, z) => [x, 0, z])], judge(v) { const a = avg(v.slice(0, 4)), b = avg(v.slice(4)); return [a > b * 1.15 ? "店裡的燈從關著的門穿出來" : "", `門外的地：正對著門口 ${a.toFixed(0)}、旁邊十五公分 ${b.toFixed(0)}（影片 50、48）`]; } },
+  { id: "洞", film: { ...base, materials: { 石: { from: "stone", color: "#b0a890" } }, models: { 石塊: solid("石", box([2.4, 2.4, 2.4], [0, 1.2, 0])) }, place: [{ model: "石塊", at: [0, 0, 0] }], explore: { area: [-4, -4, 4, 6] }, shots: shot([2, 1.6, 4], [0, 1.2, 0], 50) }, fly: [0.3, 1.1, 0.4],
+    judge(px) { let a = 0; for (let k = 0; k < px.length; k += 4) a += L([px[k], px[k + 1], px[k + 2]]); a /= px.length / 4; return [a > 6 ? "石頭裡面有光" : "", `石頭裡面 ${a.toFixed(1)}（影片 0）`]; } },
   { id: "遠", film: { ...base, materials: { 紅: paint("#d02020"), 灰: paint("#8a8a8a") }, models: { 紅樓: solid("紅", box([8, 8, 8], [0, 16, 0])), 灰牆: solid("灰", box([120, 40, 1], [0, 20, 0])) }, place: [{ model: "灰牆", at: [0, 0, -420] }, ...[-20, 0, 20].map((x) => ({ model: "紅樓", at: [x, 0, -300] }))], explore: { area: [-3, -3, 3, 3] }, shots: [{ name: "a", from: 0, to: 1, fov: 12, exposure: 1, keys: [{ t: 0, at: [-0.6, 1.6, 0], look: [-0.6, 16, -300] }, { t: 1, at: [0.6, 1.6, 0], look: [0.6, 16, -300] }] }] }, rgb: true, move: true, pts: [[-20, 16, -296], [0, 16, -296], [20, 16, -296]], judge(v, q, on) { const n = v.filter((e) => e[0] > e[2] * 1.3).length, m = on.filter((e) => e[0] > e[2] * 1.3).length; return [n < 3 ? "三百公尺外的樓不見了" : m < on.length ? "邊走邊看，遠處的樓會閃" : "", `三棟紅樓看得到 ${n} 棟（${v[0].join("、")}）；走動的 ${on.length} 格裡 ${m} 格看得到`]; } }];
 if (only.length) worlds.splice(0, worlds.length, ...worlds.filter((w) => only.includes(w.id)));
 for (const w of worlds) { const f = path.join(dir, "f.json"); fs.writeFileSync(f, JSON.stringify({ title: w.id, actors: [], place: [], ...w.film })); execFileSync(exe, ["pack", f, "--quick", "--out", path.join(dir, w.id)], { stdio: ["ignore", "ignore", "pipe"] }); }
@@ -66,6 +74,7 @@ for (const kind of browsers) for (const q of ["high", "low"]) {
     const p = await b.newPage({ viewport: { width: W, height: H } }), noise = []; p.on("pageerror", (e) => noise.push(String(e.message).slice(0, 300)));
     try {
       await p.goto(`http://127.0.0.1:${srv.address().port}/${encodeURIComponent(w.id)}/index.html?play=0&q=${q}`); await p.waitForFunction("window.scene||!document.querySelector('#fail').hidden", null, { timeout: 60000 }); if (await p.evaluate("!window.scene")) throw new Error("打不開：" + (await p.textContent("#fail")).trim().slice(0, 200)); await p.evaluate("scene.E.done");
+      if (w.fly) await p.evaluate((q) => { scene.S.play = false; scene.go("fly"); Object.assign(scene.E.me, { x: q[0], y: q[1], z: q[2], yaw: 0.6, pitch: 0 }); }, w.fly);
       const v = await p.evaluate(async (pts) => {      // 沒有給點就是整張畫面；給了就是世界裡的那幾點現在的顏色
         const { E, S } = scene, gl = E.gl, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, a = new Uint8Array(w * h * 4); S.play = false; scene.seek(0); await new Promise((r) => setTimeout(r, 2200)); E.X.again(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); if (!pts) return Array.from(a);
         const c = E.camera(0), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], K = Math.tan(c.fov * Math.PI / 360); return pts.map((q) => { const e = q.map((v, i) => v - c.pos[i]), z = dot(e, c.F) * K, x = 0.5 + dot(e, c.R) / z / (w / h) / 2, y = 0.5 + dot(e, c.U) / z / 2; if (!(x > 0 && x < 1 && y > 0 && y < 1)) return null; const k = (Math.floor(y * h) * w + Math.floor(x * w)) * 4; return [a[k], a[k + 1], a[k + 2]]; }); }, w.pts || null);

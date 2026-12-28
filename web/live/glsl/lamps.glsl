@@ -1,6 +1,6 @@
-// 燈。影子圖疊成一疊：四面八方的燈六張、聚光燈一張；最照得到人物的兩盞另外各有一張，只放會動的東西（C++ 那邊是 engine/web/render.h 的 Lights）
+// 燈。影子圖疊成一疊：四面八方的燈六張、聚光燈一張；最照得到人物的三盞另外各有一張，只放會動的東西（C++ 那邊是 engine/web/render.h 的 Lights）
 struct LampU { vec4 at, power, dir, map; };                                  // at.w 燈球半徑；power.w、dir.w 聚光燈亮心與外緣的 cos（外緣 -1：四面八方）；map：影子圖從第幾張開始（負的：沒有）、近（負的：有 uLampO）、遠、1/tan(視角的一半)
-layout(std140) uniform Lamps { LampU uLamp[16]; mat4 uLampC[2]; vec4 uLampN; vec4 uLampR[2]; uvec4 uLampO[256]; };      // uLampO：貼著燈的東西讓每個方向剩幾成，一盞 16×16 個方向。uLampC、uLampR：人物的那兩張（世界 → 0..1；第幾張、近、遠、1/tan）；uLampN：幾盞、影子圖多大、那兩張是哪兩盞的（負的：沒有）
+layout(std140) uniform Lamps { LampU uLamp[16]; mat4 uLampC[3]; vec4 uLampN; vec4 uLampR[3]; uvec4 uLampO[256]; };      // uLampO：貼著燈的東西讓每個方向剩幾成，一盞 16×16 個方向。uLampC、uLampR：人物的那三張，疊在最前面（世界 → 0..1；是哪一盞的（負的：沒有）、近、遠、1/tan）；uLampN：幾盞、影子圖多大
 uniform highp sampler2DArray tLampD;
 float lampO1(int k, ivec2 p) { if (p.x < 0 || p.x > 15) p = ivec2(p.x < 0 ? 0 : 15, 15 - p.y); if (p.y < 0 || p.y > 15) p = ivec2(15 - p.x, p.y < 0 ? 0 : 15); return float((uLampO[k * 16 + p.y][p.x >> 2] >> (uint(p.x & 3) * 8u)) & 255u) / 255.0; }
 float lampOpen(int k, vec3 d) { vec2 q = (octEnc(d) * 0.5 + 0.5) * 16.0 - 0.5, f = fract(q); ivec2 p = ivec2(floor(q)); return mix(mix(lampO1(k, p), lampO1(k, p + ivec2(1, 0)), f.x), mix(lampO1(k, p + ivec2(0, 1)), lampO1(k, p + ivec2(1, 1)), f.x), f.y); }
@@ -25,14 +25,14 @@ bool lampOn(LampU l, vec3 d, out vec3 c, out float w) {
     else { vec3 F = l.dir.xyz, R = normalize(cross(F, abs(F.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0))); w = dot(d, F); q = vec2(dot(d, R), dot(d, cross(R, F))); }
     c = vec3(q / w * abs(l.map.w) * 0.5 + 0.5, l.map.x + f); return w > abs(l.map.y);
 }
-bool lampWho(int k, int j, vec3 P, out vec2 c, out float w) { vec4 h = uLampC[j] * vec4(P, 1.0); c = h.xy / h.w; w = h.w; return float(k) == (j == 0 ? uLampN.z : uLampN.w) && w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0))); }      // 只放人物的那兩張
+bool lampWho(int k, int j, vec3 P, out vec2 c, out float w) { vec4 h = uLampC[j] * vec4(P, 1.0); c = h.xy / h.w; w = h.w; return float(k) == uLampR[j].x && w > 0.05 && all(greaterThan(c, vec2(0.0))) && all(lessThan(c, vec2(1.0))); }      // 只放人物的那三張
 float lampVis(int k, vec3 P, vec3 N, float dl, float rnd) {                   // N：朝著燈的那一面的法線
     LampU l = uLamp[k]; vec3 c; float w, v = 1.0; if (lampOn(l, P + N * (0.004 + dl * 0.003) - l.at.xyz, c, w)) v = lampTest(c.xy, c.z, w, vec4(l.map.x, abs(l.map.yzw)), l.at.w, rnd, 0.008);
-    for (int j = 0; j < 2; j++) if (v > 0.0 && lampWho(k, j, P + N * 0.003, c.xy, w)) v *= lampTest(c.xy, uLampR[j].x, w, uLampR[j], l.at.w, rnd, 0.004);
+    for (int j = 0; j < 3; j++) if (v > 0.0 && lampWho(k, j, P + N * 0.003, c.xy, w)) v *= lampTest(c.xy, float(j), w, uLampR[j], l.at.w, rnd, 0.004);
     return v;
 }
 float lampVis1(int k, vec3 P) {                                               // 霧用的：只問一次，邊緣不必柔
     LampU l = uLamp[k]; vec3 c; float w; if (lampOn(l, P - l.at.xyz, c, w) && lampZ(textureLod(tLampD, c, 0.0).r, vec4(l.map.x, abs(l.map.yzw))) < w * 0.996 - 0.008) return 0.0;
-    for (int j = 0; j < 2; j++) if (lampWho(k, j, P, c.xy, w) && lampZ(textureLod(tLampD, vec3(c.xy, uLampR[j].x), 0.0).r, uLampR[j]) < w * 0.996 - 0.004) return 0.0;
+    for (int j = 0; j < 3; j++) if (lampWho(k, j, P, c.xy, w) && lampZ(textureLod(tLampD, vec3(c.xy, float(j)), 0.0).r, uLampR[j]) < w * 0.996 - 0.004) return 0.0;
     return 1.0;
 }
