@@ -50,7 +50,7 @@ f64 Player::lit(const Cam& c) const {                                       // �
 // 不是由近往外找、碰到第一個不行的就停：中間站著別人，後面空著的地方一樣選得到。真的移動有速度上限（camera 最後那一段），換站法是滑過去，不會跳
 const f64 TOP = 1.4, STEP = 5 * RAD, FAST = 27, LEAP = 0.45, BLINK = 0.2;                    // 最高抬到幾度（弧度）；隔多少量一次；鏡頭一秒最多移動幾公尺、一格最多幾公尺；暗下去要幾秒
 const f64 BLIND = 4; const int NX = 9, NY = 6, NS = NX * NY, WING = 12;                             // 靠近分幾級、抬高分幾級；左右各先看幾個五度
-const f64 XS[NX] = {0, 0.06, 0.18, 0.35, 0.55, 0.78, 1, 1.5, 2}, YS[NY] = {-1, 0, 0.12, 0.3, 0.6, 1};
+const f64 XS[NX] = {0, 0.06, 0.18, 0.35, 0.55, 0.78, 1, 1.5, 2}, YS[NY] = {-1, 0, 0.25, 0.5, 0.75, 1};
 static f64 smooth(f64 x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
 static u64 bit(int actor) { return (u64)1 << (actor & 63); }
 void Player::fresh() { if (cast && now == &pose && (t != poseT_ || cast != posed_)) { cast->stand((f32)t, pose); poseT_ = t; posed_ = cast; } }
