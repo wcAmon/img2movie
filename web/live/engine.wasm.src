@@ -31,9 +31,9 @@
 2121386828 1746 engine/live/walk.h
 2179265272 13290 engine/web/crate.cpp
 590535546 3747 engine/web/crate.h
-1286623280 11927 engine/web/gl.cpp
-1600653940 11092 engine/web/gl.h
-2734599338 16698 engine/web/main.cpp
+1278423893 12095 engine/web/gl.cpp
+1323569523 11653 engine/web/gl.h
+2489869082 16752 engine/web/main.cpp
 3945430938 5933 engine/web/mat.h
 2279387012 1909 engine/web/names.h
 833335145 3630 engine/web/pace.h
@@ -42,7 +42,7 @@
 3024147004 6609 engine/web/people.h
 457689591 27296 engine/web/player.cpp
 3916937263 8065 engine/web/player.h
-2502374428 43698 engine/web/render.cpp
+966388458 43898 engine/web/render.cpp
 3811226601 7829 engine/web/render.h
 2218379386 10841 engine/web/stage.cpp
 2952623884 3220 engine/web/stage.h
@@ -62,7 +62,7 @@
 3486965227 1001 web/live/glsl/envspec.glsl
 2654266405 3122 web/live/glsl/far.frag.glsl
 2485450728 840 web/live/glsl/fill.frag.glsl
-2098722166 2799 web/live/glsl/fog.frag.glsl
+1021097133 4670 web/live/glsl/fog.frag.glsl
 305106807 917 web/live/glsl/fogod.glsl
 3568453924 3934 web/live/glsl/frame.glsl
 2435348675 127 web/live/glsl/full.vert.glsl
@@ -88,7 +88,7 @@
 1612965399 2511 web/live/glsl/post.frag.glsl
 4129350665 536 web/live/glsl/probe.frag.glsl
 407282081 142 web/live/glsl/screen.glsl
-453433239 10412 web/live/glsl/shadow.glsl
+4133343090 11474 web/live/glsl/shadow.glsl
 597621124 202 web/live/glsl/skyl.glsl
 466289263 172 web/live/glsl/slab.frag.glsl
 4271436100 4079 web/live/glsl/solid.frag.glsl
@@ -101,6 +101,6 @@
 1190233613 2654 web/live/glsl/under.frag.glsl
 2692590270 318 web/live/glsl/up.frag.glsl
 2729234173 606 web/live/glsl/veil.frag.glsl
-1489880747 2230 web/live/glsl/volume.glsl
+463678807 2605 web/live/glsl/volume.glsl
 2511919248 233 web/live/glsl/who.frag.glsl
 1018259554 146 web/live/glsl/world.glsl
