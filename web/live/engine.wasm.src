@@ -38,7 +38,7 @@
 1232034894 1923 engine/web/names.h
 833335145 3630 engine/web/pace.h
 267020802 434 engine/web/page.h
-3463910100 16807 engine/web/people.cpp
+1730777580 16807 engine/web/people.cpp
 1447619234 6746 engine/web/people.h
 3561017313 60647 engine/web/player.cpp
 1065205885 13124 engine/web/player.h
@@ -50,7 +50,7 @@
 2115749132 2495 engine/web/things.h
 3462124176 1245 web/live/glsl/acc.frag.glsl
 1160014414 1441 web/live/glsl/ao.frag.glsl
-1887667301 4637 web/live/glsl/cast.frag.glsl
+1985409299 4701 web/live/glsl/cast.frag.glsl
 2510304855 5639 web/live/glsl/cast.vert.glsl
 3094765093 6221 web/live/glsl/castlit.glsl
 530827823 903 web/live/glsl/castz.frag.glsl

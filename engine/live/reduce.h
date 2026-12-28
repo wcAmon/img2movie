@@ -15,7 +15,7 @@ struct ReduceOpt {
     bool rim = false;                                                         // 場景用：內部的點可以收到邊緣的點上（邊緣不動），本來就細長的三角形只要沒有變得更扁也可以收。倒圓角的箱子是六張各自的網格在圓角中線相接，不這樣收不掉
     int nrm = -1;                                                             // 屬性裡從第幾個數開始是法線（三個）；有給的話，三角形不可以轉到和法線相反的那一面
 };
-// p、idx：網格；at：每個頂點 K 個數（已經乘上各自的重要性），會跟著算出收合後最好的值；tag：不一樣的不能收在一起；imp：每個頂點的重要性（空的＝都是 1）
+// p、idx：網格；at：每個頂點 K 個數（最多 32 個；已經乘上各自的重要性），會跟著算出收合後最好的值；tag：不一樣的不能收在一起；imp：每個頂點的重要性（空的＝都是 1）
 // hid：埋在土裡、石頭底下，從哪裡都看不到的頂點：那裡的破碎邊緣不必保護
 void reduceMesh(std::vector<Vec3>& p, std::vector<u32>& idx, std::vector<f32>& at, int K, std::vector<u32>& tag, const std::vector<f32>& imp, const ReduceOpt& o, const std::vector<u8>& hid = {});
 
