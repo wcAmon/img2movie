@@ -39,7 +39,7 @@ void one(Box& b, KeptCast& v) { auto& [C, mats, st] = v; auto& [part, hair, note
 
 // 影片檔的內容：數字照原本的每一個位元寫。名稱、備註、聲音、參考圖不影響光
 void exact(const Json& j, std::string& o) { switch (j.type) { case Json::Null: o += 'n'; break; case Json::Bool: o += j.b ? 't' : 'f'; break; case Json::Num: o += strf("%a", j.n); break; case Json::Str: o += strf("%zu\"", j.s.size()) + j.s; break; case Json::Arr: o += '['; for (auto& x : j.a) exact(x, o), o += ','; o += ']'; break; case Json::Obj: o += '{'; for (size_t i = 0; i < j.a.size(); i++) o += strf("%zu\"", j.k[i].size()) + j.k[i] + ':', exact(j.a[i], o), o += ','; o += '}'; break; } }
-std::string film(const Film& F) { std::string o = "影片檔 " + F.path + "\n"; for (size_t i = 0; i < F.doc.k.size(); i++) if (const std::string& k = F.doc.k[i]; k != "title" && k != "note" && k != "sound" && k != "reference") { o += k + '='; exact(F.doc.a[i], o); o += '\n'; } return o; }
+std::string film(const Film& F) { std::string o = "影片檔 " + F.path + "\n"; for (size_t i = 0; i < F.doc.k.size(); i++) if (const std::string& k = F.doc.k[i]; k != "title" && k != "note" && k != "sound" && k != "reference") { o += k + '='; exact(F.doc.a[i], o); o += '\n'; } for (auto& q : F.outer) o += "外面的檔案 " + q.first + ' ' + q.second + '\n'; return o; }
 // 這個程式：整個執行檔的內容，改了哪一行都不會拿到舊的（讀不到自己的話就每次都不一樣）；還有選顯示卡之類的環境變數
 std::string self() {
     static const std::string h = [] { const std::string p = exePath(), x = p.empty() ? "" : fileHash(p); std::vector<std::string> v; for (char** e = environ; e && *e; e++) if (!strncmp(*e, "I2M_", 4)) v.push_back(*e); std::sort(v.begin(), v.end()); std::string s = "程式 " + (x.empty() ? strf("%.0f", nowSec() * 1e6) : x) + "\n"; for (auto& q : v) s += q + "\n"; return s; }(); return h; }

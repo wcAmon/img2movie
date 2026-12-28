@@ -141,6 +141,8 @@ void Player::go(int m, bool hint) {                                          // 
     if (m != GO_FLY || mode != GO_FILM) cut = true; mode = m; let_ = 0; push_ = 0; haven_ = false; if (m == GO_ORBIT || m == GO_FOLLOW) settle(); if (hint) tell(m);      // SAY_WALK… 的次序和 GO_WALK… 一樣
 }
 void Player::pick(int i) { if (i < 0 || (size_t)i >= people.size()) return; who = i; fresh(); if (cast) me.head = target().yaw; cut = true; if (mode == GO_ORBIT || mode == GO_FOLLOW) settle(); }
+// 人還沒到就按了「繞著看」「跟著走」：看的是影片鏡頭前面四公尺那個空的地方。人到了就當成這時候才按，挑好第一眼；不然鏡頭一格跳好幾公尺，畫面還以為是同一個鏡頭（殘影、動態模糊拉成一片）
+void Player::meet(const LiveCast* c, const CastFrame* f) { cast = c; now = f; if (mode == GO_FILM) cut = true; else if (mode == GO_ORBIT || mode == GO_FOLLOW) { const int m = mode; mode = GO_ORBIT; go(m, false); } }
 void Player::tell(int what) { say = what; told_ = what ? at_ : 0; more_ |= PT_SAY; }
 
 // ── 手 ──
