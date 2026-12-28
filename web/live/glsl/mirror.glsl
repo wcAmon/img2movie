@@ -17,6 +17,8 @@ vec3 envCol(int k, vec3 d, float lod, float s) { vec3 x = envAx * s; lod += log2
 // 環境圖是站在別的地方畫的：從 P 沿著 R 走，走到比圖上記的還遠的地方，就是打到了，或是走到某個東西後面去了。深度接得起來才是打到。a：可信幾成
 // 圖上記的是「1／距離」：平面在圖上才會是直的，地平線附近也插得準；天空是 0
 float envInv(int k, vec3 X) { return envTap(k, X, 0.0).a; }
+// 圖就站在旁邊、東西在很遠的地方（far > 1）：樹葉、欄杆一格裡有打到也有穿過去，照原來的格子找，車頂上的樹會碎成一塊一塊。位置差一點方向幾乎一樣，所以拿糊一點的深度找，也不必管是不是剛好在邊上
+float envFar(int k, vec3 X, float far) { return envTap(k, X, clamp(log2(far) * 2.0, 0.0, 3.0)).a; }
 bool envEdge(int k, vec3 d, float r) {                                        // 剛好在某個東西的邊上：那裡的深度是兩邊混出來的，不是真的表面
     vec2 q = (octEnc(d) / EB * 0.5 + 0.5) * float(textureSize(tEnv, 0).x) - 0.5; ivec2 b = ivec2(floor(q)), m = textureSize(tEnv, 0).xy - 1; vec4 v; for (int i = 0; i < 4; i++) v[i] = texelFetch(tEnv, ivec3(clamp(b + ivec2(i & 1, i >> 1), ivec2(0), m), k), 0).a;
     float lo = min(min(v.x, v.y), min(v.z, v.w)), hi = max(max(v.x, v.y), max(v.z, v.w)); if (hi > lo * 1.5 + 0.03) return true;
@@ -34,14 +36,14 @@ vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    /
 float envLess = 0.0;                                                          // 這個地方圍起來幾成。看不到這裡的環境圖（站在巷子外、屋簷外畫的）多半說那個方向是天空：比自己這裡烘好的光亮一倍以上就不信，改用四周的東西（envIn.rgb，不含天空）。沒有亮那麼多就照圖，不然鉻球上的倒影會糊成一片米色
 float envJit = 0.0;                                                           // 查環境圖時，出發點左右晃多寬（公尺）。門開著，門外的環境圖只看得到門廳的一塊，那一塊的邊沿著圖上一格一格的輪廓走，像鋸齒；晃一晃再平均就是柔的。只是平移，遠處的倒影不會糊
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
-    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, q0 = l0 * envInv(k, x / max(l0, 1e-3)), sure = q0 > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true, beg = sure == 1.0;      // was：在什麼東西後面，或是還沒離開出發的那個表面（beg）
+    vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), near = 1.0 / (6.0 * l0 + 4.0), out1 = envIn.w < 0.0 ? 1.0 : envOut, q0 = l0 * envInv(k, x / max(l0, 1e-3)), sure = q0 > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true, beg = sure == 1.0;      // was：在什麼東西後面，或是還沒離開出發的那個表面（beg）
     float e0 = max(q0 - 1.0, 0.0) * l0;                                       // 出發的地方和圖上差多少（公尺）：貼著它走的時候，要比它再深才算撞到東西
     for (int i = 1; i <= ENVN; i++) {
-        float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envInv(k, X / r); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r), thru = beg && (q - 1.0) * r > e0 + 0.02 * r + 0.015;      // q > 1：比圖上記的遠。thru：還貼著出發的表面就到了別的東西後面（牆角：貼著這面牆照出去，馬上碰到另一面）。中間也撞到了，不然會一路穿過去，照出牆後面的天空
+        float u = float(i) / float(ENVN), t = 50.0 * u * u * u, r; X = x + R * t; r = length(X); float q = r * envFar(k, X / r, r * near); bool in1 = q > (was ? 0.97 - 0.03 / r : 1.02 + 0.015 / r), thru = beg && (q - 1.0) * r > e0 + 0.02 * r + 0.015;      // q > 1：比圖上記的遠。thru：還貼著出發的表面就到了別的東西後面（牆角：貼著這面牆照出去，馬上碰到另一面）。中間也撞到了，不然會一路穿過去，照出牆後面的天空
         if (in1 && (thru || !was)) { float g = thru ? e0 : 0.0;      // 斜斜地看過去的牆，位置差一點深度就差很多：折半要夠多次，不然撞到了也會當成接不起來
-            float lo = a, hi = t; for (int j = 0; j < 8; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if ((r * envInv(k, X / r) - 1.0) * r > g + 0.02 * r + 0.015) hi = m; else lo = m; }
-            X = x + R * hi; r = length(X); float e = (r * envInv(k, X / r) - 1.0) * r - g; if (e < 0.04 + 0.05 * r + 2.0 * (hi - lo) && !envEdge(k, X / r, r)) {      // 要走到比那一面深一截才算撞到，所以這裡已經過頭了（離圖八公尺就多 17 公分，照到的會是旁邊的窗）：往回看一點，照深度變的快慢退回剛碰到的地方
-                float h = min(0.06 * r + 0.045, hi), r2 = length(X -= R * h); hi -= clamp(e * h / max(1e-4, e + g - (r2 * envInv(k, X / r2) - 1.0) * r2), 0.0, 2.0 * h); X = x + R * max(hi, 0.0); r = length(X); return vec4(envCol(k, X / r, lod, clamp(hi / r, 0.02, 1.0)), sure);
+            float lo = a, hi = t; for (int j = 0; j < 8; j++) { float m = 0.5 * (lo + hi); X = x + R * m; r = length(X); if ((r * envFar(k, X / r, r * near) - 1.0) * r > g + 0.02 * r + 0.015) hi = m; else lo = m; }
+            X = x + R * hi; r = length(X); float e = (r * envFar(k, X / r, r * near) - 1.0) * r - g; if (e < 0.04 + 0.05 * r + 2.0 * (hi - lo) && (r > 14.0 && r * near > 1.0 || !envEdge(k, X / r, r))) {      // 要走到比那一面深一截才算撞到，所以這裡已經過頭了（離圖八公尺就多 17 公分，照到的會是旁邊的窗）：往回看一點，照深度變的快慢退回剛碰到的地方
+                float h = min(0.06 * r + 0.045, hi), r2 = length(X -= R * h); hi -= clamp(e * h / max(1e-4, e + g - (r2 * envFar(k, X / r2, r2 * near) - 1.0) * r2), 0.0, 2.0 * h); X = x + R * max(hi, 0.0); r = length(X); return vec4(envCol(k, X / r, lod, clamp(hi / r, 0.02, 1.0)), sure);
             } sure *= 0.4 * out1; if (sure < 0.004) return vec4(0.0);
         }
         beg = beg && in1 && !thru; was = in1; a = t;

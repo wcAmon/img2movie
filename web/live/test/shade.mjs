@@ -1,4 +1,4 @@
-// 近處的影子、暗處、斜著看的反光和遠處的房子，十五個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
+// 近處的影子、暗處、斜著看的反光和遠處的房子，十六個小場景，每一個都是以前瀏覽器裡看起來不對、影片裡是對的：
 //   藤：牆上爬著藤，十公尺外又有幾根桿子。葉子離牆才幾公分，影子要清楚；以前和桿子的距離混在一起平均，葉子的影子就糊到看不見，藤像畫在牆上的。藤莖和枯黃的葉子本來就暗，不算在牆裡；畫面底下四分之一是一大叢葉子，中間都是暗縫，也不算。
 //   柱：牆前面三十公分一根柱子，十公尺外一排桿子。影子圖一格只記得最靠近太陽的那一層，
 //       桿子蓋住柱子的地方看不到柱子；柱子的影子還是要從頭到尾一樣暗，不能裂開。
@@ -16,6 +16,7 @@
 //       只看扇形的邊：烘好的反彈光沒有把會動的門算進去，門外的地整片還是比影片亮，那是另外一件事。
 //   洞：把鏡頭放進一塊石頭裡面。看到的都是石頭的背面，裡面沒有光；以前畫成外面曬到太陽的樣子（遺跡的牆頂缺了一塊，從下面看是一條亮綠色的縫）。
 //   隔：深藍色的玻璃後面還有一片透明的玻璃，斜斜照出一道白牆。那道反光也要穿過藍玻璃；以前反光都是最後才加上去，隔著門看，爆米花機是一個發亮的橘色盒子。
+//   頂：平平的亮漆車頂，照出二十幾公尺外的一片樹葉。影片是平順的；以前環境圖上一格一格不是打到葉子就是穿過去，車頂上的樹碎成一塊一塊。
 //   遠：三百公尺外的三棟樓（後面還有一道更遠的牆）要看得到，邊走邊看也不能閃；以前一百六十公尺外就切掉了。
 //   node web/live/test/shade.mjs img2movie執行檔 [chromium|webkit …]      沒寫就是兩種瀏覽器都試，每一種都看高、省兩種畫質；環境變數 ONLY=縫,斜 只試這幾個
 // 需要 Playwright（npm i playwright && npx playwright install chromium webkit）；裝在別的資料夾就用環境變數 PLAYWRIGHT_DIR 指過去。截圖放 SHOTS 指的資料夾（沒設就不存）。
@@ -28,6 +29,7 @@ const mid = (a) => [...a].sort((x, y) => x - y)[a.length >> 1], avg = (a) => a.r
 const base = { size: [W, H], fps: 24, duration: 1, sky: { azimuth: 205, elevation: 35 }, ground: { size: 90, noise: 0, hillHeight: 0, material: "concrete" } }, shot = (at, look, fov) => [{ name: "a", from: 0, to: 1, at, look, fov, exposure: 1 }], sun = [-0.346, 0.574, 0.742], corners = [[-32, -32], [32, -32], [-32, 32], [32, 32]].map(([x, z]) => ({ model: "樁", at: [x, 0, z] }));      // 四個角落的樁把影子圖撐到六十五公尺寬，和大場景一樣一格快兩公分（省的畫質三公分）。影子圖只框走得到的範圍外十六公尺，所以「藤」「柱」走得到的範圍也要開大；以前沒開大，樁沒算進去，一格只有兩公釐
 const cloudy = { azimuth: 205, elevation: 35, sunPower: 0, skyPower: 5 }, L = (e) => 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2], hue = (a) => [0, 1, 2].map((k) => avg(a.map((e) => e[k]))), row = (ys, xs, f) => ys.flatMap((y) => xs.map((x) => f(x, y)));
 const XS = [-4.5, -3, -1.5, 0, 1.5, 3, 4.5], ring = []; for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ring.push([0.195 * Math.cos(a), 0.195 * Math.sin(a)]); }
+let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647, leaves = []; for (let i = 0; i < 1500; i++) leaves.push(box([0.3, 0.3, 0.03], [(rand() - 0.5) * 26, 2 + rand() * 14, -20 - rand() * 6]));      // 二十幾公尺外的一片樹葉，每片 30 公分：環境圖一格約一度，一格裡有葉子也有天空
 const worlds = [
   { id: "藤", film: { ...base, materials: { 牆面: paint("#cfcac2"), 葉: { from: "ivy", color: "#48702f", color2: "#7c9c48" } }, models: { 牆: solid("牆面", box([6, 3, 0.3], [0, 1.5, 0])), 樁: solid("牆面", box([0.2, 0.6, 0.2], [0, 0.3, 0])), 桿: solid("牆面", ...[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((k) => box([7, 0.05, 0.05], [0, k * 0.4, 0]))) },
       place: [{ id: "牆", model: "牆", at: [0, 0, 0] }, ...corners, { model: "桿", at: sun.map((v, i) => v * 10 + [0, 1.4, 0.15][i]) }, { model: { make: "ivy", on: ["牆"], seed: 11, leafSize: 0.08, density: 1, leaf: "葉", strands: [{ at: [0, 0.2, 0.16], box: [2.5, 0.1, 0.02], count: 16, length: 2.4, toward: [0, 1, 0], wander: 0.6 }] } }], explore: { area: [-24, 0.6, 24, 30] }, shots: shot([0.4, 1.5, 1.8], [0, 1.4, 0], 45) },
@@ -69,6 +71,8 @@ const worlds = [
   { id: "隔", film: { ...base, sky: cloudy, materials: { 白: paint("#f0f0f0"), 黑: { from: "paint", color: "#060606", rough: 0.95 }, 藍: { from: "glass", color: "#75a0df", rough: 0.02 }, 清: { from: "glass", color: "#eef3f1", rough: 0.02 } }, models: { 門: solid("藍", box([3, 3, 0.02], [0, 1.5, 0])), 櫃: solid("清", box([0.02, 2, 1.8], [0, 1.5, 0])), 後: solid("黑", box([9, 6, 0.2], [-1, 3, -7]), box([14, 8, 0.2], [0, 4, 7])), 旁: solid("白", box([0.2, 5, 5.5], [3.6, 2.5, -3.6])) },
       place: [{ model: "門", at: [0, 0, 0] }, { model: "櫃", at: [0, 0, -2], turn: -25 }, { model: "後", at: [0, 0, 0] }, { model: "旁", at: [0, 0, 0] }], explore: { area: [-4, -6, 4, 6] }, shots: shot([0, 1.5, 4], [0, 1.5, 0], 40) }, rgb: true, pts: row([1.2, 1.5, 1.8], [-0.3, 0, 0.3], (x, y) => [x * 0.423, y, -2 - x * 0.906]),
     judge(v) { const [r, g, b] = hue(v), say = `後面那片玻璃的反光 紅 ${r.toFixed(0)} 綠 ${g.toFixed(0)} 藍 ${b.toFixed(0)}`; return [b < 40 ? "後面那片玻璃沒有反光" : r > 0.6 * b ? "後面那片玻璃的反光沒有穿過前面藍色的那一片" : "", say]; } },
+  { id: "頂", film: { ...base, sky: cloudy, materials: { 漆: { from: "paint", color: "#1f6fb5", rough: 0.12 }, 葉: paint("#1c2a10") }, models: { 車頂: solid("漆", box([3, 0.08, 2.4], [0, 1.2, 0])), 樹: solid("葉", ...leaves) }, place: [{ model: "車頂", at: [0, 0, 0] }, { model: "樹", at: [0, 0, 0] }], explore: { area: [-3, -3, 3, 3] }, shots: shot([0, 1.6, 1.3], [0, 1.25, 0], 36) },
+    judge(px) { const at = (x, y) => { const k = (y * W + x) * 4; return L([px[k], px[k + 1], px[k + 2]]); }; let far = 0, n = 0, m = 0; for (let y = 300; y < 470; y++) for (let x = 250; x < 1000; x++) { const v = at(x, y); m += v; far += (Math.abs(v - at(x + 1, y)) > 3) + (Math.abs(v - at(x, y + 1)) > 3); n++; } far *= 50 / n; m /= n; return [far > 7 ? "車頂上的樹碎成一塊一塊" : m < 85 ? "車頂沒有照出天空" : "", `車頂上相鄰兩點差超過 3 的有 ${far.toFixed(1)} %（影片 0.3），平均 ${m.toFixed(0)}（影片 115）`]; } },
   { id: "遠", film: { ...base, materials: { 紅: paint("#d02020"), 灰: paint("#8a8a8a") }, models: { 紅樓: solid("紅", box([8, 8, 8], [0, 16, 0])), 灰牆: solid("灰", box([120, 40, 1], [0, 20, 0])) }, place: [{ model: "灰牆", at: [0, 0, -420] }, ...[-20, 0, 20].map((x) => ({ model: "紅樓", at: [x, 0, -300] }))], explore: { area: [-3, -3, 3, 3] }, shots: [{ name: "a", from: 0, to: 1, fov: 12, exposure: 1, keys: [{ t: 0, at: [-0.6, 1.6, 0], look: [-0.6, 16, -300] }, { t: 1, at: [0.6, 1.6, 0], look: [0.6, 16, -300] }] }] }, rgb: true, move: true, pts: [[-20, 16, -296], [0, 16, -296], [20, 16, -296]], judge(v, q, on) { const n = v.filter((e) => e[0] > e[2] * 1.3).length, m = on.filter((e) => e[0] > e[2] * 1.3).length; return [n < 3 ? "三百公尺外的樓不見了" : m < on.length ? "邊走邊看，遠處的樓會閃" : "", `三棟紅樓看得到 ${n} 棟（${v[0].join("、")}）；走動的 ${on.length} 格裡 ${m} 格看得到`]; } }];
 if (only.length) worlds.splice(0, worlds.length, ...worlds.filter((w) => only.includes(w.id)));
 for (const w of worlds) { const f = path.join(dir, "f.json"); fs.writeFileSync(f, JSON.stringify({ title: w.id, actors: [], place: [], ...w.film })); execFileSync(exe, ["pack", f, "--quick", "--out", path.join(dir, w.id)], { stdio: ["ignore", "ignore", "pipe"] }); }
