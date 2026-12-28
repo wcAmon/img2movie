@@ -25,7 +25,7 @@ async function start(mod, sock = null) {
 function packer(X) {
   return {
     take(kind, index, b) { let ok = 0; try { const p = X.alloc(b.byteLength); if (p) { new Uint8Array(X.memory.buffer).set(new Uint8Array(b), p); ok = X.pk_take(kind, index, p, b.byteLength); X.release(p); } } catch (e) { console.error(e); } if (!ok) throw new Error(`第 ${kind}-${index} 包解不開`); return 1; },
-    build(way) { try { const p = X.pk_build(way); return X.memory.buffer.slice(p, p + X.pk_size()); } catch (e) { console.error(e); throw new Error("這個場景太大，瀏覽器的記憶體放不下，或是內容壞了"); } },
+    build(way) { try { const p = X.pk_build(way), n = X.pk_size(); if (!n) throw new Error("擺的東西太多，引擎不排"); return X.memory.buffer.slice(p, p + n); } catch (e) { console.error(e); throw new Error("這個場景太大，瀏覽器的記憶體放不下，或是內容壞了"); } },
   };
 }
 async function backstage(mod) {                                               // 開不了背景執行緒（有些內嵌的頁面不准）就在原地做，只是解開的時候畫面會頓
