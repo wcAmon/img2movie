@@ -136,7 +136,7 @@ void Renderer::lampCast() {                                                  // 
     struct Top { int i; f64 d, s; }; std::vector<Top> top; for (size_t i = 0; i < on_.size(); i++) { const f64 d = len(c - on_[i].pos), s = on_[i].e / (d * d); if (d > rad * 1.06 && s > 2e-3) top.push_back({(int)i, d, s}); } std::stable_sort(top.begin(), top.end(), [](const Top& x, const Top& y) { return x.s > y.s; }); if (top.size() > 3) top.resize(3);      // 燈在人群中間的那種，框不起來：沒有人影
     for (size_t j = 0; j < top.size(); j++) {
         const Top& x = top[j]; const D3 at = on_[(size_t)x.i].pos, F = norm(c - at), R = sideOf(F), Up = cross(R, F); const f64 half = asin(rad / x.d), near = fmax(0.05, x.d - rad * 1.1), far = x.d + rad * 1.2 + 1; const M4 M = to01(mul(persp(2 * half, 1, near, far), viewOf(at, R, Up, F))); put(L_.cast[j], M); put(L_.range[j], x.i, near, far, 1 / tan(half));
-        put(D_.castVP, M); put(D_.sun, -F, 0.01); send(); to(lampZ_[j]); state(ST_DEPTH | ST_WRITE | ST_OFFSET); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run& r) { return r.kind < 18 ? castS_ : nullptr; }); if (!K->hairs.empty()) { state(ST_DEPTH | ST_WRITE); K->shade(hairS_, Q.hairS >> 1, 3 * rad / Q.lamp); }
+        put(D_.castVP, M); put(D_.sun, -F, 0.01); send(); to(lampZ_[j]); state(ST_DEPTH | ST_WRITE | ST_OFFSET); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run& r) { return r.kind < 18 ? castS_ : nullptr; }); if (!K->hairs.empty()) { state(ST_DEPTH | ST_WRITE); K->shade(hairS_, Q.hairS >> (top.size() > 2 ? 3 : 1), 3 * rad / Q.lamp); }      // 三盞都要的時候，頭髮只畫四分之一、每根畫粗四倍：影子一樣密，省下來的剛好夠第三盞用
     }
     if (!top.empty()) { D_ = keep; send(); }
 }
