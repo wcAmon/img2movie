@@ -48,7 +48,15 @@ let bad = 0; for (const file of files) {
   let slid = 0, close = 99; for (let w = 0; w < folk; w++) {
     const spot = (t, far, turn) => { X.play(0); X.go(0); run(1); X.seek(t); X.go(ORBIT); X.pick(w); run(2); const m = new Float64Array(X.memory.buffer, X.me(), 21); m[DIST] = far; if (turn !== undefined) m[TURN] = turn; run(50); }, track = (n, px) => { let from = eye(); for (let i = 0; i < n; i++) { if (px) X.look(px, 0, 1); run(1); const e = eye(); if (!black()) { slid = Math.max(slid, Math.hypot(e[0] - from[0], e[1] - from[1], e[2] - from[2])); cross(from, e); } from = e; close = Math.min(close, me()[DIST] * me()[PULL]); } };
     spot(1, 9); track(150, -7); for (const deg of [-135, 45]) { spot(M.seconds - 0.3, 14, deg * Math.PI / 180); X.play(1); track(45); }
-  } if (slid > 0.6) no(`拉遠了繞著看，鏡頭一格跳了 ${slid.toFixed(2)} 公尺`); if (walled) no(`繞著看時鏡頭有 ${walled} 格穿過牆（一共 ${steps} 格）`);
+  } if (slid > 0.6) no(`拉遠了繞著看，鏡頭一格跳了 ${slid.toFixed(2)} 公尺`);
+
+  // 像訪客一樣按著一直拖，慢的（一格 2、5 點）、快的（13 點），近中遠、左右兩邊各一整圈：鏡頭最多停半秒，不然就要換到另一邊。一半的圈每格多讀一次鏡頭（檢查工具都這樣讀）：讀了不能影響它。只算鏡頭、不畫
+  let laps = 0, held = 0, leap = 0, turnAt = ""; const think = (n) => { for (let i = 0; i < n; i++) { t += 16.7; if (X.think) X.think(t); else X.frame(t); } }, set = (k, v) => { new Float64Array(X.memory.buffer, X.me(), 21)[k] = v; }, NEAR = [0, 6, 9, 11]; for (let w = 0; w < folk; w++) for (const mode of [ORBIT, ORBIT + 1]) {
+    X.play(0); X.go(0); X.seek(Math.min(1, M.seconds / 2)); run(2); for (const far of mode === ORBIT ? NEAR : [8]) for (const dir of [1, -1]) for (const px of mode === ORBIT ? [2, 5, 13] : [5]) {
+      X.go(0); think(1); X.go(mode); X.pick(w); think(30); if (far) set(DIST, far); think(30); let x = 0, down = false, still = 0, from = eye(); const id = 100 + laps++;
+      for (let i = 0, n = Math.ceil(385 / 180 * Math.PI / 0.006 / px); i < n; i++) { if (!down) { x = dir > 0 ? 1000 : 250; X.down(id, x, 300, 1, 0, 0, 0); down = true; } x -= px * dir; X.drag(id, x, 300); if (x < 250 || x > 1000) { X.up(id, 0, 0, 0); down = false; } think(1); if (laps & 1) X.camera(0); const e = eye(), d = Math.hypot(e[0] - from[0], e[1] - from[1], e[2] - from[2]); if (black()) still = 0; else { still = d < 1e-3 ? still + 1 : 0; leap = Math.max(leap, d); cross(from, e); } if (still > held) { held = still; turnAt = `第 ${w + 1} 個人、${far || "原本的"} 公尺、往${dir > 0 ? "左" : "右"}、一格 ${px} 點`; } from = e; } if (down) X.up(id, 0, 0, 0);
+    }
+  } if (held > 30) no(`手一直在拖，鏡頭停了 ${held} 格（${turnAt}）`); if (leap > 0.46) no(`拖著繞，鏡頭一格跳了 ${leap.toFixed(2)} 公尺`); if (walled) no(`繞著看時鏡頭有 ${walled} 格穿過牆（一共 ${steps} 格）`); if (laps) told.push(`按著拖 ${laps} 圈，最長停 ${held} 格，一格最多移 ${leap.toFixed(2)}`);
 
   if (wrong.size) bad++; console.log(`${wrong.size ? "✗" : "✓"} ${A.title || A.id}：走最遠 ${far.toFixed(1)} 公尺，一格最多 ${step.toFixed(3)}，眼睛一格最多上下 ${bob.toFixed(3)}；飛一秒 ${went.toFixed(1)}，上升到 ${u[1].toFixed(1)}，下降到 ${d[1].toFixed(2)}${folk ? `；${folk} 個人，拖一圈多最少轉 ${turned.toFixed(0)} 度，遠近高低一格最多變 ${jump.toFixed(2)} 公尺，人的大小一格最多變 ${((Math.exp(zoom) - 1) * 100).toFixed(0)}%，拉到 9、14 公尺一格最多移 ${slid.toFixed(2)}、最近 ${close.toFixed(1)}` : ""}${told.length ? "；" + told.join("；") : ""}${wrong.size ? "　" + [...wrong].join("；") : ""}`);
 } console.log(bad ? `${bad} 個場景有問題` : "✓ 全部通過"); process.exit(bad ? 1 : 0);
