@@ -52,7 +52,7 @@ void reduceMesh(std::vector<Vec3>& P, std::vector<u32>& idx, std::vector<f32>& a
     auto fold = [&](const f64* q, f64* r) { for (int j = 0; j < 10; j++) r[j] = q[j]; const f64 iw = q[10] > 0 ? 1 / q[10] : 0; for (size_t j = 0; j < KK; j++) { const f64 *z = q + 11 + 4 * j, x = z[0] * iw, y = z[1] * iw, c = z[2] * iw, d = z[3] * iw; r[0] -= x * z[0]; r[1] -= x * z[1]; r[2] -= x * z[2]; r[3] -= y * z[1]; r[4] -= y * z[2]; r[5] -= c * z[2]; r[6] -= x * z[3]; r[7] -= y * z[3]; r[8] -= c * z[3]; r[9] -= d * z[3]; } };
     auto errAt = [](const f64* r, D3 p) { return r[0] * p.x * p.x + 2 * r[1] * p.x * p.y + 2 * r[2] * p.x * p.z + r[3] * p.y * p.y + 2 * r[4] * p.y * p.z + r[5] * p.z * p.z + 2 * (r[6] * p.x + r[7] * p.y + r[8] * p.z) + r[9]; };
     auto cost = [&](u32 a, u32 b, D3& p) -> f32 {
-        f64 q[11 + 4 * 24], r[10]; const f64 *qa = &Q[a * S], *qb = &Q[b * S]; for (size_t j = 0; j < S; j++) q[j] = qa[j] + qb[j]; fold(q, r);
+        f64 q[11 + 4 * 32], r[10]; const f64 *qa = &Q[a * S], *qb = &Q[b * S]; for (size_t j = 0; j < S; j++) q[j] = qa[j] + qb[j]; fold(q, r);
         const D3 pa = V[a].p, pb = V[b].p, mid = (pa + pb) * 0.5; const f64 base = V[a].err + V[b].err; f64 best = 1e300;
         auto tryP = [&](D3 x) { const f64 e = errAt(r, x); if (e < best) { best = e; p = x; } };
         const f64 c0 = r[3] * r[5] - r[4] * r[4], c1 = r[2] * r[4] - r[1] * r[5], c2 = r[1] * r[4] - r[2] * r[3], det = r[0] * c0 + r[1] * c1 + r[2] * c2, tr = r[0] + r[3] + r[5];
