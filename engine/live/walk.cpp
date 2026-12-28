@@ -39,8 +39,13 @@ Vec3 WalkMap::move(Vec3 p, f32 dx, f32 dz) const {
     }
     return p;
 }
-Vec3 WalkMap::near(Vec3 p) const {
-    f32 best = 1e30f; Vec3 r = p; for (int k = 0; k < nz; k++) for (int i = 0; i < nx; i++) { const size_t a = (size_t)k * (size_t)nx + (size_t)i; for (u32 e = at[a]; e < at[a + 1]; e++) { const Vec3 q(x + (f32)i * step, h[e], z + (f32)k * step); const f32 d = sq(q.x - p.x) + sq(q.z - p.z) + sq(mmax(0.0f, fabsf(q.y - p.y) - 0.3f)) * 0.5f; if (d < best) { best = d; r = q; } } } return r;
+Vec3 WalkMap::near(Vec3 p, const std::vector<u8>* ok) const {
+    f32 best = 1e30f; Vec3 r = p; for (int k = 0; k < nz; k++) for (int i = 0; i < nx; i++) { const size_t a = (size_t)k * (size_t)nx + (size_t)i; for (u32 e = at[a]; e < at[a + 1]; e++) { if (ok && !(*ok)[e]) continue; const Vec3 q(x + (f32)i * step, h[e], z + (f32)k * step); const f32 d = sq(q.x - p.x) + sq(q.z - p.z) + sq(mmax(0.0f, fabsf(q.y - p.y) - 0.3f)) * 0.5f; if (d < best) { best = d; r = q; } } } return r;
+}
+std::vector<u8> WalkMap::mainland() const {
+    std::vector<u32> of(h.size(), 0), size{0}, todo; std::vector<u32> cell(h.size()); for (size_t c = 0; c + 1 < at.size(); c++) for (u32 e = at[c]; e < at[c + 1]; e++) cell[e] = (u32)c;      // of：每一層屬於第幾塊
+    for (u32 s = 0; s < h.size(); s++) if (!of[s]) { const u32 id = (u32)size.size(); size.push_back(0); of[s] = id; todo.push_back(s); while (!todo.empty()) { const u32 a = todo.back(); todo.pop_back(); size[id]++; const int i = (int)(cell[a] % (u32)nx), k = (int)(cell[a] / (u32)nx); for (int d = 0; d < 4; d++) { const int u = i + (d == 0) - (d == 1), v = k + (d == 2) - (d == 3); if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const size_t c = (size_t)v * (size_t)nx + (size_t)u; for (u32 e = at[c]; e < at[c + 1]; e++) if (!of[e] && fabsf(h[e] - h[a]) <= UP) { of[e] = id; todo.push_back(e); } } } }
+    const u32 top = *std::max_element(size.begin(), size.end()); std::vector<u8> o(h.size()); for (size_t e = 0; e < h.size(); e++) o[e] = size[of[e]] * 8 >= top; return o;
 }
 
 WalkMap walkMap(const Bvh& B, const Box3& area, const std::vector<Vec3>& from, const WalkOpt& o) {

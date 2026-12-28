@@ -39,6 +39,7 @@ f64 Player::lit(const Cam& c) const {                                       // �
 // 讓多少寫成一個數 q：0 是他要的樣子，1 是拉到最近，2 是抬到最高。每五度量一次最少要讓多少（need），兩邊的角度提早開始讓（ease），所以一直拖過去是一條平滑的路，不會忽然跳
 const f64 TOP = 1.4, STEP = 5 * RAD, SLOPE = 1.9;                             // 最高抬到幾度（弧度）；隔多少量一次；轉一弧度最多換多少 q
 static f64 smooth(f64 x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+static u64 bit(int actor) { return (u64)1 << (actor & 63); }
 void Player::fresh() { if (cast && now == &pose && (t != poseT_ || cast != posed_)) { cast->stand((f32)t, pose); poseT_ = t; posed_ = cast; } }
 void Player::lumps() {                                                        // 每個角色一塊一塊佔多大（只算一次）；bulk_：從中間往旁邊最長多長
     if (!cast || lumped_ == cast) return; lumped_ = cast; lump_ = lumpsOf(*cast); bulk_.assign(cast->actors.size(), 0); for (size_t a = 0; a < bulk_.size(); a++) { Box3 b; for (auto& q : lump_) if (q.actor == (int)a) { b.add(q.lo); b.add(q.hi); } if (b.valid()) bulk_[a] = 0.5 * sqrt((f64)sq(b.hi.x - b.lo.x) + (f64)sq(b.hi.z - b.lo.z)); }
@@ -46,11 +47,15 @@ void Player::lumps() {                                                        //
 Player::Near Player::block(const Lump& q, const Mat34& M) { Near n; n.mid = D3(M.pt((q.lo + q.hi) * 0.5f)); n.at = D3(M.col(3)); n.lo = D3(q.lo); n.has = q.has; n.r = 0; n.actor = q.actor; for (int k = 0; k < 3; k++) { const D3 a(M.col(k)); const f64 s = fmax(dot(a, a), 1e-12); n.ax[k] = a * (1 / s); n.w[k] = fmax(q.hi[k] - q.lo[k], 1e-4); n.r += s * n.w[k] * n.w[k] / 4; } n.r = sqrt(n.r); return n; }
 void Player::crowd(const Target& g) {
     near_.clear(); own_.clear(); if (!cast || !g.on) return; const int own = people[(size_t)who].i;
-    for (size_t b = 0; b < lump_.size() && b < now->bone.size(); b++) { const Lump& q = lump_[b]; if (q.actor < 0) continue; const Mat34& M = now->bone[b]; const Near n = block(q, M); if (q.actor == own) own_.push_back(n); else if (len(n.mid - g.at) < fmax(me.dist, g.snug) + n.r + 0.6) near_.push_back(n); }
+    for (size_t b = 0; b < lump_.size() && b < now->bone.size(); b++) { const Lump& q = lump_[b]; if (q.actor < 0) continue; const Mat34& M = now->bone[b]; const Near n = block(q, M); if (q.actor == own) own_.push_back(n); else if (len(n.mid - g.at) < fmax(me.dist, g.snug) + n.r + 0.6) { near_.push_back(n); near_.back().still = !(away_ & bit(q.actor)); } }
+}
+void Player::drift() {
+    if (cut || !play || !cast || trail_.size() != now->root.size()) { away_ = 0; trail_.clear(); if (play && cast) for (auto& r : now->root) trail_.push_back(D3(r.p)); trailT_ = t; return; }
+    const f64 d = t - trailT_; if (fabs(d) < 0.15) return; const size_t own = (size_t)people[(size_t)who].i; const D3 o = D3(now->root[own].p) - trail_[own]; away_ = 0; for (size_t a = 0; a < trail_.size(); a++) { const D3 r(now->root[a].p); if (fabs(d) < 0.5 && len(r - trail_[a] - o) > 0.35 * fabs(d)) away_ |= bit((int)a); } for (size_t a = 0; a < trail_.size(); a++) trail_[a] = D3(now->root[a].p); trailT_ = t;
 }
 static D3 inside_(const D3& at, const D3* ax, const D3& lo, const f64* w, D3 q) { const D3 x = q - at; D3 o; for (int k = 0; k < 3; k++) o[k] = (dot(x, ax[k]) - lo[k]) / w[k] * 4; return o; }      // 世界 → 這一塊的第幾小格
-bool Player::touches(const std::vector<Near>& v, D3 p, f64 r) {               // 這一點離誰的表面不到 r 公尺
-    for (const Near& n : v) { if (len(p - n.mid) > n.r + r) continue; const D3 e = inside_(n.at, n.ax, n.lo, n.w, p); f64 s = 0; D3 far; for (int k = 0; k < 3; k++) { const f64 l = n.w[k] / 4 / sqrt(fmax(dot(n.ax[k], n.ax[k]), 1e-12)); far[k] = l; const f64 o = fmax(0, fmax(-e[k], e[k] - 4)) * l; s += o * o; } if (s < r * r) for (int c = 0; c < 64; c++) if (n.has >> c & 1) { const f64 g[3] = {(f64)(c & 3), (f64)(c >> 2 & 3), (f64)(c >> 4)}; f64 t = 0; for (int k = 0; k < 3; k++) { const f64 o = fmax(0, fmax(g[k] - e[k], e[k] - g[k] - 1)) * far[k]; t += o * o; } if (t < r * r) return true; } }
+bool Player::touches(const std::vector<Near>& v, D3 p, f64 r, bool all) {               // 這一點離誰的表面不到 r 公尺
+    for (const Near& n : v) { if ((!all && !n.still) || len(p - n.mid) > n.r + r) continue; const D3 e = inside_(n.at, n.ax, n.lo, n.w, p); f64 s = 0; D3 far; for (int k = 0; k < 3; k++) { const f64 l = n.w[k] / 4 / sqrt(fmax(dot(n.ax[k], n.ax[k]), 1e-12)); far[k] = l; const f64 o = fmax(0, fmax(-e[k], e[k] - 4)) * l; s += o * o; } if (s < r * r) for (int c = 0; c < 64; c++) if (n.has >> c & 1) { const f64 g[3] = {(f64)(c & 3), (f64)(c >> 2 & 3), (f64)(c >> 4)}; f64 t = 0; for (int k = 0; k < 3; k++) { const f64 o = fmax(0, fmax(g[k] - e[k], e[k] - g[k] - 1)) * far[k]; t += o * o; } if (t < r * r) return true; } }
     return false;
 }
 // 旁邊的人、馬、車也會擋住他：剛開始看的那一眼要避開（all）；之後擋住超過一秒，角度又不是自己拖的，就慢慢轉到看得到的地方
@@ -65,18 +70,18 @@ bool Player::masked(const Target& g, D3 p, bool all) const {                  //
 D3 Player::perch(const Target& g, f64 a, f64 q, D3* aim) const {              // 從 a 這個方向看、讓了 q：鏡頭站哪裡、看著哪裡。遠的時候看全身，近了就看頭和肩膀
     const f64 far = fmax(me.dist, g.least), near = fmin(far, g.snug), f = q > 1 ? mix(me.tilt, fmax(me.tilt, TOP), q - 1) : me.tilt; f64 x = q < 1 ? far * pow(near / far, q) : near; const D3 d(sin(a) * cos(f), sin(f), cos(a) * cos(f));
     auto look = [&](f64 r) { const f64 k = g.face * (1 - smooth((r / g.snug * 1.35 - 1) / 1.6)); return D3(mix(g.at.x, g.head.x, k), mix(g.at.y, g.head.y - 0.1, k), mix(g.at.z, g.head.z, k)); };
-    D3 o = look(x); if (q > 1) if (const f64 c = land->clear(o, o + d * (x + 0.25)) - 0.25; c < x) { x = fmax(fmin(x, fmax(0.75, g.least)), c); o = look(x); }      // 抬高的時候頭上有雨棚、門楣：低一點
+    D3 o = look(x); if (q > 1) { const f64 least = fmin(x, fmax(0.75, g.least)), top = fmax(me.tilt, TOP); auto room = [&](f64 up, f64 r) { return fmax(least, fmin(r, land->clear(o, o + D3(sin(a) * cos(up), sin(up), cos(a) * cos(up)) * (r + 0.25)) - 0.25)); }; x = room(f, mix(x, room(top, x), q - 1)); o = look(x); }      // 頭上有雨棚、門楣：抬高的時候同時靠近
     D3 p = o + d * x; p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25); if (aim) *aim = o; return p;
 }
-bool Player::shows(const Target& g, D3 p) const {                             // 站在這裡看得到頭和肩膀，也沒有碰到誰。正中間被擋住、左右各讓三十五公分都通的也算看得到：細柱子、欄杆從前面掠過是自然的；牆角只通一邊，不算
+bool Player::shows(const Target& g, D3 p, bool folk) const {                             // 站在這裡看得到頭和肩膀，也沒有碰到誰。正中間被擋住、左右各讓三十五公分都通的也算看得到：細柱子、欄杆從前面掠過是自然的；牆角只通一邊，不算
     if (!land->room(p)) return false; const D3 d = p - g.head; const f64 m = sqrt(d.x * d.x + d.z * d.z), l = len(d); const D3 s = m > 1e-3 ? D3(d.z / m, 0, -d.x / m) : D3(1, 0, 0); auto open = [&](D3 q) { return land->clear(q, p) >= len(p - q) - 1e-9; };
     bool ok = open(g.head); if (ok && g.face == 1) ok = open(g.head + s * 0.17 - D3(0, 0.2, 0)) || open(g.head - s * 0.17 - D3(0, 0.2, 0));
     if (!ok) { if (m < 0.1) return false; for (f64 w : {0.35, -0.35}) { const D3 e = s * w; if (land->clear(g.head, g.head + e) < 0.349 || land->clear(p, p + e) < 0.349 || land->clear(g.head + e, p + e) < l * 0.999) return false; } }
-    return !touches(near_, p, 0.4) && !touches(own_, p, 0.15);
+    return !(folk && touches(near_, p, 0.4, false)) && !touches(own_, p, 0.15);
 }
 f64 Player::need(const Target& g, f64 a) const {                              // 從這個方向看，最少要讓多少（再多讓一點也都行）；9：怎麼讓都不行
-    const int N = 8; auto ok = [&](int i) { return shows(g, perch(g, a, (f64)i / N, nullptr)); }; if (ok(0)) return 0; int i = N; while (i > 0 && ok(i)) i--; if (i < N) return (i + 1.0) / N;
-    i = 2 * N; while (i > N && ok(i)) i--; return i == 2 * N ? 9 : (i + 1.0) / N;
+    const int N = 8; auto ok = [&](int i, f64 r) { const D3 p = perch(g, a, (f64)i / N, nullptr); return (r <= 0 || len(p - g.head) > r) && shows(g, p); }; if (ok(0, 0)) return 0; int i = N; while (i > 0 && ok(i, 0)) i--; if (i < N) return (i + 1.0) / N;
+    for (const f64 r : {g.snug * 0.75, 0.0}) { i = 2 * N; while (i > N && ok(i, r)) i--; if (i < 2 * N) return (i + 1.0) / N; } return 9;      // 抬高的時候先找不必貼著頭的
 }
 f64 Player::asked(const Target& g, int i, int later) const {                  // 第 i 個五度要讓多少。量過的記著，東西都沒動就不必重量。later：照他現在走的樣子，再過幾個三分之一秒
     i = (i % 72 + 72) % 72; f32& m = memo_[later][i]; if (m < 0) { Target q = g; const D3 d = g.v * (later / 3.0); q.at = g.at + d; q.head = g.head + d; q.foot = g.foot + d; m = (f32)need(q, i * STEP); } return m;
@@ -92,12 +97,12 @@ f64 Player::jammed(D3 p, D3 aim) const {                                      //
 }
 f64 Player::choose(const Target& g) const {                                   // 剛開始看的那一眼：從現在這個方向轉開多少最好。要看得到他、不必讓太多、近處沒有東西佔住畫面，又不要轉太遠。再挑一次會挑到同一個角度
     f64 best = 1e9, to = 0; for (int i = 0; i <= 48; i++) {
-        const f64 d = (i + 1) / 2 * (i & 1 ? 7.5 : -7.5) * RAD, a = me.turn + way() + d, far = fabs(d) * 0.5; if (far >= best) break; if (i && mode == GO_FOLLOW && fabs(turnTo(0, me.turn + d)) > 1.3) continue;      // 跟著走：留在他背後這一邊
-        const f64 q = need(g, a), cost = far + fmin(q, 3) * 1.2; if (cost >= best) continue; D3 o; const D3 p = perch(g, a, fmin(q, 2), &o); if (const f64 c = cost + (masked(g, p, true) ? 1.6 : 0) + jammed(p, o) * 2.5; c < best - 1e-9) { best = c; to = d; }
+        const f64 d = (i + 1) / 2 * (i & 1 ? 7.5 : -7.5) * RAD, a = me.turn + way() + d, round = fabs(d) * 0.5, front = mode == GO_FOLLOW ? fmax(0, fabs(turnTo(0, me.turn + d)) - 1.3) : 0, far = round + (front > 0 ? 0.4 + front * 0.3 : 0); if (round >= best) break;      // 跟著走：盡量留在他背後這一邊；背後靠著牆的（坐在長椅上）才繞到旁邊
+        const f64 q = ease(g, a), cost = far + q * 1.2 + (asked(g, (int)lround(a / STEP), 0) > 2 ? 2 : 0); if (cost >= best) continue; D3 o; const D3 p = perch(g, a, q, &o); if (const f64 c = cost + (masked(g, p, true) ? 1.6 : 0) + jammed(p, o) * 2.5; c < best - 1e-9) { best = c; to = d; }
     } return to;
 }
-void Player::sight(const Target& g) { bool same = seenAt_ == g.at && seenHead_ == g.head && seenV_ == g.v && seenDist_ == me.dist && seenTilt_ == me.tilt && seenT_ == t && seenWho_ == who && seenLand_ == land->walls.bit.size(); if (same) return; seenAt_ = g.at; seenHead_ = g.head; seenV_ = g.v; seenDist_ = me.dist; seenTilt_ = me.tilt; seenT_ = t; seenWho_ = who; seenLand_ = land->walls.bit.size(); for (auto& m : memo_) for (f32& x : m) x = -1; }
-void Player::settle() { fresh(); lumps(); const Target g = target(); if (!g.on) return; crowd(g); me.turn += choose(g); }      // 換了看法、換了人：挑好第一眼
+void Player::sight(const Target& g) { bool same = seenAway_ == away_ && seenAt_ == g.at && seenHead_ == g.head && seenV_ == g.v && seenDist_ == me.dist && seenTilt_ == me.tilt && seenT_ == t && seenWho_ == who && seenLand_ == land->walls.bit.size(); if (same) return; seenAway_ = away_; seenAt_ = g.at; seenHead_ = g.head; seenV_ = g.v; seenDist_ = me.dist; seenTilt_ = me.tilt; seenT_ = t; seenWho_ = who; seenLand_ = land->walls.bit.size(); for (auto& m : memo_) for (f32& x : m) x = -1; }
+void Player::settle() { fresh(); lumps(); const Target g = target(); if (!g.on) return; crowd(g); sight(g); me.turn += choose(g); }      // 換了看法、換了人：挑好第一眼
 Cam Player::camera(f64 dt) {
     Cam c; const bool f = mode == GO_FILM; if (f) {
         c = !track.empty() ? along(track, t) : film ? filmCamera(*film, t) : first; const f64 st = own.stop >= 0 ? own.stop : stopOf(c); if (own.mm) c.fov = fovOf(own.mm); if (own.mm || own.stop >= 0) c.lens = lensOf(mmOf(c.fov), st); if (own.focus) c.focus = own.focus; if (own.ev) c.exposure *= pow(2, own.ev); c.room[3] = track.empty() ? -fmin(0.3, fmax(0.05, c.focus * 0.08)) : 0;      // 影片的鏡頭：影片裡本來就有的枝葉不讓開，只有貼到鏡頭前的不畫，多近和影片同一個算法（path.glsl 的 nr：拍很近的東西時按比例縮短）。自己存的鏡頭照存的時候那樣
@@ -105,14 +110,15 @@ Cam Player::camera(f64 dt) {
         if (mode == GO_WALK || mode == GO_FLY) { const D3 p = mode == GO_WALK ? D3(me.foot.x, me.p.y, me.foot.z) : me.p; c = lookAt(p, p + aimed(me.yaw, me.pitch), 0, 0); c.focus = free.focus ? free.focus : me.af; } else {
             fresh(); lumps(); Target g = target(); if (mode == GO_FOLLOW) me.head += cut || !play ? turnTo(me.head, g.yaw) : turnTo(me.head, g.yaw) * soft(dt, 2.5);
             D3 p = perch(g, me.turn + way(), 0, nullptr), o = g.at; if (cut) { mine_ = false; hid_ = aside_ = gap_ = 0; } if (g.on) {
-                if (const f64 d = t - wasT_; !cut && play && wasWho_ == who && fabs(d) > 1e-6 && fabs(d) < 0.25 && dt > 0) { const D3 v = (g.foot - wasFoot_) * (1 / dt); pace_ = len(v) < 9 ? pace_ + (v - pace_) * soft(dt, 6) : D3(); } else if (cut || !play) pace_ = D3(); wasT_ = t; wasWho_ = who; wasFoot_ = g.foot; g.v = pace_; crowd(g);
-                if (!cut && !mine_ && hid_ > 1.2) { if (const f64 d = choose(g); fabs(d) > 0.05) { me.turn += d; aside_ -= d; } hid_ = -3; }      // 有人、馬停在中間：換一個看得到他的角度；到處都擋住就算了
-                aside_ = fabs(aside_) < 1e-3 ? 0 : aside_ * (1 - soft(dt, 2.5)); sight(g); const f64 a0 = me.turn + aside_ + way(), w = hole(g, a0); gap_ = cut || fabs(w - gap_) < 1e-3 ? w : gap_ + (w - gap_) * soft(dt, 6);
-                const f64 a = a0 + gap_, e = ease(g, a); f64 more = cut ? 0 : lift_ - ease(g, wasTurn_); more = fabs(more) < 2e-3 ? 0 : more * (1 - soft(dt, more < 0 ? 9 : 1.8));      // 角度轉了，讓多少馬上跟；人或東西動了，差的這一截慢慢補：要讓開比較快，回去比較慢
-                f64 q = clamp(e + more, 0, 2); p = perch(g, a, q, &o); while (q < e && !shows(g, p)) { q = fmin(e, q + 0.06); p = perch(g, a, q, &o); } lift_ = q; wasTurn_ = a; me.pull = len(p - o) / fmax(me.dist, 1e-3);
+                if (const f64 d = t - wasT_; !cut && play && wasWho_ == who && fabs(d) > 1e-6 && fabs(d) < 0.25 && dt > 0) { const D3 v = (g.foot - wasFoot_) * (1 / dt); pace_ = len(v) < 9 ? pace_ + (v - pace_) * soft(dt, 6) : D3(); } else if (cut || !play) pace_ = D3(); wasT_ = t; wasWho_ = who; wasFoot_ = g.foot; g.v = pace_; drift(); crowd(g);
+                sight(g); if (!cut && !mine_ && hid_ > 1.2) { if (const f64 d = choose(g); fabs(d) > 0.05) { me.turn += d; aside_ -= d; } hid_ = -3; }      // 有人、馬停在中間：換一個看得到他的角度；到處都擋住就算了
+                aside_ = fabs(aside_) < 1e-3 ? 0 : aside_ * (1 - soft(dt, 2.5)); const f64 a0 = me.turn + aside_ + way(), w = hole(g, a0); gap_ = cut || fabs(w - gap_) < 1e-3 ? w : gap_ + (w - gap_) * soft(dt, 6);
+                const f64 a = a0 + gap_, e = ease(g, a); f64 more = cut ? 0 : lift_ - ease(g, wasTurn_); if (cut || (fabs(more) < 2e-3 && fabs(rush_) < 0.02)) more = rush_ = 0; else { const f64 w = more < 0 ? 10 : 2.5; rush_ = (rush_ - w * w * more * dt) / sq(1 + w * dt); more += rush_ * dt; }      // 角度轉了，讓多少馬上跟；人或東西動了，差的這一截慢慢補（起步、停下都是慢的）：要讓開比較快，回去比較慢
+                f64 q = clamp(e + more, 0, 2); p = perch(g, a, q, &o); while (q < e && !shows(g, p, false)) { q = fmin(e, q + 0.06); p = perch(g, a, q, &o); } lift_ = q; wasTurn_ = a; me.pull = len(p - o) / fmax(me.dist, 1e-3);
                 hid_ = hid_ < 0 ? fmin(0, hid_ + dt) : masked(g, p, false) ? hid_ + dt : 0;
             } else p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25);
-            c = lookAt(p, o, 0, 0); c.focus = free.focus ? free.focus : len(o - p); c.room[0] = o.x; c.room[1] = o.y; c.room[2] = o.z; c.room[3] = 0.85;
+            c = lookAt(p, o, 0, 0); if (const f64 w = gap_ * smooth((asin(clamp((p.y - o.y) / fmax(len(p - o), 1e-3), -1, 1)) - 0.95) / 0.35); w != 0) { const D3 u = c.U, r = c.R; c.U = u * cos(w) + r * sin(w); c.R = r * cos(w) - u * sin(w); }      // 站在門框裡、頭上又有門楣，鏡頭只能待在旁邊那個角度：往下看的畫面照樣跟著手轉
+            c.focus = free.focus ? free.focus : len(o - p); c.room[0] = o.x; c.room[1] = o.y; c.room[2] = o.z; c.room[3] = 0.85;
         }
         c.fov = fovOf(free.mm); c.lens = lensOf(free.mm, free.stop); const f64 e = eyes(c); me.eye = (cut && !stay_) || fabs(e - me.eye) < 4e-3 ? e : me.eye + (e - me.eye) * soft(dt, 1.3); if (cut) stay_ = false; c.exposure = me.ex * exp(me.eye) * pow(2, free.ev); c.shot = -1;
     }
@@ -123,7 +129,7 @@ void Player::adapt() { const Cam c = film ? filmCamera(*film, t) : first; me.ex 
 void Player::go(int m, bool hint) {                                          // 換一種看法：從現在看到的地方接過去
     fresh(); const Cam c = has ? seen : camera(0); touched = true; if (m == GO_FILM) track.clear(); else {
         me.yaw = atan2(-c.F.x, -c.F.z); me.pitch = clamp(asin(clamp(c.F.y, -1, 1)), -1.35, 1.35); me.v = D3(); stay_ = (mode == GO_WALK || mode == GO_FLY) && (m == GO_WALK || m == GO_FLY); if (mode == GO_FILM) { adapt(); free = loose(); if (m == GO_FLY) free.mm = clamp(mmOf(c.fov0), 14, 200); }
-        if (m == GO_WALK) { const D3 f = !map.empty() ? D3(map.near(Vec3((f32)c.pos.x, (f32)(c.pos.y - EYE), (f32)c.pos.z))) : D3(c.pos.x, land->ground(c.pos.x, c.pos.z), c.pos.z); me.foot = f; me.p = D3(f.x, fabs(c.pos.y - f.y - EYE) < 1.2 ? c.pos.y : f.y + EYE, f.z); }
+        if (m == GO_WALK) { if (land_.size() != map.h.size()) land_ = map.empty() ? std::vector<u8>() : map.mainland(); const D3 f = !map.empty() ? D3(map.near(Vec3((f32)c.pos.x, (f32)(c.pos.y - EYE), (f32)c.pos.z), &land_)) : D3(c.pos.x, land->ground(c.pos.x, c.pos.z), c.pos.z); me.foot = f; me.p = D3(f.x, fabs(c.pos.y - f.y - EYE) < 1.2 ? c.pos.y : f.y + EYE, f.z); }
         else if (m == GO_FLY) { me.p = c.pos; if (mode == GO_FILM) { free.stop = stopOf(c); free.focus = c.focus; } }
         else { const Target g = target(); const D3 d = c.pos - g.at; const f64 l = len(d); me.dist = clamp(l, 2.2, 5.5); me.tilt = clamp(asin(clamp(d.y / (l ? l : 1), -1, 1)), 0.05, 0.9); me.head = g.yaw; me.turn = atan2(d.x, d.z) - (m == GO_FOLLOW ? g.yaw : 0); if (m == GO_FOLLOW && mode != GO_FOLLOW) { const f64 r = turnTo(0, me.turn); me.turn = fabs(r) < 1 ? r : r < 0 ? -0.55 : 0.55; me.tilt = clamp(me.tilt, 0.12, 0.4); me.dist = clamp(me.dist, 3, 4.6); } }
     }
@@ -171,7 +177,6 @@ void Player::move(f64 dt) {
 // ── 走路的時候，會動的東西也擋 ──
 // 門、車是硬的，走不過去；人和馬是軟的，會繞著他滑開，頂著半秒還過不去就擠過去。
 // 絕對不能被困住：東西動過來就被推開；夾在它和牆中間、或它一下子跳到身上（拖時間軸、從頭再播），就先讓它穿過去、再滑到最近的空位；被關在門裡面，推一下門就讓開
-static u64 bit(int actor) { return (u64)1 << (actor & 63); }
 const f64 PUSH = 0.6, GLIDE = 1.6;                                            // 頂著門幾秒才想想是不是被關住了；滑到空位一秒幾公尺
 D3 Player::paced(D3 p, f64 x, f64 z) const { return !map.empty() ? D3(map.move(p.v3(), (f32)x, (f32)z)) : D3(p.x + x, land->ground(p.x + x, p.z + z), p.z + z); }      // 從 p 走這麼遠（場景裡不動的東西在這裡擋）
 const Block* Player::stuck(D3 p, u64 let, f64* deep, Spot* out) const { const Block* o = nullptr; *deep = 1e-5; for (auto& b : block_) if (!(let & bit(b.actor))) { Spot n; if (const f64 d = b.deep(p.x, p.z, &n); d > *deep) { *deep = d; o = &b; if (out) *out = n; } } if (!o) *deep = 0; return o; }      // 疊在一起最深的是哪一塊
@@ -181,8 +186,8 @@ bool Player::haven(D3* to) const {                                            //
 bool Player::beyond(f64 x, f64 z) const {                                     // 往這個方向擠過去，兩公尺內有沒有站得住的空位（後面是關著的門就不要擠，會停在他身體裡）
     f64 d; for (f64 r = 0.1; r < 2; r += 0.1) { const D3 p = paced(me.foot, x * r, z * r); if (fabs(p.x - me.foot.x - x * r) + fabs(p.z - me.foot.z - z * r) > 0.3) return false; const Block* b = stuck(p, let_, &d, nullptr); if (!b) return true; if (!b->soft) return false; } return false;
 }
-bool Player::caged() const {                                                  // 被關住了：門、車都當成牆，走得到的地方不到原本的一半，又不是很大一塊
-    if (map.empty()) return false; std::vector<Block> all; blocksAt(*cast, *now, lump_, make, me.foot, 1e3, all); all.erase(std::remove_if(all.begin(), all.end(), [&](const Block& b) { return b.soft || (let_ & bit(b.actor)); }), all.end()); const size_t most = (size_t)(60 / (map.step * map.step)), n = reachOf(map, me.foot, all, most); return n < most && reachOf(map, me.foot, {}, n * 2 + 1) > n * 2;
+bool Player::caged() const {                                                  // 被關住了：門、車都當成牆，走得到的地方剩四十平方公尺以下，也不到原本的四成
+    if (map.empty()) return false; std::vector<Block> all; blocksAt(*cast, *now, lump_, make, me.foot, 1e3, all); all.erase(std::remove_if(all.begin(), all.end(), [&](const Block& b) { return b.soft || (let_ & bit(b.actor)); }), all.end()); const size_t most = (size_t)(40 / (map.step * map.step)), n = reachOf(map, me.foot, all, most), all0 = n * 5 / 2; return n < most && reachOf(map, me.foot, {}, all0 + 1) > all0;
 }
 void Player::stroll(f64 dt) {
     const f64 x = me.v.x * dt, z = me.v.z * dt, L = sqrt(x * x + z * z); if (!cast || !now || make.empty()) { block_.clear(); if (L > 0) me.foot = paced(me.foot, x, z); return; }
@@ -196,14 +201,16 @@ void Player::stroll(f64 dt) {
     }
     // 自己走
     if (L > 0) {
-        const D3 from = me.foot; const f64 fx = x / L, fz = z / L; const int N = (int)clamp(ceil(L / 0.06), 1, 64); auto free = [&](D3 p, f64 r) { const D3 q = paced(p, fx * r, fz * r); f64 e; return !stuck(q, let_, &e, nullptr) && (q.x - p.x) * fx + (q.z - p.z) * fz > r * 0.9; }; bool hit = false;
+        const D3 from = me.foot; const f64 fx = x / L, fz = z / L; const int N = (int)clamp(ceil(L / 0.06), 1, 64); bool hit = false;
         for (int k = 0; k < N; k++) {
             f64 d0; stuck(me.foot, let_, &d0, nullptr); D3 p = paced(me.foot, x / N, z / N); for (int e = 0; e < 4; e++) {
                 const Block* b = stuck(p, let_, &d, &n); if (!b) break; hit = true; bump_ = b->actor; soft_ = b->soft; p = paced(p, n.x * d, n.z * d); if (!b->soft || e) continue;
-                const f64 on = -(fx * n.x + fz * n.z); if (on < 0.5) continue; if (!side_) { side_ = -n.z * fx + n.x * fz < 0 ? -1 : 1; if (fabs(-n.z * fx + n.x * fz) < 0.15) { const D3 u = paced(p, -n.z * 0.6, n.x * 0.6), v = paced(p, n.z * 0.6, -n.x * 0.6); f64 du, dv; stuck(u, let_, &du, nullptr); stuck(v, let_, &dv, nullptr); side_ = len(u - p) - du >= len(v - p) - dv ? 1 : -1; } } const f64 s = side_ * on * 0.8 * L / N; p = paced(p, -n.z * s, n.x * s);      // 正對著人走：往比較空的那一邊滑開
+                const f64 on = -(fx * n.x + fz * n.z); if (on < 0.5) continue; if (!side_) { const f64 lean = -n.z * fx + n.x * fz; auto far = [&](D3 q) { const D3 v = paced(q, fx * 1.6, fz * 1.6); return (v.x - q.x) * fx + (v.z - q.z) * fz; }; f64 open[2]; for (int s = 0; s < 2; s++) { const f64 w = s ? -0.6 : 0.6; const D3 u = paced(p, -n.z * w, n.x * w); f64 du; stuck(u, let_, &du, nullptr); open[s] = fmin(len(u - p) - du, 0.6) - 0.6 + far(u) + (s ? -1 : 1) * lean * 0.6; } if (fmax(open[0], open[1]) < far(p) - 0.3) continue; side_ = open[0] >= open[1] ? 1 : -1; } const f64 s = side_ * on * 0.8 * L / N; p = paced(p, -n.z * s, n.x * s);      // 正對著人走：往比較空的那一邊滑開。兩邊都沒有路（他站在門口）就不滑，頂一下擠過去
             } stuck(p, let_, &d, nullptr); if (d > fmax(d0, 0.01) + 1e-4) break; me.foot = p; }
         const f64 went = ((me.foot.x - from.x) * fx + (me.foot.z - from.z) * fz) / L; if (hit) met_ = 0.3; else met_ -= dt; if (met_ <= 0) side_ = bump_ = 0; const bool try_ = L > 0.3 * dt; going_ += (went - going_) * soft(dt, 8); if (!try_ || going_ > 0.3) { push_ = 0; tried_ = false; } else push_ += dt;
-        if (try_ && push_ > 0.1 && !(met_ > 0 && soft_)) for (f64 o = 0.08; o < 0.42; o += 0.08) { bool done = false; for (int s : {1, -1}) if (const D3 q = paced(me.foot, -fz * o * s, fx * o * s); len(q - me.foot) > o * 0.9 && !stuck(q, let_, &d, nullptr) && free(q, 0.35)) { me.foot = paced(me.foot, -fz * s * fmin(o, 0.6 * L), fx * s * fmin(o, 0.6 * L)); done = true; break; } if (done) break; }      // 差一點點沒對準門口：滑過去對準
+        if (try_ && push_ > 0.1 && !(met_ > 0 && soft_)) {                    // 差一點點沒對準門口：滑過去對準。門口有人站著，頂半秒以後連他們一起擠過去
+            u64 folk = 0; if (push_ > 0.5) for (auto& b : block_) if (b.soft) folk |= bit(b.actor); const u64 let = let_ | folk; bool done = false; for (f64 o = 0.08; o < 0.42 && !done; o += 0.08) for (int s : {1, -1}) { const D3 q = paced(me.foot, -fz * o * s, fx * o * s), v = paced(q, fx * 0.35, fz * 0.35); if (len(q - me.foot) < o * 0.9 || (v.x - q.x) * fx + (v.z - q.z) * fz < 0.31 || stuck(q, let, &d, nullptr) || stuck(v, let, &d, nullptr)) continue; let_ = let; me.foot = paced(me.foot, -fz * s * fmin(o, 0.6 * L), fx * s * fmin(o, 0.6 * L)); done = true; break; }
+        }
         if (met_ > 0 && soft_ && (push_ > (play ? 3 : 1.5) || (push_ > 0.5 && beyond(fx, fz)))) { for (auto& b : block_) if (b.soft && b.deep(me.foot.x, me.foot.z) > -0.1) let_ |= bit(b.actor); push_ = 0; } else if (met_ > 0 && !soft_ && push_ > PUSH && !tried_) { tried_ = true; if (caged()) let_ |= bit(bump_); }
     } else { push_ = met_ = 0; going_ = 1; side_ = 0; }
     // 停在別的東西中間：滑到最近的空位
