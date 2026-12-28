@@ -158,10 +158,11 @@ void LiveScene::finish() {
 }
 
 // 全場景的葉子一起算。LeafShade 只看自己那一棵：樹叢靠在一起的地方，真的是最暗的，卻和外面一樣亮。這一層只留「比周圍一公尺半暗多少」，更大範圍的明暗光點量到了。
-// 已經算過的份不能再乘一次，不然單獨的盆栽、曬著太陽的花圃會比影片暗一到兩成（用路徑追蹤一片一片量過葉子真的照到多少，遺跡、水池、桌子、車子都是這樣算比較準）：
+// 已經算過的份不能再乘一次，不然單獨的盆栽、曬著太陽的花圃會比影片暗一到兩成：
 //   裡圈的光點半公尺一個，自己就看得出樹叢裡暗 → 不加；兩公尺一個的外圈才加
 //   小的（一公尺半以內：盆栽、花圃、蕨類）自己遮自己已經整份在每一片葉子裡 → 除以「只有它自己的時候」；旁邊固定有誰（花圃一整排都一樣），校正（cal）量到了 → 再除以這一種的平均
-//   大的（樹、大灌木）平均暗多少，校正量到了 → 和校正取比較暗的那一個，不相乘
+//   大的（樹、大灌木）照這一層算出來的乘：它們擠在一起的地方就是該暗的地方。平均也有一部分在校正裡，除掉的話遺跡外圈的葉子準一點（和真光的差 0.284 → 0.269），但是走進樹叢的那幾張會亮回兩成、
+//   廣場和餐廳的樹離影片更遠（網頁的植物本來就比影片亮），所以沒有除
 // 只會變暗、不會變亮：看得到的大多是最外面那一層，校正已經讓它們差不多準了；試過讓平均不變（裡面暗下去多少，外面就亮起來多少），遺跡影片鏡頭裡的樹叢反而太亮
 static Vec3 move(const LiveItem& t, Vec3 b) { const f32* m = t.m; return Vec3(m[0] * b.x + m[1] * b.y + m[2] * b.z + m[3], m[4] * b.x + m[5] * b.y + m[6] * b.z + m[7], m[8] * b.x + m[9] * b.y + m[10] * b.z + m[11]); }
 static void leafField(const LiveSrc& src, LiveScene& S) {
@@ -180,7 +181,7 @@ static void leafField(const LiveSrc& src, LiveScene& S) {
     std::vector<f32> a, top(N, 0), w(N, 0); std::vector<f64> up(blob.size(), 0), down(blob.size(), 0);
     for (int lap = 0; lap < 2; lap++) { size_t from = 0; for (auto& t : S.items) {      // 第一輪只算小的那幾種平均剩幾成（up ÷ down；和校正一樣開根號再平均，露在外面的份量重）
         const size_t c = blob[t.model].size(); if (!c) continue; const Vec4* P = &p[from]; from += c; int lo[3] = {1 << 30, 1 << 30, 1 << 30}, hi[3] = {-1, -1, -1}, k[3]; const Vec3 e = (mb[t.model].hi - mb[t.model].lo) * t.s; const bool tiny = mmax(e.x, mmax(e.y, e.z)) < far; if (lap == 0 && !tiny) continue;
-        if (!tiny) { for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); const size_t q = F.id(k[0], k[1], k[2]); w[q] += P[i].w; top[q] += P[i].w * mmin(1.0f, F.v[q] / mclamp(t.cal, dark, 1.0f)); } continue; }      // w、top：每一格照葉子多少平均
+        if (!tiny) { for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); const size_t q = F.id(k[0], k[1], k[2]); w[q] += P[i].w; top[q] += P[i].w * mmin(1.0f, F.v[q]); } continue; }      // w、top：每一格照葉子多少平均
         for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); for (int q = 0; q < 3; q++) { lo[q] = mmin(lo[q], k[q]); hi[q] = mmax(hi[q], k[q]); } } if (outer(lo[0], lo[2]) + outer(hi[0], hi[2]) + outer(lo[0], hi[2]) + outer(hi[0], lo[2]) <= 0) continue;
         LeafShade O; O.cell = F.cell; for (int q = 0; q < 3; q++) O.n[q] = hi[q] - lo[q] + 1; a.assign((size_t)O.n[0] * O.n[1] * O.n[2], 0); for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); a[O.id(k[0] - lo[0], k[1] - lo[1], k[2] - lo[2])] += P[i].w; } O.fall(a, 0, dark);
         const f32 g = lap && down[t.model] > 0 ? (f32)sq(up[t.model] / down[t.model]) : 1;

@@ -87,9 +87,8 @@ TEST(g_alone, "引擎 單獨一盆、一排一樣的矮花圃不會因為葉子�
     auto seen = [](const LiveSrc& S, const LiveScene& L) {                    // 從斜上方看，每五公分一格最靠前的那一片：平均剩幾成
         std::map<std::pair<int, int>, std::pair<f32, Vec3>> top; const Vec3 v = norm(Vec3(0, 1, 1)), r(1, 0, 0), u = cross(v, r); for (auto& t : S.items) for (auto& l : S.models[t.model].f.leaf) { const Vec3 x = t.xf.pt(l.p + Vec3(0, l.L * 0.5f, 0)); auto& q = top[{(int)floorf(dot(x, r) / 0.05f), (int)floorf(dot(x, u) / 0.05f)}]; if (q.first == 0 || dot(x, v) > q.first) q = {dot(x, v), x}; }
         f64 s = 0; for (auto& q : top) s += left(L.field, q.second.second); return (f32)(s / (f64)top.size()); };
-    LiveSrc pot, bed, tree; LiveScene Lp, Lb, Lt, Ln; make(pot, bush(3000, Vec3(0.45f, 0.3f, 0.45f), 0.06f, 1), {Vec3()}, 1); liveBuild(pot, Lp);
+    LiveSrc pot, bed; LiveScene Lp, Lb, Ln; make(pot, bush(3000, Vec3(0.45f, 0.3f, 0.45f), 0.06f, 1), {Vec3()}, 1); liveBuild(pot, Lp);
     std::vector<Vec3> row; for (int i = 0; i < 12; i++) row.push_back(Vec3(0.8f * (f32)i, 0, 0)); make(bed, bush(1600, Vec3(0.5f, 0.36f, 0.5f), 0.05f, 2), row, 1); liveBuild(bed, Lb);
-    make(tree, bush(20000, Vec3(2, 2, 2), 0.1f, 3), {Vec3()}, 0.6f); liveBuild(tree, Lt);
-    const f32 a = seen(pot, Lp), b = seen(bed, Lb), c = seen(tree, Lt); CHECK(a > 0.99f && b > 0.95f && c > 0.9f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f、單獨一棵大樹（校正 0.6）%.2f", a, b, c);
+    const f32 a = seen(pot, Lp), b = seen(bed, Lb); CHECK(a > 0.99f && b > 0.95f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f", a, b);
     LiveGrid& g = bed.grid[0]; g.x = g.z = -10; g.step = 0.5f; g.nx = g.nz = 61; g.ny = 2; liveBuild(bed, Ln); CHECK(*std::min_element(Ln.field.v.begin(), Ln.field.v.end()) == 255, "光點半公尺一個的地方，光點自己就看得出裡面暗，不該再乘");
 }
