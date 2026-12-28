@@ -4,6 +4,7 @@
 
 #include "../engine/live/castbake.h"
 #include "../engine/live/flush.h"
+#include "../engine/live/packer.h"
 #include "../engine/scene/film.h"
 #include "test.h"
 using namespace i2m;
@@ -66,4 +67,10 @@ TEST(m_flush, "打包 兩片大的面疊在同一個平面：會閃的說出來�
     auto say = [&](const char* color, const char* z, const char* more) { Film F; if (!open(F, strf(one, color, z, more).c_str())) return std::string("打不開"); std::string o; for (auto& s : flushSay(flushFaces(F))) o += s; return o; };
     const std::string bad = say("#205080", "0", ""); CHECK(bad.find("甲") != std::string::npos && bad.find("乙") != std::string::npos, "兩面牆疊在一起沒有說：%s", bad.c_str());
     for (auto& q : std::vector<std::array<const char*, 4>>{{"差 8 公釐", "#205080", "0.008", ""}, {"一樣的顏色", "#a03020", "0", ""}, {"前後都用板子蓋住", "#205080", "0", ",{\"model\":\"板\",\"at\":[0,2,-0.6]},{\"model\":\"板\",\"at\":[0,2,0.6]},{\"model\":\"板\",\"at\":[-1.6,2,0],\"turn\":90},{\"model\":\"板\",\"at\":[2.6,2,0],\"turn\":90},{\"model\":\"板\",\"at\":[0,3.2,0],\"tilt\":[90,0]}"}}) { const std::string s = say(q[1], q[2], q[3]); CHECK(s.empty(), "%s，不該說：%s", q[0], s.c_str()); }
+}
+
+TEST(m_order, "顯示卡 打包 鏡頭對焦在人的臉上：打得起來，疊著的兩面牆也說了") {
+    const std::string f = tmpDir() + "/mend-order.json"; writeFile(f, R"({"title":"x","fps":24,"duration":0.5,"shots":[{"name":"一","from":0,"to":0.5,"at":[0,1.5,-6],"look":[0,1.2,0],"fov":50,"focus":"a.head"}],"models":{"地":{"make":"shape","parts":[{"box":[8,0.2,8],"at":[0,-0.1,0],"round":0}]},"甲":{"make":"shape","parts":[{"box":[2,2,1],"round":0,"color":"#a03020"}]},"乙":{"make":"shape","parts":[{"box":[2,2,1],"round":0,"color":"#205080"}]}},"place":[{"model":"地","floor":true},{"model":"甲","at":[0,1,0]},{"model":"乙","at":[1,1.5,0]}],"actors":[{"id":"a","make":"human","at":[0,0,-2],"hairStyle":"none","wear":[{"kind":"top"},{"kind":"trousers"}]}]})");
+    PackOpt o; o.scene.rays = 8; o.cast.glowRays = 8; LivePack P; std::string e; if (!packFilm(f, o, P, &e)) { CHECK(false, "%s", e.c_str()); return; }
+    int n = 0; for (auto& s : P.notes) n += s.find("疊在同一個平面") != std::string::npos; CHECK(n == 1, "說了 %d 次", n);
 }
