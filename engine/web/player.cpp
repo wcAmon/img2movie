@@ -155,7 +155,7 @@ Cam Player::camera(f64 dt) {
         c = !track.empty() ? along(track, t) : film ? filmCamera(*film, t) : first; const f64 st = own.stop >= 0 ? own.stop : stopOf(c); if (own.mm) c.fov = fovOf(own.mm); if (own.mm || own.stop >= 0) c.lens = lensOf(mmOf(c.fov), st); if (own.focus) c.focus = own.focus; if (own.ev) c.exposure *= pow(2, own.ev); c.room[3] = track.empty() ? -fmin(0.3, fmax(0.05, c.focus * 0.08)) : 0;      // 影片的鏡頭：影片裡本來就有的枝葉不讓開，只有貼到鏡頭前的不畫，多近和影片同一個算法（path.glsl 的 nr：拍很近的東西時按比例縮短）。自己存的鏡頭照存的時候那樣
     } else {
         if (mode == GO_WALK || mode == GO_FLY) { const D3 p = mode == GO_WALK ? D3(me.foot.x, me.p.y, me.foot.z) : me.p; c = lookAt(p, p + aimed(me.yaw, me.pitch), 0, 0); c.focus = free.focus ? free.focus : me.af; } else {
-            fresh(); lumps(); Target g = target(); if (mode == GO_FOLLOW) me.head += cut || !play ? turnTo(me.head, g.yaw) : turnTo(me.head, g.yaw) * soft(dt, 2.5);
+            fresh(); lumps(); Target g = target(); if (mode == GO_FOLLOW) me.head += turnTo(me.head, g.yaw) * (cut || (!play && t != seenT_) ? 1 : play ? soft(dt, 2.5) : 0);      // 影片停著，鏡頭也停著；停著時拖時間軸才馬上站到他背後
             D3 o, p = perch(g, {me.turn + way(), me.tilt, me.dist, 0, 0}, &o); bare_ = 0; if (cut) { mine_ = false; hid_ = aside_ = gap_ = 0; } if (g.on) {
                 drift(); crowd(g); for (int i = 0; i < 3; i++) soon_[i] = ahead(0.2 * (i + 1)); sight(g); if (!cut && !mine_ && hid_ > 1.2) { if (const f64 d = choose(g); fabs(d) > 0.05) { me.turn += d; aside_ -= d; } hid_ = -3; }      // 有人、馬停在中間：換一個看得到他的角度；到處都擋住就算了
                 aside_ = fabs(aside_) < 1e-3 ? 0 : aside_ * (1 - soft(dt, 2.5)); const f64 a0 = me.turn + aside_ + way(), hand = fabs(a0 - from_); f64 w = hole(g, a0); from_ = a0;
