@@ -81,7 +81,7 @@ body.busy #dock, body.busy #stick, body.busy #lift { visibility: hidden }
 }
 @media (max-height: 480px) { /* 橫著拿的手機：高度只夠放面板，上面那一排先讓開；四個旋鈕排成兩欄，不必捲 */
   #dock { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) } .wide { display: none } #modes button, #tools button { padding: 0 9px } #stick, #lift { bottom: calc(118px + env(safe-area-inset-bottom)) } #hint { top: 58px }
-  .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 132px); max-height: calc(100dvh - 132px - env(safe-area-inset-bottom)) } .sheeted #lift, .sheeted #stick, .sheeted #head, .sheeted #hint { visibility: hidden }
+  .sheet { bottom: calc(124px + env(safe-area-inset-bottom)); max-height: calc(100vh - 132px); max-height: calc(100dvh - 132px - env(safe-area-inset-bottom)) } .sheeted #who, .sheeted #lift, .sheeted #stick, .sheeted #head, .sheeted #hint { visibility: hidden }
   #lens { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; width: min(560px, calc(100vw - 24px)) } #lens h2 { margin: 0 } #lens .foot { grid-area: 1 / 2; justify-content: flex-end; margin: 0 } #lens p { grid-column: 1 / -1; margin: 2px 0 0 }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: .01s !important } #ring { animation: none; opacity: 1 } }

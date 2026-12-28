@@ -12,7 +12,7 @@ export function lobby(enter, peek) {
   function list(S) {
     $("#none-yet").hidden = S.length > 0; none(); const keep = new Set(S.map((s) => s.id)); for (const [id, c] of cards) if (!keep.has(id)) { c.b.remove(); cards.delete(id); }
     S.forEach((s, i) => {
-      let c = cards.get(s.id); if (!c) { const b = el("button", "card"), pic = el("span", "pic"), img = el("img"), t = el("span", "name"), l = el("span", "long"), a = el("span", "about"); img.alt = ""; img.draggable = false; pic.append(img, l); b.append(pic, t, a); c = { b, pic, img, t, l, a, cover: null, s }; b.addEventListener("click", () => enter(c.s)); b.addEventListener("pointerdown", () => peek(c.s));      // 按下去到放開大約十分之一秒：先去要目錄
+      let c = cards.get(s.id); if (!c) { const b = el("button", "card"), pic = el("span", "pic"), img = el("img"), t = el("span", "name"), l = el("span", "long"), a = el("span", "about"); img.alt = ""; img.draggable = false; pic.append(img, l); b.append(pic, t, a); c = { b, pic, img, t, l, a, cover: null, s }; b.addEventListener("click", () => enter(c.s)); b.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" && !e.button) peek(c.s); });      // 按下去到放開大約十分之一秒：先去要目錄。手指按下去多半只是要捲：先去要的話，每捲一次就在房間那邊排一個不會來的號碼（server.js「人多的時候」），六個人捲一捲，下一個點進場景的人就要白等五秒
  cards.set(s.id, c); }
       c.s = s; c.t.textContent = s.title; c.l.textContent = long(s.sec); c.a.textContent = s.about; if (c.cover !== s.cover) { c.cover = s.cover; c.pic.classList.toggle("bare", !s.cover); c.img.hidden = true; eye.unobserve(c.pic); if (s.cover) eye.observe(c.pic); } if ($("#cards").children[i] !== c.b) $("#cards").insertBefore(c.b, $("#cards").children[i] || null);
     });

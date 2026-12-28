@@ -240,6 +240,14 @@ TEST(w_orbit, "引擎 繞著人看：背後是牆也轉得滿一圈，一直看�
     { Room r; r.box(Vec3(4, 3.4f, 0.3f), Vec3(3, 2.2f, -1.6f)); r.person(Vec3(-3, 0.5f, 0), 1.6f); r.P.first = lookAt(D3(-3, 2, -5), D3(-3, 1, 0), 40, 1); r.open(GO_ORBIT); const D3 a = r.P.seen.pos; CHECK(a.z < -3, "從背後看：%.1f", a.z); f64 near = 9; for (int i = 0; i < 700; i++) { r.put(0, Vec3(-3 + (f32)i * 0.02f, 0.5f, 0)); r.run(1); if (!r.sees()) r.bad++; near = fmin(near, len(r.P.seen.pos - r.head())); } CHECK(r.bad == 0, "他走過一段牆，%d 格被牆擋住", r.bad); r.run(200); CHECK(near < 1.7 && near > 0.6 && r.P.seen.pos.z < -3 && fabs(r.turned()) > 175, "離開以後回到原來的角度：最近 %.2f，最後 z = %.1f、%.0f 度", near, r.P.seen.pos.z, r.turned()); }
     { Room r; r.box(Vec3(16, 3.4f, 0.3f), Vec3(0, 2.2f, 0.65f)); r.person(Vec3(0, 0.5f, 0), 1.6f); r.open(GO_ORBIT); CHECK(r.sees() && r.P.seen.pos.z < 0.4 && len(r.P.seen.pos - r.head()) > 1.5, "影片的鏡頭在牆的另一邊：換到看得開的地方（z = %.2f、離他 %.1f 公尺）", r.P.seen.pos.z, len(r.P.seen.pos - r.head())); }
 }
+TEST(w_late, "引擎 人物還在路上就先按「繞著看」「跟著走」：人到了，和到了才按的第一眼一樣，而且算換了鏡頭") {
+    for (int m : {GO_FOLLOW, GO_ORBIT}) for (f32 x : {-3.0f, 0.0f, 4.0f}) { Room a, b; for (Room* r : {&a, &b}) { r->person(Vec3(x, 0.5f, -3), 1.6f); r->land.survey(r->S); r->run(30); } a.P.go(m); a.run(90); const D3 was = a.P.seen.pos; a.P.meet(&a.C, &a.now); const bool cut = a.P.cut; a.run(60); b.P.meet(&b.C, &b.now); b.P.go(m); b.run(60);
+        CHECK(cut || len(a.P.seen.pos - was) < 0.1, "人到的那一刻鏡頭移了 %.2f 公尺，卻沒有說換了鏡頭", len(a.P.seen.pos - was)); CHECK(len(a.P.seen.pos - b.P.seen.pos) < 0.05 && a.sees(), "%s、人在 %.0f：先按的和後按的，看的地方差 %.2f 公尺", m == GO_FOLLOW ? "跟著走" : "繞著看", x, len(a.P.seen.pos - b.P.seen.pos)); }
+}
+TEST(w_fewer, "引擎 目錄寫的人比時間軸裡的多（別人做的檔案）：多出來的不算，選不到，也不會讀到別的記憶體") {
+    Room r; r.person(Vec3(0, 0.5f, 0), 1.6f); r.P.people.push_back({1, false}); r.P.people.push_back({50000000, false}); r.land.survey(r.S); r.P.pick(2); r.run(1); r.P.meet(&r.C, &r.now); CHECK(r.P.people.size() == 1 && r.P.who == 0, "時間軸裡只有一個人，名單留了 %zu 個，選到第 %d 個", r.P.people.size(), r.P.who); if (r.P.people.size() != 1) return;
+    r.P.go(GO_ORBIT); r.P.pick(2); r.run(30); CHECK(r.P.who == 0 && r.sees(), "還是看著唯一的那個人"); Room n; n.P.people.push_back({3, false}); n.P.go(GO_FOLLOW); n.run(5); n.P.meet(&n.C, &n.now); n.run(30); CHECK(n.P.people.empty() && n.P.seen.pos.x - n.P.seen.pos.x == 0, "一個人也沒有的時候照樣看得到場景");
+}
 TEST(w_glance, "引擎 剛按「繞著看」「跟著走」的第一眼：看得到他，旁邊的門框、柱子不會佔掉一大塊畫面；站在門框裡拖，畫面一直在轉") {
     for (int m : {GO_FOLLOW, GO_ORBIT}) for (f32 e : {0.9f, 1.4f, 1.9f}) for (f32 side : {-1.0f, 1.0f}) {      // 坐在牆邊的長椅上，旁邊的門往裡面縮四十公分，門框凸出來一點
         Room r; const f32 face = -0.65f; r.box(Vec3(8, 3.4f, 0.3f), Vec3(side * (4 - e), 2.2f, face - 0.15f)); r.box(Vec3(2.2f, 3.4f, 0.3f), Vec3(-side * (e + 1.1f), 2.2f, face - 0.55f)); r.box(Vec3(4, 3.4f, 0.3f), Vec3(-side * (e + 4.2f), 2.2f, face - 0.15f)); for (f32 x : {e + 0.1f, e + 2.1f}) r.box(Vec3(0.2f, 3, 0.2f), Vec3(-side * x, 2, face + 0.05f));

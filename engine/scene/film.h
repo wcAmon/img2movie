@@ -70,6 +70,7 @@ struct Film {
     std::vector<Shot> shots; std::vector<LampDef> lamps;
     GenCtx ctx; Ground ground; bool hasGround = false; World world;
     std::map<std::string, std::unique_ptr<Model>> models; std::vector<std::pair<std::string, std::string>> made;      // made：這次新做、剛放進快取的模型（寫在檔案的哪裡、快取檔）
+    std::map<std::string, std::string> outer;                                 // 每個模型讀了哪些外面的檔案（outside 的結果）。字型是 mmap 讀的，FileLog 看不到，打包的快取要靠這個才知道換過了
     struct Item { const Model* model; std::string id; Mat34 xf; u32 seed; Vec3 tint; f32 wind; u8 mask; };
     std::vector<Item> items;
     std::vector<std::unique_ptr<Actor>> actors;
