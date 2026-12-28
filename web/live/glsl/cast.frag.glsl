@@ -17,8 +17,8 @@ void main() {
     Mat m = matOf(vM.x); vec3 V = normalize(uCam.xyz - vP), gx = dFdx(vP), gy = dFdy(vP), Ng = normalize(cross(gx, gy)); float dist = distance(uCam.xyz, vP); vec3 n = normalize(vN); if (dot(n, Ng) < 0.0) Ng = -Ng;
     bool front = dot(Ng, V) > 0.0 || dot(n, V) > 0.05;
 #if KIND == 9
-    // 封閉的殼打包時把每一片都繞成同一個方向（castbake.cpp 的 aim），哪一面是外面看繞的方向就知道。減完面的三角形很大，彎得厲害的地方（坐著的膝蓋）法線會歪到九十度以上，照法線判斷會挖出一塊黑的；法線也拉回自己這一面
-    if (vF.x < 0.0 && m.k.y > 1.5) { front = gl_FrontFacing; vec3 G = dot(Ng, V) > 0.0 == front ? Ng : -Ng; n = normalize(n + G * max(0.0, 0.5 - dot(n, G))); }
+    // 封閉的殼打包時把每一片都繞成同一個方向（castbake.cpp 的 aim），從外面看的一定是正面。減完面的三角形很大，彎得厲害的地方（坐著的膝蓋）法線會歪到九十度以上，只照法線判斷會挖出一塊黑的；法線也拉回自己這一面。繞的方向說是背面的還是照法線判斷：肩線那種地方會露出一點點背面，畫成黑的很明顯
+    if (vF.x < 0.0 && m.k.y > 1.5 && gl_FrontFacing) { front = true; vec3 G = dot(Ng, V) > 0.0 ? Ng : -Ng; n = normalize(n + G * max(0.0, 0.5 - dot(n, G))); }
 #endif
     Surf s; s.P = vP; s.front = front; s.Ng = dot(Ng, V) > 0.0 ? Ng : -Ng; s.N = s.front ? n : -n; s.T = vec3(0, 1, 0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vU; s.kind = uint(m.k.x + 0.5); s.F0 = vec3(0.04) * m.b.y; s.rough = m.base.a; s.diff = m.base.rgb * vC.rgb;
 #if KIND == 6
