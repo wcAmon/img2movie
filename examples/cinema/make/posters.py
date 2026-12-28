@@ -2,7 +2,7 @@
 import sys, json, struct, os; import numpy as np
 from trace import *
 HERE = os.path.dirname(os.path.abspath(__file__)); TMP = os.path.join(HERE, 'glyphs')
-STEP = 0.002                                             # 每一層疊高多少（公尺）。網頁版的座標只準到 2 公釐，再薄就會疊在一起
+STEP = 0.0045                                            # 每一層疊高多少（公尺）。網頁版的座標只準到 2 公釐：兩層各差一點點，疊高不到 4 公釐就會有一半被下面那層吃掉
 def earcut(p):                                           # 沒有洞的多邊形切成三角形
     n = len(p); ix = list(range(n)); 
     if area(p) < 0: ix.reverse()

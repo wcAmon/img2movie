@@ -26,7 +26,7 @@ ACT.append({"id": "爸爸", "name": "爸爸", "make": "human", "seed": 4, "body"
   "expression": [{"t": 0, "smile": .3}, {"t": 5.6, "smile": .15}, {"t": 9.8, "smile": .4}, {"t": 10.4, "talk": .55}, {"t": 11.4, "talk": 0, "smile": .8}],
   "hands": {"right": {"near": "門.把手", "follow": 1, "grip": "fist", "weight": [[5.4, 0], [6.2, 1], [13, 1]]}, "left": {"at": [-.30, 1.12, .40], "grip": "open", "weight": [[9.9, 0], [10.6, 1], [11.9, 1], [12.7, 0]]}}})
 ACT.append({"id": "媽媽", "name": "媽媽", "make": "human", "seed": 6, "body": {"age": 38, "sex": "female", "weight": .05}, "height": 1.62, "face": {"from": {"woman-1": .84, "oldwoman-1": .16}}, **moves("mom"),
-  "hairStyle": "long", "hairLength": .30, "hairWave": .008, "hairWaveLength": .13, "hairVolume": 1.15, "hairPart": .03, "hairline": -.6, "hairColor": "#2a1b14",
+  "hairStyle": "bob", "hairLength": .275, "hairWave": .008, "hairWaveLength": .13, "hairVolume": 1.15, "hairPart": .03, "hairline": -.6, "hairColor": "#2a1b14",
   "wear": [{"kind": "dress", "color": "#4c7a74", "sleeve": "short", "length": "calf", "flare": .20, "material": "cotton"}, {"kind": "jacket", "color": "#ece2cc", "material": "knit", "length": .74, "fit": "regular"}, {"kind": "shoes", "color": "#7a4a34"}],
   "gaze": [{"t": 0, "at": "妹妹.head"}, {"t": 5.4, "at": "黑板點", "over": .5}, {"t": 6.5, "at": "妹妹.head", "over": .5}, {"t": 8.4, "at": "門.把手", "over": .6}, {"t": 10.6, "at": "妹妹.head", "over": .6}, {"t": 12, "at": "爺爺.head", "over": .8}],
   "expression": [{"t": 0, "smile": .35}, {"t": 5.0, "smile": .5}, {"t": 6.5, "smile": .95}, {"t": 7.4, "smile": .8}, {"t": 8.4, "smile": .5}],

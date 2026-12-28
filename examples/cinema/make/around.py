@@ -15,7 +15,7 @@ MAT["遮陽布"] = {"from": "cloth", "color": "#e8dcc0"}; MAT["綠布"] = {"from
 def awning(x0, x1, y, z, out, s=1, n=9):
     w = (x1-x0)/n; return [part("box", [w, .012, out*1.12], [x0+w*(i+.5), y-.16, z+s*out/2], turn=[s*26, 0, 0], material="綠布" if i % 2 == 0 else "遮陽布", round=0) for i in range(n)] + [box(x0+w*i, y-.16-out*.27-.14, z+s*(out-.005), x0+w*(i+1), y-.16-out*.27+.015, z+s*(out+.007), material="綠布" if i % 2 == 0 else "遮陽布", round=0) for i in range(n)]
 # 左邊的店：緊貼著戲院
-shape("左店", "米牆", palette(TOWN, -9, 1.5, -4) + [box(-12.6, -.1, BZ, XL-.02, 5.3, -.06, round=0), box(-12.7, 5.28, BZ-.05, XL-.02, 5.46, .08, material="灰泥"), box(-12.6, 2.95, -.08, XL-.02, 3.1, .02, material="灰泥"),
+shape("左店", "米牆", palette(TOWN, -9, 1.5, -4) + [box(-12.6, -.1, BZ, XL-.02, 5.3, -.06, round=0), box(-12.7, 5.28, BZ-.05, XL-.012, 5.46, .08, material="灰泥"), box(-12.6, 2.95, -.08, XL-.02, 3.1, .02, material="灰泥"),
   *window(-11.2, 3.55, .9, 1.2, -.06), *window(-9.0, 3.55, .9, 1.2, -.06), *window(-6.8, 3.55, .9, 1.2, -.06),
   box(-12.5, 0, -.07, -5.35, .5, .0, material="綠漆"), box(-12.5, .5, -.06, -8.95, 2.45, -.045, material="窗玻璃", round=0), box(-7.75, .5, -.06, -5.35, 2.45, -.045, material="窗玻璃", round=0), *[box(x-.045, 0, -.07, x+.045, 2.5, .02, material="綠漆") for x in (-12.45, -11.3, -10.1, -8.92, -7.78, -6.6, -5.4)], box(-12.5, 2.42, -.07, -5.35, 2.62, .03, material="綠漆"),
   box(-8.87, 0, -.06, -7.83, 2.42, -.02, material="綠漆"), box(-8.72, 1.0, -.025, -7.98, 2.25, -.012, material="窗玻璃", round=0), part("ball", .03, [-8.0, .95, .02], material="黃銅"), *awning(-12.5, -5.45, 2.98, .0, 1.05, 1, 15)])
@@ -27,7 +27,7 @@ shape("右樓", "紅磚", palette(TOWN, 11, 1.5, -4) + [box(7.4, -.1, BZ, 15.4, 
 put("右樓", id="右樓")
 # 戲院的側面：腰線、窗、安全門、水管、爬梯
 XS = XR
-shape("側牆", "灰泥", palette(CINEMA, 4, 3, -5) + [box(XS-.02, 3.56, BZ, XS+.06, 3.80, -.02), box(XS-.02, WH-.02, BZ, XS+.12, WH+.14, -.3), box(XS-.02, -.05, BZ, XS+.05, .5, -.3, material="紅木", round=0), box(XS-.02, .5, BZ, XS+.07, .57, -.02, material="紅木"),
+shape("側牆", "灰泥", palette(CINEMA, 4, 3, -5) + [box(XS-.02, 3.56, BZ, XS+.06, 3.80, -.02), box(XS-.02, WH-.02, BZ, XS+.12, WH+.14, -.3), box(XS-.02, -.05, BZ, XS+.044, .5, -.3, material="紅木", round=0), box(XS-.02, .5, BZ, XS+.07, .57, -.02, material="紅木"),
   *[q for z in (-2.2, -7.4) for q in (box(XS-.01, 2.11, z-.5, XS+.012, 2.99, z+.5, material="窗玻璃", round=0), box(XS-.02, 2.02, z-.6, XS+.09, 2.1, z+.6), box(XS-.02, 3.0, z-.58, XS+.05, 3.08, z+.58), *[box(XS, 2.1, z+k*.17-.012, XS+.04, 3.0, z+k*.17+.012, material="鐵黑") for k in range(-3, 4)])],
   box(XS-.02, 0, -5.45, XS+.05, 2.2, -4.35, material="鐵皮"), box(XS+.0, .02, -5.36, XS+.07, 2.1, -4.44, material="綠漆"), box(XS+.06, 1.0, -4.62, XS+.12, 1.04, -4.52, material="鐵黑"), box(XS, 2.3, -5.7, XS+.75, 2.36, -4.1, material="綠漆"), *[part("capsule", [[XS+.02, 2.75, z], [XS+.7, 2.36, z]], r=.015, material="鐵黑") for z in (-5.6, -4.2)],
   part("tube", [[XS+.09, .12, -.75], [XS+.09, 5.95, -.75]], r=.045, material="鐵皮", smooth=False), *[part("torus", [.05, .012], [XS+.09, y, -.75], material="鐵黑") for y in (.6, 2.6, 4.6)], part("lathe", [[.0, 0], [.02, .02], [.05, .03], [.07, .1], [0, .1]], [XS+.09, 5.86, -.75], material="鐵皮"),
