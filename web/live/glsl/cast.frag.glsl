@@ -43,7 +43,7 @@ void main() {
     if (uMouth.w < 1.0 && (KIND == 0 || (vX.z > 0.5 && vX.y < 0.4)) && distance(vP, uMouth.xyz) < (KIND == 0 ? 0.06 : 0.05)) { float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); if (rnd >= uMouth.w) { castPut(s.diff * lirr(lvol(vP, rnd), n) * vec3(0.05, 0.02, 0.015), vec3(0.0), s.diff, s.N, 1.0, rnd, vQ); return; } }
 #endif
 #ifdef GLOSS
-    if (glossy(s.kind, m)) { float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); vec3 n1 = s.front ? n : -n, K = s.front ? lit : back, e0 = lirr(lvol(s.P, rnd), n1); putGloss(s.diff, s.F0, s.N, s.rough, luma(K), s.diff * e0 * K * (1.0 - fres(s.F0, max(0.02, dot(s.N, V))) * (1.0 - 0.6 * s.rough)), vQ.xy / vQ.w * 0.5 + 0.5 - (gl_FragCoord.xy * uRes.zw - uJit.xy * 0.5), rnd, 0.5); return; }
+    if (glossy(s.kind, m)) { float rnd = ign(gl_FragCoord.xy + 5.588 * mod(uMisc.y, 64.0)); vec3 n1 = s.front ? n : -n, K = s.front ? lit : back, e0 = lirr(lvol(s.P, rnd), n1); putGloss(s.diff, s.F0, s.N, s.rough, luma(K), s.diff * e0 * K * (1.0 - fres(s.F0, max(0.02, dot(s.N, V))) * (1.0 - 0.6 * s.rough)), vec3(0.0), vQ.xy / vQ.w * 0.5 + 0.5 - (gl_FragCoord.xy * uRes.zw - uJit.xy * 0.5), rnd, 0.5); return; }
 #endif
     castOut(s, V, s.front ? n : -n, s.front ? lit : back, s.front ? vF : lit, vQ);
 }

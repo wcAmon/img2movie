@@ -3,7 +3,13 @@ uniform highp sampler2DArray tEnv; uniform highp sampler2D tSeen;            // 
 const float ZN = 0.06, ZF = 1000.0, EB = 1.25;                                // 近、遠（render.cpp 的 NEAR、FAR）；環境圖往外多畫的一圈（env.frag 也用）
 float linZ(float z) { return 2.0 * ZN * ZF / (ZF + ZN - (2.0 * z - 1.0) * (ZF - ZN)); }
 vec4 envTap(int k, vec3 d, float lod) { return textureLod(tEnv, vec3(octEnc(d) / EB * 0.5 + 0.5, float(k)), lod); }
-vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
+#ifdef NOW
+vec3 envCol(int k, vec3 d, float lod) { return envTap(k, d, lod).rgb; }      // 毛玻璃（path.glsl）是把法線歪一圈，歪多少有上限（0.8 × 粗糙度²），沒有尾巴：一半的光落在 0.69 × 粗糙度² 以內，所以 clear.frag 把粗糙度乘 0.83。照漆面的樣子糊，亮的天空會混進整片門玻璃
+#else
+// 斜斜看的時候，反光散開的形狀是扁的：沿著看過去的方向一樣寬，垂直的方向只剩 N·V 倍。當成圓的一團去糊，牆頭上的天空會糊進來，柱子、牆、桌面斜著看就發白。所以照窄的那一邊糊，再沿著長的那一邊取三點（每一格、每一點錯開，前後幾格平均起來是連續的）
+vec3 envAx = vec3(0.0); float envXi = 0.0;                                    // 長的那一邊的方向和一半的長度（弧度）；這一點錯開多少（±1/3）
+vec3 envCol(int k, vec3 d, float lod) { vec3 c = envTap(k, d, lod).rgb; if (dot(envAx, envAx) > 1e-5) { c = vec3(0.0); for (int i = -1; i < 2; i++) c += envTap(k, normalize(d + envAx * (float(i) * 0.6667 + envXi)), lod).rgb / 3.0; } return lod < 0.5 ? c : mix(c, envTap(k, d, lod + 1.7).rgb, 0.2); }      // 粗糙的反光中間集中、外圍還有一圈很寬的尾巴
+#endif
 #ifndef ENVN
 #define ENVN 12
 #endif
@@ -24,7 +30,7 @@ bool envEdge(int k, vec3 d, float r) {                                        //
 }
 // 這個地方烘好的光（有接空間光點的那一道先填好；w 是 -1：不知道）。室內的玻璃，每一張環境圖都在外面：反射的線一離開看得到的範圍就不知道撞到什麼了，不能當成一路通到天空
 vec4 envIn = vec4(0.0, 0.0, 0.0, -1.0); float envOut = 1.0;                    // rgb：往反射的方向看大概多亮；w：那個方向看得到幾成天空；envOut：這個地方幾成露天
-vec3 envDim = vec3(1e9);                                                      // 這裡四面八方照過來的光平均多亮（知道的人先填好）。環境圖看不到的多半就在旁邊，不會比它亮很多：屋簷底下照出來的是自己家的牆，不是遠處那扇亮窗
+float envLess = 0.0;                                                          // 環境圖說不清楚的那幾成，烘好的光算多重。圍起來的地方（巷子、屋簷底下），從外面畫的圖多半不對，要信自己這裡烘好的
 float envJit = 0.0;                                                           // 查環境圖時，出發點左右晃多寬（公尺）。門開著，門外的環境圖只看得到門廳的一塊，那一塊的邊沿著圖上一格一格的輪廓走，像鋸齒；晃一晃再平均就是柔的。只是平移，遠處的倒影不會糊
 vec4 envOne(int k, vec3 P, vec3 R, float lod) {
     vec3 x = P - uEnv[k].xyz, X; float a = 0.0, l0 = length(x), out1 = envIn.w < 0.0 ? 1.0 : envOut, q0 = l0 * envInv(k, x / max(l0, 1e-3)), sure = q0 > 1.1 + 0.1 / max(l0, 0.05) ? 0.25 * out1 : 1.0; if (sure < 0.004) return vec4(0.0); bool was = true, beg = sure == 1.0;      // was：在什麼東西後面，或是還沒離開出發的那個表面（beg）
@@ -41,9 +47,9 @@ vec4 envOne(int k, vec3 P, vec3 R, float lod) {
 }
 vec3 envSee(vec3 P, vec3 R, float lod) {
     vec3 sky = skyL(R); int n = int(uSkyX.z), near = 0; if (n < 1) return mix(uSkyAvg.rgb * 0.25, sky, smoothstep(-0.05, 0.05, R.y)); float w[4], s = 0.0; for (int k = 0; k < 4; k++) { vec3 e = P - uEnv[k].xyz; w[k] = k < n ? 1.0 / sq(0.3 + dot(e, e)) : 0.0; s += w[k]; if (w[k] > w[near]) near = k; }
-    vec4 c = vec4(envIn.w < 0.0 ? mix(min(envTap(near, R, 4.0).rgb, envDim), sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0) * 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); }
+    vec4 c = vec4(envIn.w < 0.0 ? mix(envTap(near, R, 4.0).rgb, sky, smoothstep(-0.03, 0.03, R.y)) : mix(envIn.rgb, sky, envIn.w), 1.0), b = c; c *= 0.004; for (int k = 0; k < n; k++) { float x = w[k] / s; if (x < 0.03) continue; vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (x * e.a); }
     if (c.a < 0.03) for (int k = 0; k < n; k++) if (w[k] < 0.03 * s) { vec4 e = envOne(k, P, R, lod); c += vec4(e.rgb, 1.0) * (0.3 * e.a); }      // 近的都看不到（圖貼著一根柱子，柱子後面一整片）：問遠一點的，總比當成天空好
-    return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色，但是不比 envDim 亮；知道這裡烘好的光（envIn）就用它
+    c += b * (envLess * (1.0 - sat(c.a))); return c.rgb / c.a;      // 每一張都看不到的地方：往上是天空，往下是那個方向大概的顏色；知道這裡烘好的光（envIn）就用它
 }
 vec3 march(vec3 P, vec3 D, float rnd) {                                      // 回傳：打到的東西在畫面上哪裡、可信幾成
     vec4 a = uVP * vec4(P, 1.0), b = uVP * vec4(D, 0.0), q; float far = clamp(a.w * 2.5, 2.0, 40.0), t0 = 0.0; if (b.w < 0.0) far = min(far, (a.w - ZN * 1.5) / -b.w); if (far <= 0.0) return vec3(0.0);
@@ -88,13 +94,14 @@ vec4 mirror(vec3 P, vec3 Ng, vec3 N, vec3 V, float rough, float occ, vec2 r, int
     float a = max(A0, rough * rough); vec3 R = reflect(-V, N), T = normalize(abs(N.y) < 0.99 ? cross(N, vec3(0, 1, 0)) : vec3(1, 0, 0)), B = cross(N, T), v = vec3(dot(V, T), dot(V, B), max(1e-3, dot(V, N))), Rn = dot(R, Ng) <= 0.0 ? normalize(R + Ng * (0.02 - dot(R, Ng))) : R, o = P + Ng * (0.003 + 0.0015 * distance(P, uCam.xyz)); vec4 far = vec4(0.0), s = vec4(0.0); ivec2 cell = ivec2(gl_FragCoord.xy) % 3; float q = 0.0, k0 = float(cell.x + cell.y * 3) + 9.0 * float(n) * mod(uMisc.y, 64.0);
     for (int i = 0; i < n; i++) {
         float k = k0 + 9.0 * float(i); vec2 u = n > 1 ? fract((k + 0.5) * vec2(0.7548777, 0.5698403)) : r; vec3 h = vndf(v, a, u), D = reflect(-V, T * h.x + B * h.y + N * h.z); if (dot(D, Ng) <= 0.0) D = R; vec4 c = seenAt(o, D, n > 1 ? fract(k * 0.6180340) : fract(r.x * 17.0 + r.y * 5.0)); if (i == 0 && occ > 0.0 && (n > 1 || c.a < 1.0)) {
-            vec3 E = Rn;
+            vec3 E = Rn; float al = a;
 #ifdef NOW
             if (rough < 0.1) E = D;
 #else
-            if (n == 1) { vec3 w = D - Rn, e = Rn + w * min(1.0, 2.0 * min(a, 0.03) / max(length(w), 1e-4)); if (dot(e, Ng) > 0.01) E = normalize(e); }      // 顏色已經照粗糙度糊過，可是撞到、沒撞到只有兩種，柱子、屋頂的輪廓會是硬的、一節一節。方向也照粗糙度歪一點點，前後幾格平均起來邊就是柔的
+            vec3 up = N - Rn * dot(N, Rn); float nv = max(0.0, v.z), lo = min(2.0 * a, nv); envAx = up * (a + 0.5 * lo); envXi = (u.y - 0.5) * 0.6667; E = normalize(E + up * (a - 0.5 * lo)); al = a * max(nv, 0.15);      // 低於表面的那一半切掉，所以中間往外偏
+            if (n == 1) { vec3 w = D - Rn, e = E + w * min(1.0, 2.0 * min(a, 0.03) / max(length(w), 1e-4)); if (dot(e, Ng) > 0.01) E = normalize(e); }      // 顏色已經照粗糙度糊過，可是撞到、沒撞到只有兩種，柱子、屋頂的輪廓會是硬的、一節一節。方向也照粗糙度歪一點點，前後幾格平均起來邊就是柔的
 #endif
-            far.rgb = envSee(o + (T * (u.x - 0.5) + B * (u.y - 0.5)) * envJit, normalize(mix(E, N, a * a)), max(L0, envLod(a))) * occ; }
+            far.rgb = envSee(o + (T * (u.x - 0.5) + B * (u.y - 0.5)) * envJit, normalize(mix(E, N, a * a)), max(L0, envLod(al))) * occ; }
         c = mix(far, vec4(c.rgb, 1.0), c.a); s += c; q += sq1(luma(c.rgb));
     }
     s /= float(n); mirrorErr = n > 1 ? sqrt(max(0.0, q / float(n) - sq1(luma(s.rgb))) / float(n)) : 0.0; return s;

@@ -151,6 +151,12 @@ static const int OWN = 5; static const f32 OWN_AT[OWN][2] = {{0, 0.45f}, {0, 0.2
 static f32 lum(Vec3 c) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }
 static f32 leafLit(const BakeLight* b) { f32 s = 0, w = 1e-9f; for (int k = 1; k < OWN; k++) { const f32 e = lum(b[k].c[0]); s += e * e; w += e; } return s / w; }
 // 固定網格的一個角也不只量一點：角的光會一路漸層到隔壁的角，所以量的是「這個角管的那一片」，越靠近算得越重；葉縫裡露出來的牆同樣是越亮的點越看得到
+// 只有真的有葉子的地方才這樣算：光光的牆每一點都一樣看得到，照亮度加權只會偏亮，而且樣本差得越多（牆角、暗縫）、光線追得越少（雜訊），偏得越多——小屋和圍牆中間的縫因此亮了三成
+struct LeafNear {
+    static constexpr f32 C = 0.15f; std::unordered_set<u64> in; static u64 key(int x, int y, int z) { return (u64)(x & 0x1fffff) << 42 | (u64)(y & 0x1fffff) << 21 | (u64)(z & 0x1fffff); }
+    explicit LeafNear(const LiveSrc& S) { for (auto& t : S.items) for (auto& l : S.models[t.model].f.leaf) { const Vec3 p = t.xf.pt(l.p) / C; in.insert(key((int)floorf(p.x), (int)floorf(p.y), (int)floorf(p.z))); } }
+    bool at(Vec3 p) const { if (in.empty()) return false; const Vec3 q = p / C - Vec3(0.5f); const int x = (int)floorf(q.x), y = (int)floorf(q.y), z = (int)floorf(q.z); for (int k = 0; k < 8; k++) if (in.count(key(x + (k & 1), y + (k >> 1 & 1), z + (k >> 2)))) return true; return false; }      // 最近的八格：七公分半以內一定找得到
+};
 static const int VERT = 6;
 // 有燈的場景：一條光線碰巧打中燈旁邊極亮的一小塊，那個點就會突然亮好幾倍，牆上變成一粒一粒的亮斑。這種平均值只靠一兩條光線撐起來，很不穩（shaky：標準誤差是平均的幾成）：不穩、又比同一組第二亮的還亮三倍以上，就壓下來
 // c[1] 記的變化量只有三分之一，所以下面的 0.35 等於標準誤差是平均的六成；門檻是拿真的場景試出來的
@@ -298,8 +304,10 @@ bool bakeLive(Film& F, LiveSrc& S, const LiveGather& o, std::string* err) {
     // 葉子、草貼得再近也不算「被蓋住」：縫裡還是看得到後面的牆和地面，那裡暗是真的，不能拿旁邊的光去填
     if (!A.dir.empty()) for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (M.lit && M.sparse) parallelFor(M.solid.verts() * VERT, [&](size_t i) { i += (size_t)t.light * VERT; if (C[i].open < 0.2f) C[i].open = mmax(C[i].open, A.open(vp[i].p, vp[i].n)); }, 256); }
     std::vector<Vec3> glow(lamps ? nv : 0); const f64 ts = nowSec(); const std::vector<u8> plain = seenBy(S, vp); if (o.verbose) printf("樣本看得到的 %.0f%%（%.1f 秒）\n", (f64)std::count(plain.begin(), plain.end(), 1) * 100 / (f64)mmax<size_t>(1, plain.size()), nowSec() - ts);
+    const LeafNear leaves(S);
     for (auto& t : S.items) { const LiveSrcModel& M = S.models[t.model]; if (!M.lit) continue; const Mesh& m = M.solid; const size_t n = m.verts(), at = t.light; S.vert.resize(at + n); std::vector<u8> dark(n, 0), blind(n, 0);      // blind：六個樣本沒有一個看得到
-        for (size_t v = 0; v < n; v++) { Vec3 s, g; f32 w = 0, all = 0; const size_t a = (at + v) * VERT; auto add = [&](bool any) { for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[a + q]; const f32 c = vw[a + q] * (any || plain[a + q] ? 1.0f : 0.0f), k = c * mmax(0.0f, 1 - b.inside * 2) * (M.sparse ? msmooth(0.07f, 0.2f, b.open) : 1.0f) * (lum(b.c[0]) + 1e-4f); s += b.c[0] * k; g += b.glow * k; w += k; all += c * (lum(b.c[0]) + 1e-4f); } }; add(false); if (w <= 0) { blind[v] = 1; all = 0; add(true); } S.vert[at + v] = w > 0 ? s / w : C[a].c[0]; if (lamps) glow[at + v] = w > 0 ? g / w : Vec3(); dark[v] = M.sparse && w < all * 0.02f; }
+        for (size_t v = 0; v < n; v++) { Vec3 s, g; f32 w = 0, all = 0; const size_t a = (at + v) * VERT; bool leafy = false; for (size_t q = 0; q < (size_t)VERT && !leafy; q++) leafy = leaves.at(vp[a + q].p + vp[a + q].n * 0.05f);
+          auto add = [&](bool any) { for (size_t q = 0; q < (size_t)VERT; q++) { const BakeLight& b = C[a + q]; const f32 e = leafy ? lum(b.c[0]) + 1e-4f : 1.0f, c = vw[a + q] * (any || plain[a + q] ? e : 0.0f), k = c * mmax(0.0f, 1 - b.inside * 2) * (M.sparse ? msmooth(0.07f, 0.2f, b.open) : 1.0f); s += b.c[0] * k; g += b.glow * k; w += k; all += c; } }; add(false); if (w <= 0) { blind[v] = 1; all = 0; add(true); } S.vert[at + v] = w > 0 ? s / w : C[a].c[0]; if (lamps) glow[at + v] = w > 0 ? g / w : Vec3(); dark[v] = M.sparse && w < all * 0.02f; }
         if (lamps) {                                                          // 反彈來的：和網格上的鄰居一起取中間的那個，亮斑就沒了，漸層還在
             std::vector<u32> of(n + 1, 0), nb(m.idx.size() * 2); for (u32 i : m.idx) of[i + 1] += 2; for (size_t v = 0; v < n; v++) of[v + 1] += of[v]; { std::vector<u32> c(of.begin(), of.end() - 1); for (size_t i = 0; i < m.idx.size(); i++) { const size_t T = i / 3 * 3; nb[c[m.idx[i]]++] = m.idx[T + (i + 1) % 3]; nb[c[m.idx[i]]++] = m.idx[T + (i + 2) % 3]; } }
             std::vector<Vec3> b(n); for (size_t v = 0; v < n; v++) b[v] = vmax(S.vert[at + v] - glow[at + v], Vec3(0)); parallelFor(n, [&](size_t v) { if (dark[v] || blind[v]) return; std::vector<std::pair<f32, u32>> L{{lum(b[v]), (u32)v}}; for (u32 i = of[v]; i < of[v + 1]; i++) if (!dark[nb[i]] && !blind[nb[i]]) L.push_back({lum(b[nb[i]]), nb[i]}); std::sort(L.begin(), L.end()); L.erase(std::unique(L.begin(), L.end()), L.end()); if (L.size() > 2) S.vert[at + v] = glow[at + v] + b[L[L.size() / 2].second]; }, 512);
