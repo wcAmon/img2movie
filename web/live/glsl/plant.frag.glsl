@@ -4,7 +4,7 @@
 #include "volume.glsl"
 #include "item.glsl"
 #include "leaf.glsl"
-uniform mediump sampler3D tLeafy;                                             // 全場景的葉子一起算的遮蔽：比周圍一公尺半暗多少（C++ 的 leafField）
+uniform mediump sampler3D tLeafy;                                             // 全場景的葉子一起算的遮蔽：比周圍一公尺半暗多少，已經算過的份扣掉了（C++ 的 leafField）
 flat in highp uvec2 vR; in mediump ON vU;
 void main() {
     vec4 q4 = uInvVP * vec4(vec3(gl_FragCoord.xy * uRes.zw, gl_FragCoord.z) * 2.0 - 1.0, 1.0); vec3 vE = q4.xyz / q4.w;
