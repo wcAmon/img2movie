@@ -308,7 +308,7 @@ void Player::nextSpeed() { speed = (speed + 1) % 4; }
 void Player::turnBack() { back = !back; play = true; }
 void Player::scrub(int phase, f64 k) { if (phase == 0) { drag_ = play; play = false; } if (drag_ < 0) return; if (phase == 2) { play = drag_ > 0; drag_ = -1; return; } track.clear(); seek(clamp(k, 0, 1) * seconds); touched = true; }
 void Player::pass(f64 dt) {
-    f64 a, b; span(&a, &b); const f64 end = !play || mode < GO_ORBIT ? 1e9 : (back ? t - a : b - t) / SPEEDS[speed]; dusk_ = clamp(dusk_ + (end < BLINK || (hop_ && mode >= GO_ORBIT) ? -dt : dt) / BLINK, 0, 1); if (!play) return; t += dt * SPEEDS[speed] * (back ? -1 : 1); const f64 was = t; if (t >= b) t = a; else if (t < a) t = b - 1e-3; if (t != was && mode >= GO_ORBIT) cut = true; }      // 從頭再播，每個人都一下子回到原來的地方：繞著看、跟著走的鏡頭也直接換過去，不要甩過整個場景去追。前後各 BLINK 秒暗下去再亮起來
+    f64 a, b; span(&a, &b); const f64 end = !play || mode < GO_ORBIT ? 1e9 : (back ? t - a : b - t) / SPEEDS[speed]; dusk_ = clamp(dusk_ + (end < fmin(BLINK, (b - a) / SPEEDS[speed] / 4) || (hop_ && mode >= GO_ORBIT) ? -dt : dt) / BLINK, 0, 1); if (!play) return; t += dt * SPEEDS[speed] * (back ? -1 : 1); const f64 was = t; if (t >= b) t = a; else if (t < a) t = b - 1e-3; if (t != was && mode >= GO_ORBIT) cut = true; }      // 從頭再播，每個人都一下子回到原來的地方：繞著看、跟著走的鏡頭也直接換過去，不要甩過整個場景去追。前後各 BLINK 秒暗下去再亮起來；影片比這個還短的時候，最多暗四分之一的時間，不然一路都是黑的
 
 // ── 旋鈕、存好的鏡頭 ──
 void Player::open(int which) { sheet = which == sheet ? 0 : which; more_ |= PT_SHEET | PT_DIALS; }
