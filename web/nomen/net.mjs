@@ -5,9 +5,13 @@
 import { room } from "nomen/room";
 const SPAN = 5000, MOST = 19, LATE = 12000, QUIET = 1800, BYTES = 4096;       // LATE：這麼久沒有回答的，當作到了（名額再過 5 秒還回來）
 
+// 整頁重新載入（回大廳）也要記得送過幾則：房間只知道它處理過的，人多的時候被平台丟掉的那幾則，房間不知道，平台卻算進去。main.mjs 把 sent() 存在這次造訪裡，新的一頁用 seed() 接著算
+export const sent = () => { const now = performance.now(), wall = Date.now(); return slots.map((s) => Math.round(wall - (s.until === Infinity ? 0 : Math.max(0, now + SPAN - s.until)))); };
+export const seed = (L) => { if (!Array.isArray(L)) return; for (let i = slots.length; i--;) if (slots[i].told) slots.splice(i, 1); seeded = true; const now = performance.now(), wall = Date.now(); for (const t of L.slice(0, 24)) if (typeof t === "number" && wall - t < SPAN) slots.push({ q: 0, until: now + SPAN - Math.max(0, wall - t) + 200 }); };
+
 export const N = { online: false, up: false, hi: null, scenes: null, state: "" };      // up：可不可以上傳；state："" 連線中或正常、"lost" 斷線重連、其他是不會自己好的（RATE、FULL…）
-const subs = new Map(); export const on = (t, f) => { if (!subs.has(t)) subs.set(t, new Set()); subs.get(t).add(f); return () => subs.get(t).delete(f); }; const tell = (t, x) => { for (const f of [...(subs.get(t) || [])]) f(x); };
-const slots = [], line = [], flying = new Map(), sources = []; let n = 0, timer = 0, cat = [], last = 0, calm = 1;      // last：最近一次收到東西；calm：連續等不到就一次比一次有耐心（網路真的很慢的時候，重問只會更慢）
+const subs = new Map(); export const on = (t, f) => { if (!subs.has(t)) subs.set(t, new Set()); subs.get(t).add(f); return () => subs.get(t).delete(f); }; export const tell = (t, x) => { for (const f of [...(subs.get(t) || [])]) f(x); };
+const slots = [], line = [], flying = new Map(), sources = []; let n = 0, timer = 0, cat = [], last = 0, calm = 1, seeded = false;      // last：最近一次收到東西；calm：連續等不到就一次比一次有耐心（網路真的很慢的時候，重問只會更慢）
 const wide = new TextEncoder(); export const sizeOfMessage = (m) => wide.encode(JSON.stringify(m)).length;
 
 // 問一件事：回傳最後那一則回答；each 會先收到前面的每一則。斷線、逾時會自己再問一次（每一種要求重複做都沒關係）
@@ -28,16 +32,16 @@ function pump() {
 const due2 = (j) => Math.max(j.at, last) + QUIET * calm;                       // 這一則等到什麼時候就再問一次。別的回答還在來的話，就是排在後面，不算沒有回答
 function late() { const now = performance.now(), J = [...flying.values()].filter((j) => now >= due2(j)); if (J.length) calm = Math.min(8, calm * 2); for (const j of J) { land(j); back(j, "等不到房間回答"); } pump(); }
 const land = (j) => { flying.delete(j.q); if (j.from) j.from.busy--; };
-function back(j, why) { if (j.from || j.tries++ >= 3) { j.no(new Error(why)); return; } line.unshift(j); }      // 大批的不重問同一則：讓來源重新決定要什麼
+function back(j, why) { if (j.from || j.tries++ >= 5) { j.no(new Error(why)); return; } if (j.tries < 3) line.unshift(j); else setTimeout(() => { line.unshift(j); pump(); }, 200 << j.tries); }      // 大批的不重問同一則：讓來源重新決定要什麼。別的連掉兩次，就是房間很忙：等一下再問
 
 function heard(m) {
   const now = last = performance.now(); if (m.q) { calm = 1; for (const s of slots) if (s.q <= m.q && s.until === Infinity) s.until = now + SPAN + 60; }      // 一條連線裡的訊息照順序到：收到第 q 則的回答，q 以前的都到了
   if (m.t === "hi") return join(m); if (m.t === "cat") { if (!m.k) cat = []; cat[m.k] = JSON.parse(m.j); if (m.k + 1 === m.of) { N.scenes = cat.flat(); tell("scenes", N.scenes); } return; }
-  if (m.f) { tell("free", m); return; }      // 伺服器主動送的（進場時的封面）
+  if (m.t === "go") return tell("go", m); if (m.f) { tell("free", m); return; }      // 伺服器主動送的（進場時的封面）
   const j = flying.get(m.q); if (!j) { if (m.t === "d") tell("late", m); return; } if (j.each) j.each(m); if (m.e || !/^(d|list|cam|cams)$/.test(m.t)) { land(j); j.ok(m); for (const x of [...flying.values()]) if (x.q < m.q) { land(x); back(x, "房間沒有回答"); } pump(); }      // 回答照順序到：後面的都答了，前面還沒答的就是掉了，馬上再問，不必等逾時
 }
 function join(m) {                                                            // 進場、重新連上、房間換了版本，都會收到這一則
-  const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first) for (const a of m.sent || []) slots.push({ q: 0, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到
+  const now = performance.now(), first = !N.hi; N.hi = m; N.up = m.up; if (first && !seeded) for (const a of m.sent || []) slots.push({ q: 0, told: true, until: now + SPAN - a + 200 }); for (const s of slots) if (s.until === Infinity) s.until = now + SPAN;      // 斷線前送的，可能剛剛才到
   clearTimeout(door); N.online = true; N.state = ""; const again = [...flying.values()]; flying.clear(); for (const s of sources) s.busy = 0; for (const j of again.reverse()) { j.from ? j.no(new Error("斷線")) : line.unshift(j); } tell("state", ""); tell("hi", m); pump();
 }
 function gone(why) { N.online = false; if (N.state !== why) { N.state = why; tell("state", why); } knock(); }

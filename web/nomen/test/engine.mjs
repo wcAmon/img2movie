@@ -13,29 +13,33 @@
 //   只跑迴圈、不查也不送的程式，這個時鐘看不到；但 100 毫秒的上限是用量的，一樣擋得下來。
 import vm from "node:vm"; import readline from "node:readline"; import { openD1, cpuNow } from "./d1.mjs";
 export const SCALE = 3.1; const LIKE = 13, COUNT = 0.45e-3, DEEP = 6e-6, REF = 0.085;
-const GUESS = { query: 0.117, row: 0.024, read: 7.7e-6, out: 0.256, sent: 2.4e-6 };
-const LIMIT = { work: 100, queries: 50, out: 288, bytes: 65536, log: 4096 }, NAMES = ["onStart", "onPlayerJoin", "onPlayerLeave", "onMessage", "onPlayerPage", "onPlayerAway", "onPlayerBack"];
-const KERNEL = `(() => {
+export const GUESS = { query: 0.117, row: 0.024, read: 7.7e-6, out: 0.256, sent: 2.4e-6 };
+export const LIMIT = { work: 100, queries: 50, out: 288, bytes: 65536, log: 4096 }, NAMES = ["onStart", "onPlayerJoin", "onPlayerLeave", "onMessage", "onPlayerPage", "onPlayerAway", "onPlayerBack"];
+export const KERNEL = `(() => {
   const { parse, stringify } = JSON, exec = RegExp.prototype.exec, S = { live: false, out: [], bytes: 2, chars: 0, deep: 0, bad: "", logs: [], size: 0 };
   const steep = (v, k) => { let n = 0; for (; v && typeof v === "object" && n < 5000; n++) v = Object.values(v).pop(); S.deep += k * n * n; }; JSON.stringify = (v, ...a) => { steep(v, 1); return stringify(v, ...a); };
   const count = (s) => { if (RegExp.prototype.exec === exec) S.chars += s.length; return S.wide(s); };      // 程式換掉 exec 的話，平台那一步就不花時間（數錯了主機還會再數一次）
   const post = (head, msg) => { if (!S.live) throw new Error("room: not available here"); steep(msg, 2.2); const m = stringify(msg === undefined ? null : msg, (k, v) => v); if (typeof m !== "string") { S.bad = "the message is not JSON"; return; } S.bytes += count("{" + head + ',"msg":' + m + "}") + 1; S.out.push([head, m]); if (S.out.length > ${LIMIT.out}) S.bad = "more than ${LIMIT.out} commands in one callback"; if (S.bytes > ${LIMIT.bytes}) S.bad = "the commands are more than ${LIMIT.bytes} bytes of JSON"; };
-  const room = Object.freeze({ sendTo(id, msg) { if (typeof id !== "string" || !id) throw new TypeError("room.sendTo: the player id must be a non-empty string"); post('"op":"sendTo","to":' + stringify(id), msg); }, broadcast(msg) { post('"op":"broadcast"', msg); } });
+  const room = Object.freeze({ sendTo(id, msg) { if (typeof id !== "string" || !id) throw new TypeError("room.sendTo: the player id must be a non-empty string"); post('"op":"sendTo","to":' + stringify(id), msg); }, broadcast(msg, o) { const to = o && o.to === "all" ? ',"scope":"all"' : o && Number.isInteger(o.shard) ? ',"scope":"shard","shard":' + o.shard : ""; post('"op":"broadcast"' + to, msg); } });
   const console = Object.freeze({ log(...a) { const line = a.map((x) => typeof x === "string" ? x : (() => { try { return stringify(x); } catch { return String(x); } })()).join(" "); if ((S.size += line.length + 1) <= ${LIMIT.log}) S.logs.push(line); } });
   Date.now = () => S.now(); return { S, room, console, parse };
 })()`;
+// server.js 是一個模組；這裡把它包成一個函式，回傳它匯出的那幾個 callback
+export const bare = () => { const c = vm.createContext({}); vm.runInContext("delete globalThis.WebAssembly; delete globalThis.Intl; delete globalThis.SharedArrayBuffer; delete globalThis.Atomics;", c); return c; };
+export const script = (src) => new vm.Script(`(function () { "use strict";\n${src.replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, "")}\nreturn { ${NAMES.map((n) => `${n}: typeof ${n} === "function" ? ${n} : undefined`).join(", ")} };\n})()`, { filename: "server.js" });
 const gc = globalThis.gc || (() => {}); let t0 = 0, wall = 0, scale = SCALE, pace = 1, cut = 0, stopped = null;      // cut：測試用，下一個 callback 做完第幾次 batch 就停在那裡（平台中途停掉就是這樣：資料庫已經寫了，程式沒有下文）
 const spent = (ms = cpuNow() - t0) => { const db = d1.use.ms; return ((Math.max(0, ms - db) * LIKE + db) * REF) / pace + (K ? K.S.chars * COUNT + K.S.deep * DEEP : 0); };      // 這個 callback 到現在，平台的引擎在這台電腦上要多久
-const clock = () => { const u = d1.use, S = K.S; return u.queries * GUESS.query + u.rows * GUESS.row + u.chars * GUESS.read + S.out.length * GUESS.out + S.bytes * GUESS.sent + S.chars * COUNT + S.deep * DEEP + u.ms * REF / pace; };
+export const guess = (u, S) => u.queries * GUESS.query + u.rows * GUESS.row + u.chars * GUESS.read + S.out.length * GUESS.out + S.bytes * GUESS.sent + S.chars * COUNT + S.deep * DEEP;
+const clock = () => guess(d1.use, K.S) + d1.use.ms * REF / pace;
 const words = Array.from({ length: 40 }, (_, i) => `word-${i}`), probe = () => { const t = cpuNow(); let n = 0; for (let k = 0; k < 12; k++) for (const w of words) { const o = { w, k, s: w + k }; n += o.s.charCodeAt(o.s.length - 1) + JSON.stringify(o).length; } return n > 0 ? cpuNow() - t : 0; };
 const begin = () => { pace = Math.max(0.02, Math.min(probe(), probe())); d1.reset(); K.S.chars = K.S.deep = 0; wall = Date.now(); t0 = cpuNow(); };
 let program = null, K = null, d1 = null;
 function load(src) {
   program = K = null; if (/^\s*import[\s{*"']/m.test(src)) return { err: "server.js 不能 import", kind: "COMPILE" };
-  const body = src.replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, ""), context = vm.createContext({}); vm.runInContext("delete globalThis.WebAssembly; delete globalThis.Intl; delete globalThis.SharedArrayBuffer; delete globalThis.Atomics;", context);
+  const context = bare();
   const db = Object.freeze({ ...d1.db, batch: async (l) => { const r = await d1.db.batch(l); if (cut && !--cut) { stopped(); await new Promise(() => {}); } return r; } });
   K = vm.runInContext(KERNEL, context); K.S.now = () => Math.floor(wall + clock() * scale); K.S.wide = (s) => Buffer.byteLength(s); Object.assign(context, { room: K.room, console: K.console, db }); d1.use.enabled = false;      // 模組本體不能用 room 和 db
-  begin(); try { program = new vm.Script(`(function () { "use strict";\n${body}\nreturn { ${NAMES.map((n) => `${n}: typeof ${n} === "function" ? ${n} : undefined`).join(", ")} };\n})()`, { filename: "server.js" }).runInContext(context, { timeout: 3000 }); } catch (e) { return { err: String((e && e.stack) || e).split("\n").slice(0, 3).join(" | "), kind: "COMPILE" }; } finally { d1.use.enabled = true; } return { us: spent() * 1000 };
+  begin(); try { program = script(src).runInContext(context, { timeout: 3000 }); } catch (e) { return { err: String((e && e.stack) || e).split("\n").slice(0, 3).join(" | "), kind: "COMPILE" }; } finally { d1.use.enabled = true; } return { us: spent() * 1000 };
 }
 async function call(name, player, msg) {
   if (!program) return { err: "no program", kind: "HOST" }; if (typeof program[name] !== "function") return { us: 0 }; const S = K.S; Object.assign(S, { live: true, out: [], bytes: 2, bad: "", logs: [], size: 0 });

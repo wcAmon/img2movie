@@ -25,9 +25,9 @@ const jobs = new Map(), recent = new Map(), lists = new Map(); let shelf = null,
 //   上一個要是被平台中途停掉（began 沒有清掉）、出錯或跑太久，接下來就少做一點（weak＝1），再一次就只做最少的（weak＝2）；順利十二次才加回一級。這樣不會連續超時三次。
 //   中途停掉的那一個，記憶體裡的帳可能只記到一半（列已經存了，還沒算進去）：全部丟掉，從資料庫再讀一次。
 const LONG = 35; let t0 = 0, began = false, weak = 0, good = 0, asked = 0, spent = 0;      // asked、spent：這個 callback 查了幾次、送了大約幾個位元組
-const late = () => Date.now() - t0 > (weak ? 12 : LONG), less = () => { weak = Math.min(2, weak + 1); good = 0; }, wipe = () => { jobs.clear(); lists.clear(); shelf = null; held = -1; };
-function start() { if (began) { less(); wipe(); } began = true; t0 = Date.now(); asked = spent = 0; if (quick) RegExp.prototype.exec = exec; }
-function stop() { began = false; if (Date.now() - t0 > 2 * LONG) less(); else if (weak && ++good > 12) { weak--; good = 0; } }
+const late = () => Date.now() - t0 > (weak ? 12 : LONG), less = () => { weak = Math.min(2, weak + 1); good = 0; }, wipe = () => { jobs.clear(); lists.clear(); hot.clear(); held8 = 0; shelf = null; held = -1; };
+function start() { if (began) { less(); wipe(); } began = true; t0 = Date.now(); asked = spent = 0; pace(); if (quick) RegExp.prototype.exec = exec; }
+function stop() { began = false; ended = Date.now(); if (ended - t0 > 2 * LONG) less(); else if (weak && ++good > 12) { weak--; good = 0; } }
 // 平台每送一則，就用三次正規表示式數裡面有幾個多位元組的字：一萬兩千個字要五毫秒以上，佔掉一次回答的九成時間。
 // 場景的內容全部是 ASCII（幾個字就是幾個位元組），送這些的時候讓它不必找。平台收到以後自己會再數一次、由它決定，所以這裡不會讓任何上限失效；哪一天平台改了，也只是慢一點。
 const exec = RegExp.prototype.exec, none = () => null, quick = (() => { try { RegExp.prototype.exec = none; RegExp.prototype.exec = exec; return true; } catch { return false; } })();
@@ -69,37 +69,66 @@ const tell = (to, S) => { spent += S.size; S.parts.forEach((j, k) => send(to, { 
 // 清單換了：告訴大家。這一次已經送了很多東西的話（有人在收場景），加上去會超過 64 KiB、兩樣都不見：等下一則
 async function spread() { const S = await shelves(); if (spent + S.size > ALL) return; tell(null, S); news = S !== shelf; }
 async function hello(p) {      // 進場、重新連上都會送；那一次剛好掉了，頁面會自己來問（op：hi）
-  const now = Date.now(), up = may(p), m = { t: "hi", up, sent: (recent.get(p.id) || []).map((t) => now - t).filter((a) => a < 5500) };
+  const now = Date.now(), up = may(p), m = { t: "hi", up, sent: (recent.get(p.id) || []).map((t) => now - t).filter((a) => a < 5500).slice(-24) };
   if (up) { m.most = MOST.rows; m.rows = await count(); m.jobs = await waiting(); } room.sendTo(p.id, m); const S = await shelves(), left = ALL - 3 * wide(m) - 64 - S.size - 100;
   await rows(fit(S.pics, left), (x) => send(p.id, Object.assign(x, { f: 1 })), left); tell(p.id, S);      // 進場的這一次不花訪客的名額：順便把前面幾張封面先送過去
 }
 // 傳到一半的有哪些、傳到哪裡。剛重開時還沒數過的先不說傳到哪裡（all＝0），dig 的時候一次多數一份
 async function waiting(dig) { const o = []; for (const r of await all("SELECT id, k, title FROM x_job ORDER BY at")) { let J = jobs.get(r.k); if (!J && dig && !late()) { J = await jobOf(r.k); dig = false; } o.push({ id: r.id, k: r.k, title: r.title, all: J ? J.all : 0, left: J ? J.left : 0 }); } return o; }
 
+// ── 人多的時候 ── 一個人收一個大的場景，要佔住這裡大約半秒。幾十個人一起來，要做的比做得完的多；平台最多讓 64 則在等，再來的直接丟掉，也不告訴頁面，頁面只好重問，就更塞。
+//   所以由這裡排（說法像看診叫號）。第一眼：同時在路上的最多 way 則，位子滿了就排隊（open 的回答裡 w：大約還要幾毫秒），輪到了送一則 go；其餘的內容：大家平分剩下的時間（open、get 的回答裡 m：同時最多幾則在路上，o：過幾毫秒再問）。
+//   人少的時候這幾格都沒有，頁面和以前一樣一口氣要。以前的頁面不說這一則是第一眼還是其餘（m.p），也看不懂這幾格：照樣馬上回答。
+//   now1：輪到的人 → { n 還要幾則, t 什麼時候輪到的 }；line1：在等的人（先來的在前面）→ 還要幾則；owed：在等的一共幾則；rest：正在收其餘的人 → 最近一次來問；cost：一則 get 佔多久（邊做邊量）；share：其餘的可以用掉幾成時間；dozing：叫他等一下再來拿其餘的（等最久的在前面）；spare：剛才閒著幾毫秒；each：有人在排隊的時候，叫一則要隔多久（說要等幾秒用的）；called：上一次什麼時候叫的
+const SPELL = 3000, now1 = new Map(), line1 = new Map(), rest = new Map(); let way = 32, owed = 0, cost = 12, share = 0.8, ended = 0, idle = 0, mark = 0, spare = 0, each = 12, called = 0; const dozing = new Map();      // SPELL：一個位子最多佔這麼久（網路慢的人，自己接著收就好）
+// 空檔有多少，看得出忙不忙：半秒看一次。幾乎沒有空檔，在等的就會越排越長（進場、封面這些不必叫號的也在裡面）：少叫幾個、其餘的慢一點；空檔很多就多一點、快一點
+function pace() { const gap = Math.max(0, t0 - ended - 2); idle += gap; spare = Math.min(100, spare / 2 + gap); if (t0 - mark > 500) { const k = idle / (t0 - mark); share = Math.min(1.2, Math.max(0.1, share * (k < 0.05 ? 0.8 : k > 0.2 ? 1.25 : 1))); way = Math.min(40, Math.max(12, way + (k < 0.02 ? -4 : k > 0.1 ? 4 : 0))); idle = 0; mark = t0; } }
+function queue(p, n) { const x = { t: "end" }; if (line1.has(p.id)) { owed += n - line1.get(p.id); line1.set(p.id, n); } else if (n > 0 && !now1.has(p.id)) { if (line1.size || !fits(n)) { if (!line1.size) called = t0; line1.set(p.id, n); owed += n; } else now1.set(p.id, { n, t: t0 }); } if (line1.has(p.id)) x.w = Math.round(owed * each); return next(p, x); }
+const fits = (n) => { let k = Math.min(8, n); for (const [id, a] of now1) { if (t0 - a.t > SPELL) now1.delete(id); else k += Math.min(8, a.n); } return k <= way; };
+function call() {      // 有位子了：叫下一個。第一眼都沒有人在等、伺服器又閒著，就提早叫等最久的來拿其餘的。這一次送的要是快滿 64 KiB 了就等下一則：超過的話，連剛才送的都不算
+  const go = (id, x) => { spent += 160; room.sendTo(id, x); }, full = () => spent > ALL - 400;
+  while (line1.size) { const [id, n] = line1.entries().next().value; if (full() || !fits(n)) return; line1.delete(id); owed -= n; now1.set(id, { n, t: t0 }); go(id, { t: "go" }); each += (Math.min(500, (t0 - called) / n) - each) * 0.2; called = t0; }
+  for (const id of dozing.keys()) { if (spare < cost || full()) break; spare -= cost; dozing.delete(id); go(id, { t: "go", o: 1 }); }
+}
+function next(p, x) {
+  rest.delete(p.id); for (const [id, t] of rest) { if (t0 - t < 8000) break; rest.delete(id); } rest.set(p.id, t0); dozing.delete(p.id); const n = rest.size, gap = n * cost / (line1.size ? 0.15 : share);
+  if (gap > 260) { dozing.set(p.id, t0); x.m = 1; x.o = Math.round(Math.min(5000, gap) * (0.75 + Math.random() / 2)); } else if (n > 8) x.m = Math.ceil(60 / n); return x;      // 260：一個人本來就是平均這麼久才問得了一則（5 秒 19 則）
+}
+function after(p, kind) { cost += (Math.min(60, Date.now() - t0 + 1.5) - cost) * 0.1; if (kind === 1) { const n = line1.get(p.id); if (n) { owed -= n; line1.delete(p.id); now1.set(p.id, { n, t: t0 }); } const a = now1.get(p.id); if (a && --a.n < 1) now1.delete(p.id); return null; } if (kind !== 3) return null; quit(p.id); return next(p, {}); }      // 還沒叫到就自己來了（等太久、叫的那一則掉了）：算輪到了，不然等一下叫到他，位子就空著
+const quit = (id) => { const n = line1.get(id); if (n) { owed -= n; line1.delete(id); } now1.delete(id); }, away = (p) => { quit(p.id); rest.delete(p.id); dozing.delete(p.id); };
+
 // ── 下載。只送正在用的包（傳到一半的別人看不到）。一個 callback 最多送 64 KiB，每一次都盡量塞滿：訪客 5 秒只能問 20 次 ──
+// 最近有人要的留在記憶體裡（hot：雜湊 → 這一包的每一列，最久沒有人要的先丟）：好幾個人看同一個場景，只從資料庫讀一次，一則省下將近一半的時間。
+//   平台給程式的記憶體是 32 MiB，用光了整個房間就停了：最多留 HOT 個字（內容都是 ASCII，一個字一個位元組），最大的場景放得下
+const HOT = 8e6, hot = new Map(); let held8 = 0;
+function keep(L) { for (const x of L) { let H = hot.get(x.hash); if (!H) hot.set(x.hash, H = { d: [], n: 0 }); if (H.d[x.seq] === undefined) { H.d[x.seq] = x.data; H.n += x.data.length; held8 += x.data.length; } } for (const [h, H] of hot) { if (held8 <= HOT) break; hot.delete(h); held8 -= H.n; } }
 // R：[[哪一包, 從第幾列, 幾列]…]；left：這個 callback 還能送幾個位元組。時間不夠就只送前面的，最後一則寫 c＝1：後面的還有，再來問
 async function rows(R, say, left, last) {
-  const st = []; let n = [40, 16, 1][weak], more = false; for (const r of R.slice(0, 16)) { const h = hash(r && r[0]), a = int(r && r[1], 0, 1e5), ask = int(r && r[2], 1, 40), k = Math.min(n, ask); if (!h || a < 0 || ask < 1) continue; if (k < ask) more = true; if (k < 1) continue; n -= k; st.push(q("SELECT hash, seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? AND EXISTS (SELECT 1 FROM uses WHERE hash = piece.hash) ORDER BY seq", h, a, a + k)); }
-  let r = [], d = "", sent = 0; const size = () => d.length + r.length * 40 + 48, flush = (e) => { if (r.length || e) { sent += size() + 64; spent += size() + 64; say(Object.assign({ t: "d", r, d }, e)); } r = []; d = ""; };
-  send: for (const a of await batch(st)) for (const x of a.results) { const w = x.data.length + 40; if (size() + w > OUT) { flush(); if (late()) { more = true; break send; } } if (sent + size() + w + 64 > left) { more = true; break send; } r.push([x.hash, x.seq, x.data.length]); d += x.data; }
-  flush(last && more ? { ...last, c: 1 } : last);
+  const st = [], L = []; let n = [40, 16, 1][weak], more = false;
+  for (const r of R.slice(0, 16)) {
+    const h = hash(r && r[0]), a = int(r && r[1], 0, 1e5), ask = int(r && r[2], 1, 40), k = Math.min(n, ask); if (!h || a < 0 || ask < 1) continue; if (k < ask) more = true; if (k < 1) continue; n -= k; let H = hot.get(h); if (H) { for (let s = a; s < a + k; s++) if (H.d[s] === undefined) { H = undefined; break; } if (H) { hot.delete(h); hot.set(h, H); } }
+    L.push([h, a, k, H, H ? -1 : st.length]); if (!H) st.push(q("SELECT hash, seq, data FROM piece WHERE hash = ? AND seq >= ? AND seq < ? AND EXISTS (SELECT 1 FROM uses WHERE hash = piece.hash) ORDER BY seq", h, a, a + k));
+  }
+  let r = [], d = "", sent = 0; const A = st.length ? await batch(st) : [], size = () => d.length + r.length * 40 + 48, flush = (e) => { if (r.length || e) { sent += size() + 64; spent += size() + 64; say(Object.assign({ t: "d", r, d }, e)); } r = []; d = ""; };
+  send: for (const [h, a, k, H, i] of L) { const X = H ? null : A[i].results, m = H ? k : X.length; for (let j = 0; j < m; j++) { const s = H ? a + j : X[j].seq, x = H ? H.d[s] : X[j].data, w = x.length + 40; if (size() + w > OUT) { flush(); if (late()) { more = true; break send; } } if (sent + size() + w + 64 > left) { more = true; break send; } r.push([h, s, x.length]); d += x; } }
+  flush(last && more ? { ...last, c: 1 } : last); for (const a of A) keep(a.results);
 }
-const get = (p, m, say) => rows(Array.isArray(m.r) ? m.r : [], (x) => say(x, true), ALL - (news && shelf ? shelf.size : 0), { e: 1 });      // 有新的清單要告訴大家：留位子給它
+const get = async (p, m, say) => { await rows(Array.isArray(m.r) ? m.r : [], (x) => say(x.e ? Object.assign(x, after(p, m.p)) : x, true), ALL - (news && shelf ? shelf.size : 0), { e: 1 }); };      // 有新的清單要告訴大家：留位子給它
 // 這幾包（[雜湊, 位元組數]）從頭開始，left 個位元組放得下哪幾列
 function fit(P, left) { const r = [], seen = new Set(), into = crate(left); for (const [h, n] of P) { if (seen.has(h) || !hash(h)) continue; seen.add(h); let k = 0; while (k < rowsOf(n) && into(wideOf(sizeOf(n, k)))) k++; if (k) r.push([h, 0, k]); if (k < rowsOf(n) || r.length >= 16) break; } return r; }
 // 打開一個場景：目錄、這個人存的鏡頭、第一眼的前面幾包，一次給
 //   目錄最多十二萬個字：只向資料庫拿正要送的那幾段。整份搬進來的話，光是搬就要三十毫秒以上（以前的版本放的沒有先把中文寫成 \u，更慢）
 //   記得的只有：幾個字、是不是全部 ASCII、第一眼要哪幾包
 async function listOf(id) {
-  if (lists.has(id)) return lists.get(id); const r = await one("WITH s AS MATERIALIZED (SELECT list, CASE WHEN json_valid(list) THEN MIN(48, COALESCE(json_extract(list, '$.first'), 0)) END AS f FROM scene WHERE id = ?) SELECT length(list) AS n, length(list) = length(CAST(list AS BLOB)) AS a, CASE WHEN f > 0 THEN (SELECT json_group_array(json_array(json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'))) FROM json_each(s.list, '$.pieces') AS j WHERE j.key < s.f) END AS first FROM s", id); if (!r) return null;
-  if (lists.size > 60) lists.delete(lists.keys().next().value); const o = { n: r.n, ascii: r.a === 1, first: json(r.first, null) || [] }; lists.set(id, o); return o;
+  if (lists.has(id)) return lists.get(id); const r = await one("WITH s AS MATERIALIZED (SELECT list, CASE WHEN json_valid(list) THEN MIN(48, COALESCE(json_extract(list, '$.first'), 0)) END AS f FROM scene WHERE id = ?) SELECT length(list) AS n, length(list) = length(CAST(list AS BLOB)) AS a, CASE WHEN f > 0 THEN (SELECT SUM(json_extract(j.value, '$[4]')) FROM json_each(s.list, '$.pieces') AS j WHERE j.key < json_extract(s.list, '$.first')) END AS big, CASE WHEN f > 0 THEN (SELECT json_group_array(json_array(json_extract(j.value, '$[3]'), json_extract(j.value, '$[4]'))) FROM json_each(s.list, '$.pieces') AS j WHERE j.key < s.f) END AS first FROM s", id); if (!r) return null;
+  if (lists.size > 60) lists.delete(lists.keys().next().value); const o = { n: r.n, ascii: r.a === 1, first: json(r.first, null) || [], big: r.big || 0 }; lists.set(id, o); return o;
 }
 async function open(p, m, say) {
   const id = sceneOf(m.id), from = int(m.from || 0, 0, 1e4), S = id && from >= 0 ? await listOf(id) : null; if (!S) return say({ t: "no", why: "NONE" }); const wid = S.ascii ? PART : 2900, of = Math.ceil(S.n / wid), at = [0, 1, 2, 3, 4].map((i) => (from + i) * wid + 1); let left = ALL, k = from; const out = (x, w = wide(x) + 90, ascii = true) => { left -= w; spent += w; say(x, ascii); };
   const D = from < of ? await one("SELECT substr(list, ?, ?) AS a, substr(list, ?, ?) AS b, substr(list, ?, ?) AS c, substr(list, ?, ?) AS d, substr(list, ?, ?) AS e FROM scene WHERE id = ?", ...at.flatMap((x) => [x, wid]), id) : null;      // 由資料庫切：一個表情符號在它那裡是一個字、在這裡是兩個
   for (const d of D ? [D.a, D.b, D.c, D.d, D.e] : []) { if (!d || (k > from && late())) break; const x = { t: "list", k: k++, of, d }; if (S.ascii) out(x); else out(x, 4 * d.length + 160, false); } if (from) return say({ t: "end" });
   const C = await shots(p, id, 0, 4); if (C.length <= 3) for (const c of C) out(shot(c)); else out({ t: "cams", n: (await one("SELECT COUNT(*) AS n FROM x_cam WHERE who = ? AND scene = ?", p.id, id)).n });      // 多的話頁面再用 cams 來拿
-  if (k === of && left > 6000 && !late()) await rows(fit(S.first, left - 100), (x) => say(x, true), left - 100); say({ t: "end" });
+  let got = 0; if (k === of && left > 6000 && !late()) await rows(fit(S.first, left - 100), (x) => { got += x.d.length; say(x, true); }, left - 100); const n = Math.max(0, Math.ceil((S.big * 1.27 - got) / 61000)); say(m.p === 1 ? queue(p, n) : { t: "end" });
 }
 
 // ── 上傳：頁面先說這個檔的代號（目錄的雜湊），伺服器說還缺哪幾列，頁面就傳那幾列；全部到齊就一次換上去 ──
@@ -171,7 +200,7 @@ async function finish(p, J, say) {
     q("INSERT OR IGNORE INTO uses(scene, hash) SELECT x_job.id, json_extract(j.value, '$[0]') FROM x_job, json_each(x_job.pieces) AS j WHERE x_job.k = ?", J.k), q("DELETE FROM x_job WHERE k = ?", J.k)]);
   jobs.delete(J.k); changed(J.id); say({ t: "done", id: J.id });
 }
-const changed = (id) => { shelf = null; lists.delete(id); news = tidy = true; };      // 清單換了：這一則做完要是還有時間就告訴大家，沒有就等下一則
+const changed = (id) => { shelf = null; lists.delete(id); hot.clear(); held8 = 0; news = tidy = true; };      // 清單換了：這一則做完要是還有時間就告訴大家，沒有就等下一則
 async function forget(k) { jobs.delete(k); await batch([q("DELETE FROM x_job WHERE k = ?", k)]); tidy = true; }
 async function drop(p, m, say) { if (hash(m.k)) await forget(m.k); say({ t: "ok" }); }
 async function del(p, m, say) { const id = sceneOf(m.id); if (!id) return say({ t: "no", why: "NONE" }); await batch([q("DELETE FROM scene WHERE id = ?", id), q("DELETE FROM uses WHERE scene = ?", id), q("DELETE FROM x_card WHERE scene = ?", id)]); changed(id); say({ t: "ok" }); }
@@ -201,11 +230,11 @@ const OPS = { hi: hello, open, get, cams, cam, uncam }, OWN = { up, dir, put, mo
 const oops = (what, e) => { console.log("錯誤", what, String((e && e.message) || e).slice(0, 200)); };
 export async function onStart() { start(); await prepare(); await batch([q("DELETE FROM x_job WHERE at < ?", Date.now() - KEEP), q("DELETE FROM x_dir")]); stop(); }
 export async function onPlayerJoin(p) { start(); try { await prepare(); await hello(p); } catch (e) { oops("進場", e); room.sendTo(p.id, { t: "no", why: "ERROR" }); } stop(); }
-export function onPlayerLeave(p) { for (const J of jobs.values()) back(J, p.id); }
+export function onPlayerLeave(p) { t0 = Date.now(); spent = 0; for (const J of jobs.values()) back(J, p.id); away(p); call(); }
 // 出錯的時候：上傳的那幾種可能帳記到一半，began 不清掉，下一個就會把記憶體裡的丟掉、從資料庫再讀。一般訪客的不會改到帳，只算這一則沒做成——不然有人一直送會出錯的，別人就一直慢
 export async function onMessage(p, m) {
   start(); const now = Date.now(), t = (recent.get(p.id) || []).filter((a) => now - a < 6000); t.push(now); recent.delete(p.id); recent.set(p.id, t); if (recent.size > 300) recent.delete(recent.keys().next().value); if (!m || typeof m !== "object") return stop();
   const n = Number.isSafeInteger(m.q) ? m.q : 0, say = (x, ascii) => { x.q = n; if (ascii) send(p.id, x); else room.sendTo(p.id, x); }, op = typeof m.op === "string" ? m.op : "", mine = own(OWN, op), f = mine ? OWN[op] : own(OPS, op) ? OPS[op] : null;
   if (!f || (mine && !may(p))) { say({ t: "no", why: f ? "DENIED" : "OP" }); return stop(); }
-  try { await prepare(); await f(p, m, say); if (news && !late()) await spread(); if (tidy && !weak && !late() && asked < 40) await sweep(); stop(); } catch (e) { oops(op, e); say({ t: "no", why: "ERROR" }); if (!mine) stop(); }
+  try { await prepare(); await f(p, m, say); call(); if (news && !late()) await spread(); if (tidy && !weak && !late() && asked < 40) await sweep(); stop(); } catch (e) { oops(op, e); say({ t: "no", why: "ERROR" }); if (!mine) stop(); }
 }
