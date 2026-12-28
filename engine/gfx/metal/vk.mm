@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <map>
 #include <stdexcept>
+#include <unordered_map>
 
 #include "../vk.h"
 
@@ -30,6 +31,7 @@ struct MDev {
     id<MTLDevice> d; id<MTLCommandQueue> q; id<MTLFence> fence; id<MTLResidencySet> res; bool dirty = false;
     std::map<u64, std::unique_ptr<Blk>> blk;                 // 位址 → 大塊
     std::vector<id<MTLCommandBuffer>> sent;                  // 送出去、還不確定做完了沒有的
+    std::unordered_map<u64, u32> seg;                        // 網格的樹 → 一段幾個三角形（segOf）
     Vk* vk = nullptr;
     void add(id<MTLAllocation> a) { [res addAllocation:a]; dirty = true; }
     void del(id<MTLAllocation> a) { [res removeAllocation:a]; dirty = true; }
@@ -61,13 +63,19 @@ MTLAccelerationStructureUsage usageOf(VkBuildAccelerationStructureFlagsKHR f) {
     if (f & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR) if (@available(macOS 26.0, *)) u |= MTLAccelerationStructureUsagePreferFastIntersection;
     return u;
 }
+// 一個網格分成幾段交給系統（還是同一棵樹），一段 2 的幾次方個三角形。整個網格當成一段的話，同樣的三角形每次建出來的樹不一樣：系統一次平行做 256 個，
+// 做完的次序不固定；超過八千個時連哪兩個併成一對都不固定。打在接縫上、或打在疊在一起的兩片上的光線就會換一個答案，同一個場景打包兩次，光的資料差幾個數字。
+// 每一段不超過 256 個就每次都一樣。每一格都要重建的（人、頭髮）用大一點的段，不然段數太多、建得慢；那樣只剩疊在一起的兩片會不固定
+u32 segOf(VkBuildAccelerationStructureFlagsKHR f, u32 count) { u32 s = f & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR ? 12 : 8; while (s < 12 && count >> s > 1024) s++; return s; }
 MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructureBuildGeometryInfoKHR& b, u32 count, u32 first, bool real) {
     const VkAccelerationStructureGeometryKHR& g = b.pGeometries[0]; u64 off = 0;
     if (g.geometryType == VK_GEOMETRY_TYPE_TRIANGLES_KHR) {
-        const auto& t = g.geometry.triangles; MTLAccelerationStructureTriangleGeometryDescriptor* m = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-        Blk* v = D->find(t.vertexData.deviceAddress, off); m.vertexBuffer = v->b; m.vertexBufferOffset = off; m.vertexStride = t.vertexStride; m.vertexFormat = MTLAttributeFormatFloat3;
-        Blk* i = D->find(t.indexData.deviceAddress, off); m.indexBuffer = i->b; m.indexBufferOffset = off + first; m.indexType = MTLIndexTypeUInt32; m.triangleCount = count; m.opaque = YES;
-        MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor]; p.geometryDescriptors = @[ m ]; p.usage = usageOf(b.flags); return p;
+        const auto& t = g.geometry.triangles; u64 at = 0; Blk *v = D->find(t.vertexData.deviceAddress, off), *i = D->find(t.indexData.deviceAddress, at); const u32 n = 1u << segOf(b.flags, count); NSMutableArray* all = [NSMutableArray new];
+        for (u32 a = 0; a == 0 || a < count; a += n) {
+            MTLAccelerationStructureTriangleGeometryDescriptor* m = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor]; m.vertexBuffer = v->b; m.vertexBufferOffset = off; m.vertexStride = t.vertexStride; m.vertexFormat = MTLAttributeFormatFloat3;
+            m.indexBuffer = i->b; m.indexBufferOffset = at + first + (u64)a * 12; m.indexType = MTLIndexTypeUInt32; m.triangleCount = mmin(count - a, n); m.opaque = YES; [all addObject:m];
+        }
+        MTLPrimitiveAccelerationStructureDescriptor* p = [MTLPrimitiveAccelerationStructureDescriptor descriptor]; p.geometryDescriptors = all; p.usage = usageOf(b.flags); return p;
     }
     MTLInstanceAccelerationStructureDescriptor* p = [MTLInstanceAccelerationStructureDescriptor descriptor]; p.usage = usageOf(b.flags); p.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeIndirect;
     p.instanceCount = count; p.instanceDescriptorStride = sizeof(MTLIndirectAccelerationStructureInstanceDescriptor);
@@ -79,7 +87,8 @@ MTLAccelerationStructureDescriptor* descOf(MDev* D, const VkAccelerationStructur
             const VkAccelerationStructureInstanceKHR& a = s[i]; MTLIndirectAccelerationStructureInstanceDescriptor q; memset(&q, 0, sizeof q);
             for (int c = 0; c < 4; c++) q.transformationMatrix.columns[c] = MTLPackedFloat3Make(a.transform.matrix[0][c], a.transform.matrix[1][c], a.transform.matrix[2][c]);
             q.options = MTLAccelerationStructureInstanceOptionDisableTriangleCulling | MTLAccelerationStructureInstanceOptionOpaque;      // 哪一面是正面：照預設，和 Vulkan 一樣（外面看是逆時針的那一面）。烘光靠它分辨起點是不是埋在東西裡
-            q.mask = a.mask; q.userID = a.instanceCustomIndex; q.accelerationStructureID._impl = a.accelerationStructureReference; o[i] = q;
+            const auto k = D->seg.find(a.accelerationStructureReference); q.mask = a.mask; q.userID = a.instanceCustomIndex | (k == D->seg.end() ? 0 : k->second) << 24;      // 高 8 位：一段幾個三角形，trace.metal 用它換回第幾個三角形
+             q.accelerationStructureID._impl = a.accelerationStructureReference; o[i] = q;
         }, 2048);
         p.instanceDescriptorBuffer = out;
     }
@@ -212,7 +221,7 @@ VkResult mCreateAccelerationStructure(VkDevice dev, const VkAccelerationStructur
     MDev* D = dv(dev); auto* a = new MAcc; a->a = [D->d newAccelerationStructureWithSize:i->size]; if (!a->a) { delete a; return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
     a->size = a->a.allocatedSize; D->add(a->a); D->vk->allocated += a->size; *o = (VkAccelerationStructureKHR)a; return VK_SUCCESS;
 }
-void mDestroyAccelerationStructure(VkDevice dev, VkAccelerationStructureKHR x, const VkAllocationCallbacks*) { if (MAcc* a = as<MAcc>(x)) { MDev* D = dv(dev); D->del(a->a); D->vk->allocated -= a->size; delete a; } }
+void mDestroyAccelerationStructure(VkDevice dev, VkAccelerationStructureKHR x, const VkAllocationCallbacks*) { if (MAcc* a = as<MAcc>(x)) { MDev* D = dv(dev); D->del(a->a); D->seg.erase(a->a.gpuResourceID._impl); D->vk->allocated -= a->size; delete a; } }
 void mGetAccelerationStructureBuildSizes(VkDevice dev, VkAccelerationStructureBuildTypeKHR, const VkAccelerationStructureBuildGeometryInfoKHR* b, const u32* n, VkAccelerationStructureBuildSizesInfoKHR* o) {
     @autoreleasepool { MDev* D = dv(dev); const MTLAccelerationStructureSizes s = [D->d accelerationStructureSizesWithDescriptor:descOf(D, *b, n[0], 0, false)]; o->accelerationStructureSize = s.accelerationStructureSize; o->buildScratchSize = s.buildScratchBufferSize; o->updateScratchSize = s.refitScratchBufferSize; }
 }
@@ -223,13 +232,14 @@ void mCmdBuildAccelerationStructures(VkCommandBuffer cb, u32 n, const VkAccelera
         for (u32 i = 0; i < n; i++) {
             MTLAccelerationStructureDescriptor* d = descOf(D, b[i], r[i]->primitiveCount, r[i]->primitiveOffset, true); u64 off = 0; Blk* s = D->find(b[i].scratchData.deviceAddress, off); id<MTLAccelerationStructure> t = as<MAcc>(b[i].dstAccelerationStructure)->a;
             if ([d isKindOfClass:[MTLInstanceAccelerationStructureDescriptor class]]) c->keep.push_back(((MTLInstanceAccelerationStructureDescriptor*)d).instanceDescriptorBuffer);
+            else D->seg[t.gpuResourceID._impl] = segOf(b[i].flags, r[i]->primitiveCount);
             if (b[i].mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR) [c->accel() refitAccelerationStructure:t descriptor:d destination:nil scratchBuffer:s->b scratchBufferOffset:off];
             else [c->accel() buildAccelerationStructure:t descriptor:d scratchBuffer:s->b scratchBufferOffset:off];
         }
     }
 }
 void mCmdWriteAccelerationStructuresProperties(VkCommandBuffer cb, u32 n, const VkAccelerationStructureKHR* a, VkQueryType, VkQueryPool q, u32 first) { @autoreleasepool { auto e = as<MCmd>(cb)->accel(); for (u32 i = 0; i < n; i++) [e writeCompactedAccelerationStructureSize:as<MAcc>(a[i])->a toBuffer:as<MPool>(q)->sizes offset:(first + i) * 8 sizeDataType:MTLDataTypeULong]; } }
-void mCmdCopyAccelerationStructure(VkCommandBuffer cb, const VkCopyAccelerationStructureInfoKHR* i) { @autoreleasepool { [as<MCmd>(cb)->accel() copyAndCompactAccelerationStructure:as<MAcc>(i->src)->a toAccelerationStructure:as<MAcc>(i->dst)->a]; } }
+void mCmdCopyAccelerationStructure(VkCommandBuffer cb, const VkCopyAccelerationStructureInfoKHR* i) { @autoreleasepool { MCmd* c = as<MCmd>(cb); id<MTLAccelerationStructure> a = as<MAcc>(i->src)->a, b = as<MAcc>(i->dst)->a; c->D->seg[b.gpuResourceID._impl] = c->D->seg[a.gpuResourceID._impl]; [c->accel() copyAndCompactAccelerationStructure:a toAccelerationStructure:b]; } }
 }  // namespace
 
 // ───────────── Vk：開啟顯示卡、配記憶體 ─────────────
