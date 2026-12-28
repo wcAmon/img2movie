@@ -92,6 +92,7 @@ const playing = (r) => r.waitForFunction(() => window.scene && document.querySel
 const corner = (r, extra = 0) => r.evaluate((x) => { for (let i = 2; i < 52 + x; i += 6) for (let j = 2; j < 52; j += 6) { const e = document.elementFromPoint(innerWidth - i, j); if (e && e.closest("button,input,a,h1,p")) return e.outerHTML.slice(0, 120); } return document.documentElement.scrollWidth > innerWidth + 1 ? "畫面比螢幕寬" : ""; }, extra);
 
 (await import("./evil.mjs")).default({ add, ok, wait, until, inRoom, inBrowser, talker, tiny, temp, clean, whole, worst, scene, sendScene, readScene, text, card, playing, DIR });      // 找麻煩的訪客、壞掉的場景（名字都是「惡意」開頭）
+(await import("./many.mjs")).default({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, scene, sendScene, text, card, playing, DIR });      // 很多人同時來（名字都是「人多」開頭）
 
 inBrowser("大廳、播放、存鏡頭、存圖片、分享、回大廳", ["people", "blender", "ruins"], async ({ H, visit }) => {
   const p = await visit(), r = p.room(); await r.waitForFunction(() => document.querySelectorAll(".card img:not([hidden])").length === 3 && [...document.querySelectorAll(".card img")].every((i) => i.naturalWidth >= 640)); await wait(500); await p.shot("大廳"); ok(await text(r, "#manage") === "", "一般訪客看到了場景管理"); ok(!(await corner(r, 30)), "大廳右上角：" + await corner(r, 30)); ok((await text(r, ".card .long")) === "32 秒", "長度不對");

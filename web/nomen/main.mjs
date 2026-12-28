@@ -15,14 +15,15 @@ const readTo = (to) => { const m = /^([a-z0-9][a-z0-9-]{0,39})(?:~(\d{1,5}(?:\.\
 const go = async (to) => { try { await site.context.set("go", { to, sent: sent() }); } catch {} site.reload(); };
 const asked = (async () => { try { const [g, h] = await Promise.all(["go", "here"].map((k) => site.context.get(k))); if (g) seed(g.sent); if (g && typeof g.to === "string") return { ...readTo(g.to), spot: h, link: false }; } catch {} return { ...readTo((await site.arrival()).to), link: true }; })();      // spot：重新載入之前停在哪裡（時間、看法、鏡頭）
 
-// 人多的時候，第一眼要排隊（server.js「人多的時候」）：說大約還要幾秒，輪到了就收起來
-let turn = 0; const inLine = () => { const ms = turn - performance.now(); if (now && !scene && ms > 1500) note(`現在很多人在看，大約再等 ${Math.ceil(ms / 1000)} 秒就輪到你`, 0); }; on("turn", (ms) => { turn = performance.now() + ms; inLine(); }); on("go", (m) => { if (m.o || !turn) return; turn = 0; if (now && !scene) note(""); });
+// 人多的時候，第一眼要排隊（server.js「人多的時候」）：要等 1.5 秒以上才說。估的時間會差個幾秒，所以五秒五秒地說；輪到了就收起來
+let turn = 0, told = ""; const mine = () => { turn = 0; if (told && now) note(""); told = ""; }, inLine = () => { if (!turn || !now || scene) return; const ms = turn - performance.now(); if (ms < 1500 && !told) return; const s = ms < 1500 ? "現在很多人在看，快輪到你了" : `現在很多人在看，大約再等 ${Math.ceil(ms / 5000) * 5} 秒就輪到你`; if (s !== told) note(told = s, 0); setTimeout(inLine, 500); };
+on("turn", (ms) => { turn = performance.now() + ms; if (!told) inLine(); }); on("go", (m) => { if (!m.o) mine(); });
 
 async function enter(s, at = null, spot = null) {
   if (now) return; now = s; mark("enter"); forget(2, s.cover); $("#big").textContent = $("#title").textContent = document.title = s.title; $("#lobby").hidden = true; $("#home").hidden = false; document.body.classList.add("showing"); note(""); inLine();
   picture(s).then((u) => { if (u) { $("#load").style.setProperty("--pic", `url("${u}")`); $("#load").classList.add("pic"); } }, () => {}); site.context.set("go", { to: s.id }).catch(() => {}); let cams = null; const O = listOf(s.id).then((o) => { mark("list"); cams = keeper(s.id, o.cams, note); return { ...o.list, title: s.title }; });
   try {
-    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save, place: { get: () => spot && spot.id === s.id ? spot.v : null, put: (v) => { site.context.set("here", { id: s.id, v }).catch(() => {}); } } }); mark("first"); if (turn) { turn = 0; note(""); }
+    const { open } = await walk(); scene = window.scene = await open({ at: at || 0, from: fromRoom(O, () => mark("data")), files, store: null, again: () => go(here()), keep: { get: () => cams.get(), put: (v) => cams.put(v) }, save, place: { get: () => spot && spot.id === s.id ? spot.v : null, put: (v) => { site.context.set("here", { id: s.id, v }).catch(() => {}); } } }); mark("first"); mine();
     $("#share").hidden = false; $("#cover").hidden = !N.up; $("canvas").focus({ preventScroll: true }); scene.E.done.then(() => mark("all"));
   } catch (e) { console.error(e); if ($("#fail").hidden) { $("#fail").hidden = false; $("#why").textContent = "打不開這個場景"; $("#more").textContent = String(e && e.message || e); $("#again").addEventListener("click", () => go(s.id)); } }
 }

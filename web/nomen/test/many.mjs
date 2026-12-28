@@ -1,0 +1,38 @@
+// 很多人同時來（server.js「人多的時候」）。名字都是「人多」開頭；用法和 e2e.mjs 一樣，--only 人多 只跑這些。
+//   等多久、丟幾則、有沒有人被斷線：用假的時鐘算（crowd.mjs，另外開一個行程）。說好的順序和格式：對本機的房間說話。畫面上的字：真的瀏覽器。
+import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process"; import { fileURLToPath } from "node:url"; import { createBot } from "./roomhost.mjs"; import { rowsOf } from "../code.mjs";
+
+export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, scene, sendScene, text, card, playing, DIR }) => {
+  const simulate = (db, ...a) => new Promise((yes, no) => { const c = spawn(process.execPath, ["--no-warnings", "--experimental-vm-modules", fileURLToPath(new URL("./crowd.mjs", import.meta.url)), DIR, "--db", db, "--json", ...a], { stdio: ["ignore", "pipe", "inherit"] }); let s = ""; c.stdout.on("data", (d) => { s += d; }); c.on("exit", (e) => e ? no(new Error("crowd.mjs 沒有跑完")) : yes(JSON.parse(s))); });
+  const crowded = (name, a, f) => add(`人多：${name}`, async () => { const db = temp("crowd.db", ""); try { await inRoom((H) => sendScene(H, scene("ruins"), { fast: true }), { dbFile: db }); await f(await simulate(db, "--scene", "ruins", ...a)); } finally { for (const x of ["", "-wal", "-shm"]) fs.rmSync(db + x, { force: true }); } }), sec = (ms) => (ms / 1000).toFixed(1) + " 秒";
+  const fine = (r) => { ok(!r.errors.length, `有人看到錯誤：${r.errors[0]}`); ok(!r.states.length, `有人被斷線：${r.states}`); ok(!r.T.faults.length, `房間的程式出錯：${r.T.faults[0]}`); };
+
+  crowded("一個人看，不必排隊", ["--n", "1"], (r) => { fine(r); ok(r.first[1] < 1500 && r.all[1] < 17500, `第一眼 ${sec(r.first[1])}、全部 ${sec(r.all[1])}`); ok(!r.off.length, "一個人也要排隊"); });
+  crowded("五十個人十秒內進來看同一個場景，第一眼不超過三秒，沒有一則被丟掉", ["--n", "50", "--limit", "24", "--seed", "1"], (r) => { fine(r); ok(!r.noFirst && r.first[1] < 3000, `第一眼最慢 ${sec(r.first[1])}，還有 ${r.noFirst} 個人沒看到`); ok(!r.T.lost, `丟了 ${r.T.lost} 則`); });
+  crowded("一百個人有看有走、斷線、換場景，沒有人被斷線", ["--n", "100", "--how", "mixed", "--limit", "32"], (r) => { fine(r); ok(!r.T.rate, `${r.T.rate} 個人送太快被斷線`); ok(r.lobby[1] < 3500, `大廳最慢 ${sec(r.lobby[1])}`); });
+
+  // 《遺跡》的目錄，和收一則最大的
+  const opened = (a) => a.find((m) => m.t === "end"), listOf = (a) => JSON.parse(a.filter((m) => m.t === "list").map((m) => m.d).join("")), some = (L, k) => L.pieces.slice(k, k + 6).map((p) => [p[3], 0, Math.min(40, rowsOf(p[4]))]);
+  add("人多：同一份內容第二個人要，不再讀資料庫；換了內容就重讀", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const a = talker(H, "a", {}), b = talker(H, "b", {}); for (let i = 0; i < 6; i++) await a.say({ op: "hi" }); const L = listOf(await a.say({ op: "open", id: "ruins" })), R = some(L, 0), one = await a.say({ op: "get", r: R }), q1 = H.calls.at(-1).queries, two = await b.say({ op: "get", r: R }), q2 = H.calls.at(-1).queries;
+    ok(q1 > 0 && q2 === 0, `第一個人查了 ${q1} 次，第二個人又查了 ${q2} 次`); const flat = (x) => x.flatMap((m) => m.d || "").join(""); ok(flat(one).length > 3e4 && flat(one) === flat(two), `兩個人拿到的不一樣：${flat(one).length}、${flat(two).length} 個字`); const o = talker(H, "owner", { operator: true }); await o.say({ op: "del", id: "ruins" }); ok(!flat(await b.say({ op: "get", r: R })), "刪掉的場景還拿得到"); clean(H);
+  }));
+  add("人多：第一眼像看診叫號，先來的先叫，走掉的跳過；以前的頁面照樣馬上有", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 12 }, (_, i) => talker(H, "p" + i, {})), E = []; for (const t of T) E.push(opened(await t.say({ op: "open", id: "ruins", p: 1 }))); const first = E.findIndex((e) => e.w > 0); ok(first > 2 && first < 7 && E.slice(first).every((e) => e.w > 0), "排隊的不對：" + E.map((e) => e.w || 0)); ok(E.slice(first).every((e, i, A) => !i || e.w > A[i - 1].w), "後來的人說的時間沒有比較久：" + E.map((e) => e.w || 0));
+    const called = () => T.map((t, i) => t.b.msgs("go").some((m) => !m.o) ? i : -1).filter((i) => i >= first), calm = (a) => a.w === undefined && a.m === undefined && a.o === undefined, old = talker(H, "old", {}), o = await old.say({ op: "open", id: "ruins" }), L = listOf(o); ok(calm(opened(o)), "以前的頁面看不懂這幾格：" + JSON.stringify(opened(o)));
+    T[first + 1].b.leave(); for (let i = 0; i < first; i++) { T[i].b.leave(); const g = await old.say({ op: "get", r: some(L, 40) }); ok(g.at(-1).e === 1 && calm(g.at(-1)) && g.some((m) => m.r && m.r.length), "以前的頁面沒有馬上拿到"); } const C = called(); ok(C.length > 1 && C[0] === first && C[1] === first + 2 && C.every((x, i) => !i || x > C[i - 1]), `叫的順序不對：${C}（從第 ${first} 個開始排，第 ${first + 1} 個走了）`);
+    const last = T.at(-1), g = await last.say({ op: "get", p: 1, r: some(L, 0) }); ok(g.some((m) => m.r && m.r.length), "還沒叫到就自己來的，也要給"); clean(H);
+  }));
+  add("人多：其餘的內容慢慢來，叫人的那一則不會讓回答超過 64 KiB", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 40 }, (_, i) => talker(H, "p" + i, {})), L = listOf(await T[0].say({ op: "open", id: "ruins" })), slow = []; for (let k = 0; k < 2; k++) for (const [i, t] of T.entries()) { const a = (await t.say({ op: "get", p: 3, r: some(L, 40 + (i % 5) * 6) })).at(-1); ok(a.e === 1, "沒有回答"); if (k && a.m) slow.push(a); } ok(slow.length > 30 && slow.every((a) => a.m >= 1 && a.m <= 8), `四十個人在收，還是叫大家一口氣要：${JSON.stringify(slow.slice(0, 3))}`);
+    for (const t of T.slice(0, 20)) await t.say({ op: "open", id: "ruins", p: 1 }); for (let i = 0; i < 20; i++) { if (i % 2) T[i].b.leave(); await T[20 + i].say({ op: "get", p: 3, r: L.pieces.slice(40 + i, 56 + i).map((p) => [p[3], 0, 40]) }); } ok(!H.violations.length, JSON.stringify(H.violations.slice(0, 2))); clean(H);
+  }));
+  add("人多：同時來的訊息太多，平台會丟掉；丟了再問一次就有", () => inRoom(async (H) => {      // 測的是本機的房間照不照平台的規則（房間的程式不會知道有這幾則）
+    await sendScene(H, scene("blender"), { fast: true }); const B = Array.from({ length: 6 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) b.hello(); await H.idle(); for (let i = 0; i < 18; i++) for (const b of B) b.send({ op: "hi", q: i + 1 }); await H.idle(); const lost = H.stats.lost; ok(lost > 20 && lost <= 6 * 18 - 64 && H.faults.filter((f) => f.code === "QUEUE").length === lost, `丟了 ${lost} 則`); H.ahead += 6000; B[5].clear(); B[5].send({ op: "hi", q: 99 }); await H.idle(); ok(B[5].msgs("hi").length === 1, "再問也沒有");
+  }));
+
+  inBrowser("人多的時候，說大約要等幾秒；輪到了就開始", ["ruins"], async ({ H, visit }) => {
+    const p = await visit(), r = p.room(); await r.waitForSelector(".card img:not([hidden])"); H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;
+    await card(r, "遺跡裡的早晨"); await until(async () => /大約再等 \d+ 秒/.test(await text(r, "#note span")), "說要等幾秒", 4000); await p.shot("人多"); ok(!(await r.evaluate(() => window.scene)), "還在排隊就開始了"); for (const b of B) b.leave(); await playing(r); await until(async () => !(await text(r, "#note span")), "輪到了就收起來"); ok(await r.evaluate(() => marks.first > 0), "沒有第一眼"); clean(H, ["QUEUE"]);
+  });
+};
