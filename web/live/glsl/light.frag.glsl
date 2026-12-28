@@ -22,6 +22,15 @@ float under(vec3 P, vec3 N, float sun) {                                      //
     if (uUnder.w <= 0.0) return 1.0; vec2 u = (P.xz - uUnder.xy) * uUnder.z * 0.5 + 0.5, m = min(u, 1.0 - u); float e = min(m.x, m.y); if (e <= 0.0) return 1.0;
     vec2 g = textureLod(tUnder, u, 0.0).rg; return mix(1.0, mix(g.r, 1.0, mix(0.22, 0.5, sun)), smoothstep(0.2, 0.8, N.y) * (1.0 - smoothstep(0.12, 0.5, abs(P.y - g.g))) * smoothstep(0.0, 0.1, e));
 }
+// 貼近鏡頭的葉子，壓在它上面的那一片的影子。影子圖一格一公分多，又要讓開自己，兩三公分外的葉子擋不到它，該在影子裡的地方也有太陽的反光，看起來發白。
+// 從這一點朝太陽在畫面上走八步（九公分），有東西剛好在前面（兩公分以內）就是被擋住。只看得到畫面上有的東西，所以只用在朝著鏡頭、曬得到太陽的那一面
+float leafOn(vec3 P, vec3 L, float rnd) {
+    for (int i = 0; i < 8; i++) {
+        float t = 0.004 + 0.011 * (float(i) + rnd); vec4 q = uVP * vec4(P + L * t, 1.0); vec2 s = q.xy / q.w * 0.5 + 0.5; if (q.w < 0.05 || any(lessThan(s, vec2(0.0))) || any(greaterThanEqual(s, vec2(1.0)))) return 1.0;
+        float d = q.w - 1.0 / (uInvVP[2][3] * (texelFetch(tDepth, ivec2(s * uRes.xy), 0).r * 2.0 - 1.0) + uInvVP[3][3]); if (d > 0.002 + 0.1 * t && d < 0.022) return 0.0;
+    }
+    return 1.0;
+}
 float ggxD(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float smithV(float nl, float nv, float a) { float a2 = a * a; return 0.5 / max(1e-6, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2)); }
 vec3 shine(vec3 F0, float a, vec3 N, vec3 V, vec3 L, float nl, float nv) { vec3 H = normalize(L + V); float nh = sat(dot(N, H)), lh = sat(dot(L, H)); return (F0 + (1.0 - F0) * pow(1.0 - lh, 5.0)) * (min(ggxD(nh, a) * smithV(nl, nv, a), 60.0) * nl); }
@@ -50,6 +59,7 @@ void main() {
 #ifdef GLOSS
         if (gloss && nl > 0.0) vis = sunFlat(P, Ng, rnd, 8, 14);      // 金屬沒有漫射光，反光也要看影子
 #endif
+        if (cls == 1 && nl > 0.0 && vis > 0.0 && dist * uMisc.x < 0.003) vis *= mix(leafOn(P + N * 0.002, L, rnd), 1.0, smoothstep(0.002, 0.003, dist * uMisc.x));
         if (vis > 0.0) vis *= castVis(P, nl > 0.0 ? N : -N, rnd, 5, 7, false); float ao = cls == 1 || mine ? 1.0 : min(texture(tAO, uv).r, under(P, N, vis)); /* 植物：葉子之間的遮蔽已經算在光裡 */ c = uSunE.rgb * (DBG == 4 ? D : DBG == 5 ? S : D + S) * vis + texelFetch(tE, px, 0).rgb * (DBG == 5 && mine ? 0.0 : ao);
 #ifdef LAMPS
         for (int k = 0; k < int(uLampN.x); k++) {
