@@ -1,8 +1,12 @@
 // 快：算得比較省的地方，結果要和老實算的一樣
 #include <time.h>
 
+#include <chrono>
+#include <filesystem>
+
 #include "../engine/gfx/sky.h"
 #include "../engine/live/bundle.h"
+#include "../engine/live/keep.h"
 #include "../engine/web/pace.h"
 #include "test.h"
 
@@ -88,4 +92,13 @@ TEST(s_pace_vain, "快 跑不動就畫小一點：處理器慢、或是畫面被
 TEST(s_pace_blip, "快 跑不動就畫小一點：偶爾頓一下、切走分頁、還在收資料的時候慢一下，都不算") {
     Pacer p; auto go = [&](int n, f64 ms, bool loading = false) { int k = 0; for (int i = 0; i < n; i++) k += p.step(ms, 3, loading); return k; }; const f64 was = p.area; p.most = was;
     for (int i = 0; i < 20; i++) CHECK(!go(29, 1000 / 60.0) && !go(1, 120), "每半秒頓一下就變小了"); CHECK(!go(3, 5000) && !go(60, 1000 / 60.0) && p.area == was); CHECK(!go(30, 25, true) && !go(90, 1000 / 60.0, true), "收資料時慢半秒"); CHECK(go(20, 40) == 1 && p.area < was, "真的慢了要降");
+}
+// 打包到一半按了停：正在寫的那一份叫「名字-雜湊.keep.程序編號.tmp」，沒有人會再用到，一份就幾十 MB
+TEST(s_leftover, "打包 被中斷時寫到一半的暫存檔：放了一天以上的，下次存快取時清掉；剛寫的、別人的都不動") {
+    namespace fs = std::filesystem; const std::string d = tmpDir() + "/寫到一半", c = d + "/cache", f = d + "/film.json"; fs::create_directories(c); writeFile(f, R"({"title":"t","fps":12,"duration":1,"shots":[{"name":"一","from":0,"to":1,"at":[0,1.6,4],"look":[0,1,0],"fov":40}],"models":{"箱":{"make":"shape","parts":[{"box":[1,1,1]}]}},"place":[{"model":"箱","at":[0,0,0]}]})");
+    const struct { const char* name; f64 hours; bool stay; } L[] = {{"scene-0123456789abcdef.keep.123.tmp", 25, false}, {"people-fedcba9876543210.keep.7.tmp", 500, false}, {"scene-0123456789abcdef.keep.124.tmp", 23, true}, {"scene-0123456789abcdef.keep.tmp", 500, true}, {"scene-0123456789abcdef.keep.12a.tmp", 500, true}, {"scene-0123456789abcdef.keep", 500, true}, {"石頭.mdl.123.tmp", 500, true}, {"mine.keep.123.tmp", 500, true}, {"scene-0123456789abcdef.keep.123.tmp.txt", 500, true}};
+    Film F; CHECK(F.load(f), "影片檔讀不進來"); CHECK(fs::equivalent(F.world.cacheDir.empty() ? d : F.world.cacheDir, c), "快取在 %s", F.world.cacheDir.c_str()); for (auto& q : L) { const std::string p = c + "/" + q.name; writeFile(p, "半"); fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes((int)(q.hours * 60))); }
+    fs::create_directories(d + "/別處"); writeFile(d + "/別處/scene-0123456789abcdef.keep.123.tmp", "半"); const std::string link = c + "/scene-aaaaaaaaaaaaaaaa.keep.5.tmp"; std::error_code ec; fs::remove(link, ec); fs::create_symlink("../別處", link, ec);
+    FileLog log; KeptScene K; const std::string k = keyScene(F, LiveSrc(), Box3{Vec3(-1, 0, -1), Vec3(1, 1, 1)}, WalkMap(), LiveGather()); keepSave(F, "scene", k, log, K); CHECK(keepLoad(F, "scene", k, log, K), "這次存的要拿得到");
+    for (auto& q : L) CHECK(fileExists(c + "/" + q.name) == q.stay, "%s（放了 %.0f 小時）%s", q.name, q.hours, q.stay ? "不該刪，卻不見了" : "還在"); CHECK(fs::is_symlink(link) && fileExists(d + "/別處/scene-0123456789abcdef.keep.123.tmp"), "捷徑和別的資料夾不能動");
 }
