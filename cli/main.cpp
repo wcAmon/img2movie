@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include "../engine/core/os.h"
+#include "../engine/live/flush.h"
 #include "../engine/scene/export.h"
 #include "../engine/scene/moves.h"
 #include "cli.h"
@@ -126,6 +127,7 @@ static int cmdCheck(const Args& a) {
     if (a.pos.empty()) { LOG("用法：img2movie check 影片.json [--motion 一格一格量每個人的動作：跳一下、打滑、懸空、穿過去] [--at \"2 4.5\" 第幾秒每個角色在哪裡] [--full 連布料模擬一起跑]"); return 2; }
     gVerbose = true; Film F; if (!a.has("full")) { F.world.simFrom = 0; F.world.simTo = 0.1f; }      /* 只檢查，不跑整段模擬 */
     F.load(a.pos[0]); int r = report(F);
+    if (!r) for (auto& x : flushSay(flushFaces(F))) LOG("· %s", x.c_str());
     if (!r) for (f32 t : nums(a.str("at"))) { LOG("第 %.2f 秒：", t); for (auto& x : whereAt(F, t)) LOG("  %s", x.c_str()); }
     if (!r && a.has("motion")) { int n = 0; for (auto& x : walksOf(F)) LOG("  %s", x.c_str()); auto v = checkMoves(F, &n); for (auto& x : v) LOG("· %s", x.c_str()); LOG("動作：量了 %d 個人、%.0f 秒，%s", n, F.duration, v.empty() ? "沒有量到毛病" : strf("%zu 個地方要看", v.size()).c_str()); }
     LOG(r ? "有錯" : "可以拍"); return r;
