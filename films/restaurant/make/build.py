@@ -223,8 +223,8 @@ def easel():
 def lean(p, a, s):                                       # 整片繞著頂端往後靠
     c, d = math.cos(math.radians(a)), math.sin(math.radians(a)); p = dict(p); x, y, z = p["at"]; y -= BH; p["at"] = R([x, BH*c+y*c-z*d*s*0-0*y, -y*d*s+z*c]); p["turn"] = [a*s*-1, 0, 0]; return p
 MENU = [("牛肉麵", "120"), ("滷肉飯", "45"), ("蛤蜊湯", "60"), ("燙青菜", "40"), ("紅茶", "30")]
-face = easel(); chalk = [{"text": "Menu", "size": .058, "depth": .003, "font": "Bradley Hand", "at": [0, .70, -.0065], "turn": [0, 180, 0], "material": "粉筆"}, box(-.13, .655, -.0085, .13, .659, -.0055, material="粉筆", round=0)]
-for i, (a, b) in enumerate(MENU): y = .600-i*.082; chalk += [{"text": a, "size": .047, "depth": .003, "font": "圓體", "align": "left", "at": [-.175, y, -.0065], "turn": [0, 180, 0], "material": "粉筆"}, {"text": b, "size": .036, "depth": .003, "font": "Bradley Hand", "align": "right", "at": [.175, y, -.0065], "turn": [0, 180, 0], "material": "粉筆"}]
+face = easel(); chalk = [{"text": "Menu", "size": .058, "depth": .003, "font": "Bradley Hand|黑體", "at": [0, .70, -.0065], "turn": [0, 180, 0], "material": "粉筆"}, box(-.13, .655, -.0085, .13, .659, -.0055, material="粉筆", round=0)]
+for i, (a, b) in enumerate(MENU): y = .600-i*.082; chalk += [{"text": a, "size": .047, "depth": .003, "font": "圓體|黑體", "align": "left", "at": [-.175, y, -.0065], "turn": [0, 180, 0], "material": "粉筆"}, {"text": b, "size": .036, "depth": .003, "font": "Bradley Hand|黑體", "align": "right", "at": [.175, y, -.0065], "turn": [0, 180, 0], "material": "粉筆"}]
 def tilt(p):                                             # 黑板的平面座標 (x, y, z 往外) → 人字架前面那一片
     c, d = math.cos(math.radians(LEAN)), math.sin(math.radians(LEAN)); p = dict(p); x, y, z = p["at"]; p["at"] = R([x, y*c+z*d, (BH-y)*d+z*c]); t = p.get("turn", [0, 0, 0]); p["turn"] = [-LEAN if t[1] == 0 else LEAN, t[1], 0]; return p
 def board_point(x, y, out=0.0):                          # 黑板上的一點 → 世界座標（給手指用）
@@ -236,7 +236,7 @@ BX, BZZ, BT = .885, .52, -20                             # 黑板的位置、轉
 put("菜單黑板", (BX, 0, BZZ), turn=BT, id="菜單黑板")
 
 # ───────────── 門上的小菜單、常春藤 ─────────────
-shape("門上的字", "暗", [{"text": "MENU", "size": .036, "depth": .003, "gap": .008, "at": [0, .096, 0], "turn": [0, 180, 0], "font": "Chalkboard Bold"}] + [box(x0, y-.0025, 0, x1, y+.0025, .003, round=0) for i in range(5) for y in (.058-.028*i,) for x0, x1 in ((-.150, -.150+.085+.012*((i*7) % 4)), (.012, .050), (.105, .148))])
+shape("門上的字", "暗", [{"text": "MENU", "size": .036, "depth": .003, "gap": .008, "at": [0, .096, 0], "turn": [0, 180, 0], "font": "Chalkboard Bold|黑體"}] + [box(x0, y-.0025, 0, x1, y+.0025, .003, round=0) for i in range(5) for y in (.058-.028*i,) for x0, x1 in ((-.150, -.150+.085+.012*((i*7) % 4)), (.012, .050), (.105, .148))])
 note("常春藤：長在橫梁和牆的右上角，垂到窗框前面")
 M["常春藤"] = {"make": "ivy", "on": ["餐廳的牆", "橫梁"], "seed": 3, "leafSize": .125, "density": .8, "hang": .5, "leaf": "藤葉", "strands": [
   {"at": R([3.05, 3.55, .10]), "box": [.55, .20, .08], "count": 34, "length": .85, "toward": [-.1, -1, 0], "wander": .55},

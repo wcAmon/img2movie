@@ -23,6 +23,14 @@ TEST(gpu_idle, "顯示卡 等到全部做完，是真的做完") {
     vkDestroyFence(vk.dev, f, nullptr); vk.free(a); vk.free(b); vk.destroy();
 }
 
+// Linux（arm64、NVIDIA）：每開一次就重新載入一次驅動，十幾次以後真的顯示卡會從清單上消失，不聲不響換成用 CPU 假裝的那一張，再算就當掉
+TEST(gpu_again, "顯示卡 同一個程式開關四十次：每次都是同一張卡") {
+    std::string first; for (int i = 0; i < 40; i++) {
+        Vk vk; std::string err; if (!vk.init(&err)) { if (!i) { LOG("  （跳過：%s）", err.c_str()); return; } CHECK(false, "第 %d 次開不了：%s", i + 1, err.c_str()); return; }
+        if (!i) first = vk.name; const std::string now = vk.name; vk.destroy(); if (now != first) { CHECK(false, "第 %d 次換成了 %s，第一次是 %s", i + 1, now.c_str(), first.c_str()); return; }
+    }
+}
+
 TEST(gpu_slice, "顯示卡 切成小段算，和一次算完一模一樣") {
     Film F; if (!F.load(mex("objects"))) { CHECK(false, "讀不了範例"); return; }
     Renderer R; std::string err; if (!R.init(&err)) { LOG("  （跳過：%s）", err.c_str()); return; }

@@ -27,6 +27,10 @@ else()
 endif()
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 ${I2M_ARCH} -fno-math-errno")
 set(CMAKE_OBJCXX_FLAGS_RELEASE "-O3 ${I2M_ARCH} -fno-math-errno -fobjc-arc")
+# g++ 預設會跨指令把乘和加併成一步，同一段程式在兩個地方算出來差最後一位：同一條光線有時擋住、有時沒擋住。clang 只在一個算式裡併，沒有這個問題
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-ffp-contract=off)
+endif()
 add_compile_options(-Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -Wno-misleading-indentation)
 
 # 著色器與網頁都編進執行檔裡

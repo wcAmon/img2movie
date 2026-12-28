@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 
+#include <mutex>
 #include <stdexcept>
 
 namespace i2m {
@@ -43,7 +44,8 @@ bool Vk::init(std::string* err) {
 #undef X
     VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "img2movie", 1, "img2movie", 1, VK_API_VERSION_1_3};
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &ai, 0, nullptr, 0, nullptr};
-    if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) return fail("Vulkan 啟動失敗");
+    // 整個程式只連一次，不拆掉：拆了再連會重新載入驅動，Linux（arm64、NVIDIA）十幾次以後就載不進來，真的顯示卡從清單上消失
+    static std::mutex once; static VkInstance kept = VK_NULL_HANDLE; { std::lock_guard<std::mutex> lk(once); if (!kept && vkCreateInstance(&ici, nullptr, &kept) != VK_SUCCESS) { kept = VK_NULL_HANDLE; return fail("Vulkan 啟動失敗"); } inst = kept; }
 #define X(n) n = (PFN_##n)gipa(inst, #n);
     I2M_VK_INSTANCE(X)
 #undef X
@@ -54,7 +56,7 @@ bool Vk::init(std::string* err) {
     const char* need[] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
     int want = getenv("I2M_GPU") ? atoi(getenv("I2M_GPU")) : -1;
     const bool force = getenv("I2M_SOFT") && atoi(getenv("I2M_SOFT"));
-    f64 bestScore = -1;
+    f64 bestScore = -1; bool fake = false;
     std::string seen;
     for (u32 i = 0; i < n; i++) {
         VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, nullptr, {}};
@@ -75,10 +77,11 @@ bool Vk::init(std::string* err) {
         seen += strf("\n  [%u] %s：%s，剩 %.1f GB%s", i, p.properties.deviceName, !ok ? "不能用" : rt ? "硬體光追" : "沒有光追電路，可以自己走包圍盒樹（慢很多）", fr / 1e9, lack.c_str());
         if (!ok) continue;
         f64 s = (f64)fr / 1e9 + (cpu ? 0 : p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1000 : 500) + (rt && !cpu ? 10000 : 0);
-        if (want >= 0 ? (int)i == want : s > bestScore) { bestScore = s; pd = pds[i]; soft = force || !rt; name = p.properties.deviceName; tsPeriod = p.properties.limits.timestampPeriod; }
+        if (want >= 0 ? (int)i == want : s > bestScore) { bestScore = s; pd = pds[i]; soft = force || !rt; fake = cpu; name = p.properties.deviceName; tsPeriod = p.properties.limits.timestampPeriod; }
     }
     if (!pd) return fail("沒有可以用的顯示卡：" + seen);
     VLOG("顯示卡：%s", seen.c_str());
+    if (fake) LOG("找不到真的顯示卡，改用 CPU 假裝的（%s）：慢非常多，也可能算到一半當掉。檢查顯示卡的驅動", name.c_str());
     if (soft) { if (!force) LOG("這張顯示卡（%s）沒有光追電路：改用自己走包圍盒樹的方法，畫面一樣，會慢很多", name.c_str()); sliceMs = 50; if (const char* m = getenv("I2M_SLICE_MS")) sliceMs = atof(m); }      // 慢的卡一次派太多，驅動會以為當掉了
     VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR, nullptr, 0, 0, 0, 0, 0, 0, 0, 0};
     VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, soft ? nullptr : &asp, {}};
@@ -125,7 +128,7 @@ bool Vk::init(std::string* err) {
     return true;
 }
 void Vk::destroy() {
-    if (!dev) { if (inst) vkDestroyInstance(inst, nullptr); inst = VK_NULL_HANDLE; return; }
+    if (!dev) { inst = VK_NULL_HANDLE; return; }
     vkDeviceWaitIdle(dev);
     size_t n = 0;
     if (pcache && vkGetPipelineCacheData(dev, pcache, &n, nullptr) == VK_SUCCESS && n) {
@@ -137,7 +140,6 @@ void Vk::destroy() {
     blocks_.clear();
     vkDestroyCommandPool(dev, pool, nullptr);
     vkDestroyDevice(dev, nullptr);
-    vkDestroyInstance(inst, nullptr);
     dev = VK_NULL_HANDLE; inst = VK_NULL_HANDLE;
 }
 MemBlock* Vk::alloc(const VkMemoryRequirements& r, MemKind kind, VkDeviceSize& off, bool image) {

@@ -29,7 +29,7 @@
 | 顯示卡 | 支援硬體光追（Vulkan 1.3，例如 RTX 系列）最快；沒有光追電路的卡（Vulkan 1.2）自動改用引擎自己的包圍盒樹，畫面一樣，慢 4–20 倍（看場景） | Apple M3 以後有光追電路：M4 Pro 算遺跡的一格（1920×1080、64 次取樣）約 8 秒；M1、M2 由系統用一般的運算單元代替，慢很多（沒試過） |
 | 系統 | | macOS 15 以後 |
 | 編譯 | g++ 或 clang（C++20）、cmake、ninja、`glslc`（或 `glslang`）、Vulkan 標頭 | Xcode 的命令列工具，再 `brew install cmake ninja glslang spirv-cross vulkan-headers` |
-| 執行 | `ffmpeg` | `ffmpeg` |
+| 執行 | `ffmpeg`；場景裡有中文字的話，要有中文字型（Ubuntu：`fonts-noto-cjk`） | `ffmpeg` |
 
 Mac 不需要裝 Vulkan（標頭只用到裡面的型別）。工具放在別的地方就加 `-DGLSLANG=路徑 -DSPIRV_CROSS=路徑 -DVULKAN_HEADERS=資料夾`。不想裝進系統，就抓 glslang、SPIRV-Cross、Vulkan-Headers 的原始碼到旁邊的資料夾自己編：glslang 加 `-DENABLE_OPT=OFF`，只要 `glslang-standalone` 和 `spirv-cross` 兩個目標，兩分鐘左右。
 Blender 和 kimodo.cpp 是選用的。

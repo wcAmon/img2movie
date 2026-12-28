@@ -98,7 +98,7 @@ int cmdList(const Args& a) {
         struct Row { std::string name, styles, path; bool tw, cn; }; std::vector<Row> v; std::vector<FontRef> all = a.pos.size() > 1 ? filmFonts(a.pos[1]) : std::vector<FontRef>(); all.insert(all.end(), systemFonts().begin(), systemFonts().end()); auto has = [](const Font& f, const char* s) { for (u32 c : codesOf(s)) if (!f.glyph(c)) return false; return true; };
         for (auto& f : all) { if (f->family.empty() || f->family[0] == '.') continue; const std::string n = f->family + (f->local.empty() ? "" : "（" + f->local + "）"); auto it = std::find_if(v.begin(), v.end(), [&](const Row& r) { return r.name == n && r.path.substr(0, r.path.rfind('/')) == f->path.substr(0, f->path.rfind('/')); }); if (it == v.end()) v.push_back({n, f->style, f->path, has(*f, "電影院國灣戲"), has(*f, "电国湾戏")}); else if ((", " + it->styles + ", ").find(", " + f->style + ", ") == std::string::npos) it->styles += ", " + f->style; }
         for (int k = 0; k < 3; k++) { LOG("── %s", k == 0 ? "有繁體中文" : k == 1 ? "只有簡體中文" : "沒有中文"); for (auto& r : v) if ((r.tw ? 0 : r.cn ? 1 : 2) == k) LOG("  %s：%s　%s", r.name.c_str(), r.styles.c_str(), r.path.c_str()); }
-        LOG("寫法：\"font\": \"名字\" 或 \"名字 粗細\"（Songti TC Bold），或通稱 黑體、明體、楷體、圓體，或影片資料夾裡的檔案（fonts/店招.ttf；.ttc 裡的第 2 套寫 店招.ttc#2）");
+        LOG("寫法：\"font\": \"名字\" 或 \"名字 粗細\"（Songti TC Bold），或通稱 黑體、明體、楷體、圓體，或影片資料夾裡的檔案（fonts/店招.ttf；.ttc 裡的第 2 套寫 店招.ttc#2）。別的電腦不一定有的，用 | 接備用的：\"Bradley Hand|黑體\"");
     }
     return 0;
 }

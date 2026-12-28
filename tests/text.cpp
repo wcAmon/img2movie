@@ -60,6 +60,12 @@ TEST(text_font, "字型檔：TrueType（組合字、只有控制點的曲線）�
     CHECK(fabsf(inkOf(*o, 0x4F) - 750000) < 1, "CFF 的 O 面積 %.0f", inkOf(*o, 0x4F)); CHECK(fabsf(inkOf(*o, 0x6F) - round) < round * 0.02f, "CFF 的 o 面積 %.0f，要 %.0f", inkOf(*o, 0x6F), round); CHECK(t->cap == 1000, "大寫字母高 %.0f", t->cap);
     Out c; const std::string one = miniTtf(20); c.raw("ttcf").u32(0x10000).u32(2).u32(20).u32((i64)(20 + one.size())); const std::string two = c.s + one + miniTtf(20 + one.size()); const FontRef a = Font::parse(two, 0, &e), b = Font::parse(two, 1, &e); CHECK(a && b && a->faces == 2 && fabsf(inkOf(*b, 0x4F) - 750000) < 1, ".ttc 的第二套：%s", e.c_str()); CHECK(!Font::parse(two, 2, &e) && !Font::parse("這不是字型，只是一段文字而已", 0, &e) && !Font::parse("", 0, &e), "壞的要說讀不懂");
 }
+// 《餐廳門口》用了 Mac 才有的手寫字型，整部片在 Linux 上讀不進來
+TEST(text_spare, "字型可以寫備用的：前面的找不到或缺字，就用後面的") {
+    const std::string dir = tmpDir() + "/spare"; makeDirs(dir + "/fonts"); writeFile(dir + "/fonts/a.ttf", miniTtf()); std::string e; const std::vector<u32> O = {0x4F};
+    const FontRef a = pickFont(dir, "a.ttf", O, &e); CHECK(a, "%s", e.c_str()); const FontRef b = pickFont(dir, "沒有這種字|a.ttf", O, &e); CHECK(a && b && b->path == a->path, "沒有用備用的：%s", e.c_str());
+    e.clear(); CHECK(!pickFont(dir, "沒有這種字|也沒有這種", O, &e) && e.find("也沒有這種") != std::string::npos, "都沒有的時候要說：%s", e.c_str());
+}
 TEST(text_fuzz, "字型檔被改壞：幾千次亂改，不能當掉、不能卡住") {
     std::vector<std::string> seed{miniTtf(), miniOtf()}; if (!systemFonts().empty()) { std::vector<std::pair<uintmax_t, std::string>> v; for (auto& f : systemFonts()) { std::error_code e; const auto n = std::filesystem::file_size(f->path, e); if (!e && f->face == 0 && n < 120000 && f->glyph('O')) v.push_back({n, f->path}); } std::sort(v.begin(), v.end()); for (size_t i = 0; i < v.size(); i += v.size() / 4 + 1) { std::string s; if (readFile(v[i].second, s)) seed.push_back(s); } }
     const f64 t0 = nowSec(); std::atomic<size_t> read{0}, drawn{0}, big{0}; const size_t N = 6000; parallelFor(N, [&](size_t n) {

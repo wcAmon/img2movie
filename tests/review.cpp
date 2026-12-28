@@ -226,8 +226,9 @@ TEST(r_layer, "壞掉的包 光點少了一層：問地面多高、附近多亮�
 // tools/fuzz.sh 的短版：沒有 AddressSanitizer 看著，只看會不會當掉、停不下來、吃掉記憶體
 TEST(r_fuzz, "壞掉的包 隨便改壞兩千份：不當掉、不卡住、不吃光記憶體") {
     const int J = 4, N = 500; u32* at = (u32*)mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); small(); u32* yes = at + J;
+    const f64 base = apart([] {}).mb;      // Linux 把分出去之前就有的也算在它頭上：前面的測試用過兩 GB，它一開始就是兩 GB
     const std::vector<Cost> c = apart(J, [&](int j) { char what[200]; for (int k = 0; k < N; k++) { at[j] = (u32)k; Rng r((u64)(j + 1) * 1000003 + (u64)k); yes[j] += receive(spoil(small(), false, r, what, sizeof what, "小場景")).empty(); } }, 120);
-    for (int j = 0; j < J; j++) { CHECK(c[(size_t)j].ok, "種子 %d 的第 %u 份：%s（tools/fuzz.sh -s %d -o %u 看得到在哪一行）", j + 1, at[j], c[(size_t)j].how.c_str(), j + 1, at[j]); CHECK(c[(size_t)j].mb < 900, "種子 %d 用了 %.0f MB", j + 1, c[(size_t)j].mb); } LOG("    %d 份裡有 %u 份還是讀得懂，最久的一組 %.1f 秒、%.0f MB", J * N, yes[0] + yes[1] + yes[2] + yes[3], c[0].sec, c[0].mb);
+    for (int j = 0; j < J; j++) { CHECK(c[(size_t)j].ok, "種子 %d 的第 %u 份：%s（tools/fuzz.sh -s %d -o %u 看得到在哪一行）", j + 1, at[j], c[(size_t)j].how.c_str(), j + 1, at[j]); CHECK(c[(size_t)j].mb - base < 900, "種子 %d 用了 %.0f MB", j + 1, c[(size_t)j].mb - base); } LOG("    %d 份裡有 %u 份還是讀得懂，最久的一組 %.1f 秒、%.0f MB", J * N, yes[0] + yes[1] + yes[2] + yes[3], c[0].sec, c[0].mb - base);
 }
 TEST(r_kinds, "壞掉的包 材質種類的個數和畫圖的程式一樣") { CHECK(LIVE_KINDS == K_COUNT, "%u、%u", LIVE_KINDS, (u32)K_COUNT); }
 
