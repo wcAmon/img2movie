@@ -48,10 +48,10 @@
 2952623884 3220 engine/web/stage.h
 3462124176 1245 web/live/glsl/acc.frag.glsl
 4161643048 1372 web/live/glsl/ao.frag.glsl
-1212138397 3998 web/live/glsl/cast.frag.glsl
-3659444250 5121 web/live/glsl/cast.vert.glsl
+3283174608 4516 web/live/glsl/cast.frag.glsl
+2510304855 5639 web/live/glsl/cast.vert.glsl
 1524134839 6186 web/live/glsl/castlit.glsl
-301547068 815 web/live/glsl/castz.frag.glsl
+735227401 895 web/live/glsl/castz.frag.glsl
 203310848 8610 web/live/glsl/clear.frag.glsl
 2741932907 720 web/live/glsl/dofa.frag.glsl
 1125548316 1517 web/live/glsl/dofg.frag.glsl
@@ -80,7 +80,7 @@
 402012592 577 web/live/glsl/lens.glsl
 4052055108 8919 web/live/glsl/light.frag.glsl
 3033844319 1875 web/live/glsl/mats.glsl
-4288987291 12937 web/live/glsl/mirror.glsl
+2203432801 13272 web/live/glsl/mirror.glsl
 2428616788 1636 web/live/glsl/noise.frag.glsl
 870038791 15 web/live/glsl/none.frag.glsl
 1405883488 5591 web/live/glsl/plant.frag.glsl

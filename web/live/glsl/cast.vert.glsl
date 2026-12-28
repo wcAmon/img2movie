@@ -25,6 +25,8 @@ void main() {
     vec4 h = uCastVP * vec4(P, 1.0); gl_Position = vec4(h.xyz * 2.0 - h.w, h.w);
 #else
     vec3 p0 = aP; vec4 a0, b0, c0; skin(tBone0, a0, b0, c0); if (mv) p0 = uintBitsToFloat(texelFetch(tMove0, at, 0).xyz); vec4 h = vec4(p0, 1.0); vec3 P0 = mv && cloth ? p0 : vec3(dot(a0, h), dot(b0, h), dot(c0, h));
+    // 帶子（韁繩）只有三公釐厚，側著看不到一個像素，播放時一格一格地漏，尾巴就斷成幾截：沿著法線長胖一點，從哪邊看都至少一個多像素
+    if (mv && cloth && uPart.w < 1.5) { vec3 g = n * clamp(1.3 * (uVP * vec4(P, 1.0)).w / (uRes.y * length(vec3(uVP[0][1], uVP[1][1], uVP[2][1]))) - 0.0015, 0.0, 0.006); P += g; P0 += g; }
     vN = normalize(mv && cloth ? n : vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n))); gl_Position = uVP * vec4(P, 1.0); vQ = uPrevVP * vec4(P0, 1.0); vO = aP; vP = P; float s = 1.0 / max(1e-6, length(a.xyz)); vA = a.xyz * s; vB = b.xyz * s;      // 靜止 → 現在的轉動：花紋的凹凸要跟著轉
     vC = vec4(toLin(aC.rgb), aC.a); vX = vec3(aX.yzw) / 255.0; vU = aUV; vM = ivec2(int(uMat) + int(aX.x), int(aX.x)); vE = lit(gl_VertexID); vF = cloth ? lit(int(uBack.x) + k) : vec3(-0.3);      // 天空光和反彈光露出幾成。不是布的：另一面（耳朵裡）沒有量，照正面的三成
     // 裙子（uPart.w 是 3：圍成一圈）的正面本來朝著身體外側；反過來朝著身體的是翻出來的一摺，露在外面的是它的背面：和外層一樣疊，不必往後退；完全翻過來的地方，背面和旁邊照到一樣的光
