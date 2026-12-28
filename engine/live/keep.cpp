@@ -46,8 +46,8 @@ std::string self() {
 template <class T> std::string bytes(const std::vector<T>& v) { return dataHash(v.data(), v.size() * sizeof(T)); }
 
 typedef std::map<std::string, std::string> Files;                            // 檔名 → 內容的雜湊（讀不到的是空的）
-// 不必看的：影片檔自己（內容在鑰匙裡）、這個場景的快取（照別的檔案做出來的）、顯示卡編好的著色器
-Files filesOf(const Film& F, const FileLog& l) { const char* h = getenv("HOME"); const std::string a = F.world.cacheDir + "/", b = h ? std::string(h) + "/.cache/img2movie/" : a; Files r = l.all(); for (auto i = r.begin(); i != r.end();) if (i->first == F.path || i->first.rfind(a, 0) == 0 || i->first.rfind(b, 0) == 0) i = r.erase(i); else ++i; return r; }
+// 不必看的：影片檔自己、這個程式（內容都在鑰匙裡）、這個場景的快取（照別的檔案做出來的）、顯示卡編好的著色器
+Files filesOf(const Film& F, const FileLog& l) { const char* h = getenv("HOME"); const std::string a = F.world.cacheDir + "/", b = h ? std::string(h) + "/.cache/img2movie/" : a, me = exePath(); Files r = l.all(); for (auto i = r.begin(); i != r.end();) if (i->first == F.path || i->first == me || i->first.rfind(a, 0) == 0 || i->first.rfind(b, 0) == 0) i = r.erase(i); else ++i; return r; }
 const char MAGIC[8] = {'i', '2', 'm', 'k', 'e', 'e', 'p', '1'};
 std::string fileOf(const Film& F, const char* what, const std::string& key) { return strf("%s/%s-%s.keep", F.world.cacheDir.c_str(), what, dataHash(key.data(), key.size()).c_str()); }
 // 檔案裡依序是：開頭八個字、鑰匙、讀過的檔案、後面內容的雜湊（十六個字）、內容

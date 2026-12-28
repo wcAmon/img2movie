@@ -253,7 +253,7 @@ bool bakeGlow(Film& F, LiveCast& C, Rig& G0, const std::vector<Surf*>& part, con
     if (!NP) return true;
     std::vector<u32> of; for (auto& g : sg) { g.from = of.size(); for (size_t v = 0; v < g.n; v++) if (g.h || !C.parts[g.part].isThin(C.parts[g.part].mesh.aux[v])) of.push_back((u32)(g.at + v)); g.to = of.size(); }
     // 每一刻在頂點負責的那一小片裡，八個地方各追幾條：同一片裡亮度差很多，全部的光線都從同一個地方出發的話，再多條也只知道那一點
-    const size_t NO = of.size(), J = (size_t)JIT, WIN = 5; const int RAY = mmax(1, (o.glowRays + JIT - 1) / JIT), RAYH = RAY + (RAY + 1) / 2; struct Cell { u32 e = 0, e0 = 0; u16 n = 0, open = 0; };      // 收到的光、光點說的（都是幾條的平均）；幾條有效、幾條跑得出八公分（頭髮：幾條一開始就埋在東西裡）
+    const size_t NO = of.size(), J = (size_t)JIT, WIN = 5; const int RAY = mmax(1, (o.glowRays + JIT - 1) / JIT), RAYH = RAY * 2; struct Cell { u32 e = 0, e0 = 0; u16 n = 0, open = 0; };      // 收到的光、光點說的（都是幾條的平均）；幾條有效、幾條跑得出八公分（頭髮：幾條一開始就埋在東西裡）
     std::vector<Cell> cell(NO * J * WIN); std::vector<u8> seen(NO * WIN); std::vector<f32> L(NP * W); std::vector<BakePoint> go(NO * J); std::vector<Vec3> tmp, tn, hp; std::vector<HairRootGpu> hr; f64 gpu = 0, hid = 0, tp = 0, te = 0;      // seen：那一刻算不算數（被蓋住的不算）
     size_t hair = NO; for (auto& g : sg) if (g.h) { hair = g.from; break; }      // 頭髮都排在最後面。髮絲只有一點，沒有「那一片」可以平均，多追一半
     std::vector<Near> nb; std::vector<std::vector<f32>> edge; for (auto& p : C.parts) { nb.push_back(nearOf(p.mesh.idx, p.mesh.p.size())); const Near& q = nb.back(); std::vector<f32> e(p.mesh.p.size(), 0); for (size_t v = 0; v < e.size(); v++) { for (u32 i = q.at[v]; i < q.at[v + 1]; i++) e[v] += dist(p.mesh.p[v], p.mesh.p[q.to[i]]); e[v] /= mmax(1.0f, (f32)(q.at[v + 1] - q.at[v])); } edge.push_back(std::move(e)); }
