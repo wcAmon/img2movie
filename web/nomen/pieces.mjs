@@ -7,7 +7,7 @@ export function piece(h, bytes, rank = 1) {
   let w = want.get(h); if (w) { if (rank < w.rank) { w.rank = rank; poke(); } return w.p; } const rows = rowsOf(bytes); w = { h, bytes, rank, rows, at: 0, left: rows, buf: new Uint8Array(bytes + 4), got: new Uint8Array(rows), bad: 0, none: 0 };
   w.p = new Promise((ok, no) => { w.ok = ok; w.no = no; }); w.p.catch(() => {}); want.set(h, w); const S = spare.get(h); if (S) { spare.delete(h); for (const [s, d] of S) place(w, s, d); } poke(); return w.p;
 }
-export const early = (m) => { let at = 0; for (const [h, s, n] of m.r) { if (want.has(h)) place(want.get(h), s, m.d.slice(at, at + n)); else if (spare.size < 60) { if (!spare.has(h)) spare.set(h, []); spare.get(h).push([s, m.d.slice(at, at + n)]); } at += n; } }; on("free", early);
+export const early = (m) => { let at = 0; for (const [h, s, n] of m.r) { if (want.has(h)) place(want.get(h), s, m.d.slice(at, at + n)); else if (spare.size < 60) { if (!spare.has(h)) spare.set(h, []); const S = spare.get(h); if (!S.some((x) => x[0] === s)) S.push([s, m.d.slice(at, at + n)]); } at += n; } }; on("free", early);      // 每次重新連上，前面幾張封面都會再送一次：已經有的那一列不再留一份
 const drop = (w, e) => { want.delete(w.h); w.no(e); };
 export const forget = (rank, but) => { for (const w of [...want.values()]) if (w.rank === rank && w.h !== but) drop(w, new Error("不要了")); };      // 改變主意（例如離開大廳，封面就不急了）
 
