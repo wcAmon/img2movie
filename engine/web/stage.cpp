@@ -15,13 +15,13 @@ void World::take(const Crate& c) {
     for (Tex* t : {&vol[0], &vol[1], &vol[2], &volS, &floorT, &sky, &skyA}) drop(*t); for (int k = 0; k < 3; k++) fill(vol[k] = tex(c.vw, c.vh, F_RGBA16F, {.linear = true, .d = c.vz}), c.get<u8>((CrateSpan)(CR_VOL_R + k))); fill(volS = tex(c.vw, c.vh, F_RG16F, {.linear = true, .d = c.vz}), c.get<u8>(CR_VOL_S)); fill(floorT = tex(c.vw, c.vz, F_RG16F, {.linear = true}), c.get<u8>(CR_VOL_F));
     fill(sky = tex(c.skyW, c.skyH, F_RGB9E5, {.linear = true}), c.get<u8>(CR_SKY)); fill(skyA = tex(c.skyW, c.skyH, F_R8, {.linear = true}), c.get<u8>(CR_SKYA));
     { f64* v = volU; int z0 = 0; for (int k = 0; k < 2; k++) { const Land::Grid& g = grid[k]; const f64 r[12] = {g.lo[0], g.lo[1], 1 / g.step, (f64)z0, (f64)g.n[0], (f64)g.n[1], (f64)g.n[2], 0, 1 / g.up[0], 1 / log2(g.up[1]), g.up[2], 0}; for (f64 x : r) *v++ = x; z0 += g.n[2]; } const f64 r[4] = {1.0 / c.vw, 1.0 / c.vh, 1.0 / c.vz, 0}; for (f64 x : r) *v++ = x; }
-    const f64 ws = 2.8; for (int i = 0; i < 2; i++) windU[i] = round0((grid[0].lo[i] + (grid[0].n[i * 2] - 1) * grid[0].step / 2) / ws) * ws - ws * LIVE_WIND / 2; windU[2] = 1 / (ws * LIVE_WIND); windU[3] = 1.0 / LIVE_WIND; if (!windT.id) windT = tex(LIVE_WIND, LIVE_WIND, F_RG16F, {.linear = true}); blown_ = -1e30;      // 風的小貼圖：以走得到的範圍為中心
+    const f64 ws = 2.8; for (int i = 0; i < 2; i++) windU[i] = round0((grid[0].lo[i] + (grid[0].n[i * 2] - 1) * grid[0].step / 2) / ws) * ws - ws * LIVE_WIND / 2; windU[2] = 1 / (ws * LIVE_WIND); windU[3] = 1.0 / LIVE_WIND; for (Tex& q : windT) if (!q.id) q = tex(LIVE_WIND, LIVE_WIND, F_RG16F, {.linear = true}); blown_ = -1e30;      // 風的小貼圖：以走得到的範圍為中心
 }
 void World::matUp() {                                                         // 材質表：170 種一塊。著色器宣告了幾塊就要有幾塊，少一塊顯示卡就整個不畫
     const size_t per = MATS_BLOCK * 24; const u32 most = mmax(gMatBlocks, matBlocks(mats.size() / 24)); for (u32 i = 0; i < most; i++) { if (matU.size() <= i) { matU.push_back({}); matU[i].make(per * 4, matSlot(i)); } const size_t at = mmin(i * per, mats.size()), n = mmin(per, mats.size() - at); if (n) matU[i].up(&mats[at], n * 4); }
 }
 void World::blow(f64 t) {
-    if (t == blown_) return; blown_ = t; static f32 W[LIVE_WIND * LIVE_WIND * 2]; liveWind(Vec3((f32)wind[0], 0, (f32)wind[2]), (f32)wind[3], (f32)wind[4], (f32)wind[5], Vec2((f32)windU[0], (f32)windU[1]), 2.8f, (f32)t, W); fill(windT, W, GL_FLOAT);
+    if (t == blown_) return; blown_ = t; static f32 W[LIVE_WIND * LIVE_WIND * 2]; liveWind(Vec3((f32)wind[0], 0, (f32)wind[2]), (f32)wind[3], (f32)wind[4], (f32)wind[5], Vec2((f32)windU[0], (f32)windU[1]), 2.8f, (f32)t, W); fill(windT[gust = (gust + 1) % 3], W, GL_FLOAT);
 }
 
 // ── 每一種小形狀一份索引（所有場景共用）：編號＝叢裡第幾筆 × 間隔 + 第幾個角 ──
@@ -67,7 +67,7 @@ std::vector<f64> View::split(f64 most) {
     std::vector<LiveDraw> o; std::vector<f64> t; for (const LiveDraw& d : draws) { const f64 one = d.shape == LS_SOLID ? (f64)d.cnt / 3 : (f64)d.per * TRIS[d.shape]; const u32 m = (u32)mmax(1.0, floor(most / one)); for (u32 a = 0; a < d.count; a += m) { LiveDraw e = d; e.first += a; e.count = mmin(m, d.count - a); o.push_back(e); t.push_back(one * e.count); } } draws = std::move(o); return t;
 }
 void View::draw(const Kit& kit, size_t from, size_t end) {
-    Prog* last = nullptr; const f64* w = W->windU; bind(tItem, S->item); bind(tLimb, S->limb); bind(tWind, W->windT); bind(tStyle, S->style); const u32 buf = buf_[cur_];
+    Prog* last = nullptr; const f64* w = W->windU; bind(tItem, S->item); bind(tLimb, S->limb); bind(tWind, W->windT[W->gust]); bind(tStyle, S->style); const u32 buf = buf_[cur_];
     static const u8 REC[LS_COUNT] = {4, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3}; const Tex* rec[5] = {&S->leaf, &S->stem, &S->blade, &S->fuzz, &S->light};      // tRec 和 tLight 同一格
     for (size_t i = from; i < mmin(draws.size(), end); i++) {
         const LiveDraw& d = draws[i]; Prog* p = d.shape == LS_SOLID ? kit.solid[d.matKind & 31] : kit.plant[d.shape]; if (!p) continue; Shape& q = d.shape == LS_SOLID ? S->solid : SH[d.shape]; if (kit.push) state(ST_DEPTH | ST_WRITE | (d.shape == LS_SOLID ? ST_OFFSET : 0)); if (p != last) { p->use().set(uWind, w[0], w[1], w[2], w[3]); last = p; } bind(tRec, *rec[REC[d.shape]]);

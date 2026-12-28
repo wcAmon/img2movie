@@ -70,24 +70,27 @@ static void bySize(std::vector<std::vector<u32>>& C, const std::vector<LeafRec>&
         if (at != C[i].end()) { std::vector<u32> big(at, C[i].end()); C[i].erase(at, C[i].end()); C.push_back(std::move(big)); }
     }
 }
-static void ball(LiveCluster& c, const Box3& b) { c.c = c.o = b.center(); c.r = len(b.hi - b.lo) * 0.5f; }
+static void ball(LiveCluster& c, const Box3& b, f32 more = 0) {               // 外接球和外接盒；more：葉子多寬、莖多粗，四周多留一點
+    c.c = c.o = b.center(); c.r = len(b.hi - b.lo) * 0.5f + more; const Vec3 h = ((b.hi - b.lo) * 0.5f + Vec3(more)) * (255 / mmax(c.r, 1e-9f)); auto q = [](f32 x) { return (u32)mclamp(ceilf(x), 0.0f, 255.0f); }; c.box = q(h.x) | q(h.y) << 8 | q(h.z) << 16;
+}
+static Vec3 halfOf(const LiveCluster& c) { return Vec3((f32)(c.box & 255), (f32)(c.box >> 8 & 255), (f32)(c.box >> 16 & 255)) * (c.r / 255); }
 
 u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back) {
     LiveModel M; Box3 bb; for (auto& l : f.leaf) bb.add(l.p); for (auto& l : f.blade) bb.add(l.p); for (auto& l : f.fuzz) bb.add(l.p); for (auto& s : f.stem) for (auto& p : s.p) bb.add(p);
-    M.mat = matBase; M.style = (u32)style.size() / 8; M.limb = (u32)limb.size(); limb.insert(limb.end(), limbs.begin(), limbs.end()); if (limbs.size() > 1) M.wind = 2; std::vector<std::pair<Vec3, f32>> all;
+    M.mat = matBase; M.style = (u32)style.size() / 8; M.limb = (u32)limb.size(); limb.insert(limb.end(), limbs.begin(), limbs.end()); if (limbs.size() > 1) M.wind = 2; const size_t cl0 = cl.size(); for (auto& l : limbs) M.bend = mmax(M.bend, l.w);
     // 葉子：三種拓撲各自分層。樣式（形狀、材質、寬長比、摺）種類不多，放在另一張表
     std::vector<LeafRec> G[3]; for (auto& l : f.leaf) G[l.shape == 1 ? 1 : l.shape == 4 ? 2 : 0].push_back(l); const LeafShade sh(f.leaf, bb); std::vector<u32> keys;
     for (int g = 0; g < 3; g++) {
         auto Ls = layers(G[g], bb); for (auto& C : Ls) bySize(C, G[g]); M.classes[g] = (u8)Ls.size();
         for (size_t c = 0; c < Ls.size(); c++) { M.at[g][c] = (u32)cl.size(); for (auto& ids : Ls[c]) {
-            LiveCluster q; q.kind = (u8)g; q.cls = (u8)c; q.first[0] = (u32)leaf.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 sl = 0; for (u32 i : ids) { const LeafRec& l = G[g][i]; b.add(l.p); b.add(l.p + rot(l.q, Vec3(0, l.L, 0))); sl += l.L; } ball(q, b); q.size = (f32)(sl / (f64)ids.size()); q.r += q.size * 0.3f;
+            LiveCluster q; q.kind = (u8)g; q.cls = (u8)c; q.first[0] = (u32)leaf.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 sl = 0; for (u32 i : ids) { const LeafRec& l = G[g][i]; b.add(l.p); b.add(l.p + rot(l.q, Vec3(0, l.L, 0))); sl += l.L; } q.size = (f32)(sl / (f64)ids.size()); ball(q, b, q.size * 0.3f);
             for (u32 i : ids) {
                 const LeafRec& l = G[g][i]; const f32 as = l.W / l.L; const u32 fo = l.shape == 4 ? (u32)l.fold : (u32)mclamp(l.fold * 8 + 0.5f, 0.0f, 7.0f), key = l.shape | (u32)l.flat << 3 | (u32)l.mat << 4 | fo << 12 | (u32)mclamp(as * 20 + 0.5f, 0.0f, 63.0f) << 16 | (l.lit ? 1u : 0u) << 22;
                 u32 s = 0; while (s < keys.size() && keys[s] != key) s++; if (s == keys.size()) { if (s < 64) { keys.push_back(key); const f32 v[8] = {(f32)l.shape, (f32)(matBase + l.mat), as, l.shape == 4 ? 0.1f : l.fold, (f32)l.flat, l.lit ? 1.0f : 0.0f, matKind[l.mat] == 5 ? 1.0f : 0.0f, back}; style.insert(style.end(), v, v + 8); } else s = 63; }
                 LiveRec r; u32 z; r.w[0] = pos0(l.p, q.o, z); r.w[1] = z | log8(l.L, 0.002f, 28) << 16 | (u32)l.rnd << 24; r.w[2] = quat32(l.q); const u32 ao = l.lit ? l.lit : (u32)mclamp(sh.get(l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0))) * 15.5f + 0.5f, 0.0f, 31.0f);
                 r.w[3] = (u32)(l.tint >> 3) | (u32)(l.dry >> 5) << 5 | (u32)mclamp((l.curl + 1) * 15.5f + 0.5f, 0.0f, 31.0f) << 8 | s << 13 | (u32)l.limb << 19 | ao << 25; leaf.push_back(r);
             }
-            all.push_back({q.c, q.r}); cl.push_back(q);
+            cl.push_back(q);
         } }
         M.at[g][Ls.size()] = (u32)cl.size();
     }
@@ -98,9 +101,10 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& s
             std::sort(c.begin(), c.end(), [&](u32 a, u32 b) { const u32 x = morton((S[a].p[0] + S[a].p.back()) * 0.5f, bb), y = morton((S[b].p[0] + S[b].p.back()) * 0.5f, bb); return x != y ? x < y : a < b; }); M.at[LK_STEM][nc] = (u32)cl.size();
             for (size_t i = 0; i < c.size();) {
                 size_t e = i, n = 0; while (e < c.size() && n + S[c[e]].p.size() <= LIVE_PACK) n += S[c[e++]].p.size();
-                LiveCluster q; q.kind = LK_STEM; q.cls = (u8)nc; Box3 b; for (size_t j = i; j < e; j++) { for (auto& p : S[c[j]].p) b.add(p); q.size = mmax(q.size, S[c[j]].r[0]); } ball(q, b); q.r += q.size; std::vector<u32> keep;
-                for (int l = 0; l < 3; l++) { q.first[l] = (u32)stem.size(); for (size_t j = i; j < e; j++) { const StemRec& s = S[c[j]]; thin(s, l == 0 ? 0.0f : l == 1 ? 0.006f : 0.025f, keep); for (u32 k : keep) { LiveRec r; u32 z; r.w[0] = pos0(s.p[k], q.o, z); r.w[1] = z | log16(s.r[k], 0.0002f, 6400) << 16; const bool leafy = s.v >= 0; r.w[2] = (s.col & 0xffffffu) | (leafy ? (s.aux >> 25) << 1 | (matKind[s.aux & 255] == 5 ? 1u : 0u) : 255u) << 24; r.w[3] = (s.aux & 255) | (leafy ? (u32)(msat(s.v) * 255 + 0.5f) : s.aux >> 8 & 255) << 8 | (s.v < 0 ? 0u : 1u) << 16 | (k + 1 == s.p.size() ? 1u : 0u) << 17 | (u32)s.limb << 18 | (s.aux >> 16 & 255) << 24; stem.push_back(r); } } q.n[l] = (u16)(stem.size() - q.first[l]); }
-                all.push_back({q.c, q.r}); cl.push_back(q); i = e;
+                LiveCluster q; q.kind = LK_STEM; q.cls = (u8)nc; Box3 b; f64 sr = 0; for (size_t j = i; j < e; j++) { for (auto& p : S[c[j]].p) b.add(p); for (f32 r : S[c[j]].r) sr += r; q.size = mmax(q.size, S[c[j]].r[0]); } q.h = (f32)(sr / (f64)n); ball(q, b, q.size); std::vector<u32> keep;
+                { const std::vector<u32> t(c.begin() + (long)i, c.begin() + (long)e); int bits = 0; while ((1u << bits) < t.size()) bits++; size_t o = i; for (u32 k = 0; k < 1u << bits; k++) { u32 r = 0; for (int b2 = 0; b2 < bits; b2++) r |= (k >> b2 & 1) << (bits - 1 - b2); if (r < t.size()) c[o++] = t[r]; } }      // 和葉子一樣換個先後：少畫幾根的時候均勻地少
+                for (int l = 0; l < 3; l++) { q.first[l] = (u32)stem.size(); for (size_t j = i; j < e; j++) { const StemRec& s = S[c[j]]; thin(s, l == 0 ? 0.0f : l == 1 ? 0.006f : 0.025f, keep); for (u32 k : keep) { LiveRec r; u32 z; r.w[0] = pos0(s.p[k], q.o, z); r.w[1] = z | log16(s.r[k], 0.0002f, 6400) << 16; const bool leafy = s.v >= 0; r.w[2] = (s.col & 0xffffffu) | (leafy ? (s.aux >> 25) << 1 | (matKind[s.aux & 255] == 5 ? 1u : 0u) : (u32)mclamp(sh.get(s.p[k]) * 128 + 0.5f, 0.0f, 255.0f)) << 24; r.w[3] = (s.aux & 255) | (leafy ? (u32)(msat(s.v) * 255 + 0.5f) : s.aux >> 8 & 255) << 8 | (s.v < 0 ? 0u : 1u) << 16 | (k + 1 == s.p.size() ? 1u : 0u) << 17 | (u32)s.limb << 18 | (s.aux >> 16 & 255) << 24; stem.push_back(r); } } q.n[l] = (u16)(stem.size() - q.first[l]); }
+                cl.push_back(q); i = e;
             }
             nc++;
         }
@@ -110,7 +114,7 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& s
         for (size_t c = 0; c < Ls.size(); c++) { M.at[LK_BLADE][c] = (u32)cl.size(); for (auto& ids : Ls[c]) {
             LiveCluster q; q.kind = LK_BLADE; q.cls = (u8)c; q.first[0] = (u32)blade.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 sw = 0, h = 0; for (u32 i : ids) { const BladeRec& g = f.blade[i]; b.add(g.p); b.add(g.p + Vec3(cosf(g.yaw) * g.h * 0.7f, g.h, sinf(g.yaw) * g.h * 0.7f)); sw += g.w; h += g.h; } ball(q, b); q.size = (f32)(sw / (f64)ids.size()); q.h = (f32)(h / (f64)ids.size());
             for (u32 i : ids) { const BladeRec& g = f.blade[i]; LiveRec r; u32 z; auto u = [](f32 x, f32 hi) { return (u32)(msat(x / hi) * 255 + 0.5f); }; r.w[0] = pos0(g.p, q.o, z); r.w[1] = z | (u32)(mfract(g.yaw / TAU + 0.5f) * 255 + 0.5f) << 16 | (u32)g.rnd << 24; r.w[2] = log16(g.h, 0.001f, 5000) | log16(g.w, 0.0001f, 6400) << 16; r.w[3] = u(g.e0, 0.5f) | u(g.bend, 1.5f) << 8 | (u32)g.tint << 16; blade.push_back(r); }
-            all.push_back({q.c, q.r}); cl.push_back(q);
+            cl.push_back(q);
         } }
         M.at[LK_BLADE][Ls.size()] = (u32)cl.size();
     }
@@ -118,7 +122,7 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& s
         for (size_t c = 0; c < Ls.size(); c++) { M.at[LK_FUZZ][c] = (u32)cl.size(); for (auto& ids : Ls[c]) {
             LiveCluster q; q.kind = LK_FUZZ; q.cls = (u8)c; q.first[0] = (u32)fuzz.size(); q.n[0] = (u16)ids.size(); Box3 b; f64 h = 0; for (u32 i : ids) { b.add(f.fuzz[i].p); b.add(f.fuzz[i].p + f.fuzz[i].d); h += len(f.fuzz[i].d); } ball(q, b); q.size = (f32)(h / (f64)ids.size());
             for (u32 i : ids) { const FuzzRec& g = f.fuzz[i]; const f32 l = len(g.d); LiveRec r; u32 z; r.w[0] = pos0(g.p, q.o, z); r.w[1] = z | log8(l, 0.001f, 36) << 16 | (u32)g.c0 << 24; r.w[2] = snorm2(g.d / mmax(l, 1e-6f)); r.w[3] = (u32)g.c1[0] | (u32)g.c1[1] << 8 | (u32)g.c1[2] << 16 | (u32)g.mat << 24; fuzz.push_back(r); }
-            all.push_back({q.c, q.r}); cl.push_back(q);
+            cl.push_back(q);
         } }
         M.at[LK_FUZZ][Ls.size()] = (u32)cl.size();
     }
@@ -129,11 +133,11 @@ u32 LiveScene::add(const Foliage& f, const Mesh* solid, const std::vector<u8>& s
         std::vector<std::pair<u64, u32>> k; for (u32 t = 0; t < m.tris(); t++) { const u32 a = m.idx[t * 3]; k.push_back({(u64)group[m.aux[a] & 255] << 32 | morton((m.p[a] + m.p[m.idx[t * 3 + 1]] + m.p[m.idx[t * 3 + 2]]) / 3, b), t}); } std::sort(k.begin(), k.end());
         for (size_t a = 0; a < k.size();) {
             size_t e = a; const u64 mk = k[a].first >> 32; size_t same = a; while (same < k.size() && k[same].first >> 32 == mk) same++; const size_t left = same - a, parts = mmax<size_t>(1, (left + 320) / 640); e = a + (left + parts - 1) / parts;
-            LiveCluster q; q.kind = LK_SOLID; q.cls = (u8)mk; q.first[0] = (u32)idx.size(); q.cnt = (u32)(e - a) * 3; q.first[1] = st; Box3 c; for (size_t i = a; i < e; i++) for (int j = 0; j < 3; j++) { const u32 x = m.idx[k[i].second * 3 + (u32)j]; c.add(m.p[x]); idx.push_back(v0 + x); } ball(q, c); all.push_back({q.c, q.r}); cl.push_back(q); a = e;
+            LiveCluster q; q.kind = LK_SOLID; q.cls = (u8)mk; q.first[0] = (u32)idx.size(); q.cnt = (u32)(e - a) * 3; q.first[1] = st; Box3 c; for (size_t i = a; i < e; i++) for (int j = 0; j < 3; j++) { const u32 x = m.idx[k[i].second * 3 + (u32)j]; c.add(m.p[x]); idx.push_back(v0 + x); } ball(q, c); cl.push_back(q); a = e;
         }
     }
     M.classes[LK_SOLID] = 1; M.at[LK_SOLID][1] = (u32)cl.size();
-    Box3 w; for (auto& q : all) { w.add(q.first - Vec3(q.second)); w.add(q.first + Vec3(q.second)); } M.c = w.center(); for (auto& q : all) M.r = mmax(M.r, dist(q.first, M.c) + q.second);
+    Box3 w; for (size_t i = cl0; i < cl.size(); i++) { const Vec3 h = halfOf(cl[i]); w.add(cl[i].c - h); w.add(cl[i].c + h); } if (cl.size() > cl0) { M.c = w.center(); M.h = (w.hi - w.lo) * 0.5f; } for (size_t i = cl0; i < cl.size(); i++) M.r = mmax(M.r, dist(cl[i].c, M.c) + cl[i].r);
     models.push_back(M); return (u32)models.size() - 1;
 }
 void LiveScene::place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal) {
@@ -166,10 +170,10 @@ void liveWind(Vec3 D, f32 strength, f32 gust, f32 speed, Vec2 lo, f32 step, f32 
         f32* o = out + (j * LIVE_WIND + i) * 2; o[0] = (D.x - D.z * side) * s; o[1] = (D.z + D.x * side) * s;
     }
 }
-void LiveCull::depth(const u8* p, u32 w, u32 h) {
+void LiveCull::depth(const u8* p, u32 w, u32 h, bool more) {
     static f32 T[256]; if (T[255] == 0) { for (int i = 0; i < 255; i++) T[i] = exp2f((f32)i / 34); T[255] = 1e9f; }
     size_t l = 0; for (int W = (int)w, H = (int)h;; W = (W + 1) >> 1, H = (H + 1) >> 1, l++) { if (lev_.size() <= l) lev_.push_back({}); Lev& q = lev_[l]; q.w = W; q.h = H; q.z.resize((size_t)W * H); q.o.resize((size_t)W * H); if (W == 1 && H == 1) break; } lev_.resize(l + 1);
-    far_.resize((size_t)w * h); for (size_t i = 0; i < (size_t)w * h; i++) { const u8* q = p + i * 4; far_[i].v = F4{T[q[0]], T[q[1]], T[q[2]], T[q[3]]}; lev_[0].z[i] = T[q[0]]; lev_[0].o[i] = T[q[3]]; }
+    more &= far_.size() == (size_t)w * h; far_.resize((size_t)w * h); for (size_t i = 0; i < (size_t)w * h; i++) { const u8* q = p + i * 4; F4 z = {T[q[0]], T[q[1]], T[q[2]], T[q[3]]}; if (more) for (int k = 0; k < 4; k++) z[k] = mmax(z[k], far_[i].v[k]); far_[i].v = z; lev_[0].z[i] = z[0]; lev_[0].o[i] = z[3]; }
     for (size_t k = 1; k <= l; k++) { const Lev& a = lev_[k - 1]; Lev& b = lev_[k]; for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) { const size_t X = (size_t)x * 2, X1 = (size_t)mmin(x * 2 + 1, a.w - 1), Y = (size_t)y * 2 * a.w, Y1 = (size_t)mmin(y * 2 + 1, a.h - 1) * a.w, at = (size_t)y * b.w + x; b.z[at] = mmax(mmax(a.z[Y + X], a.z[Y + X1]), mmax(a.z[Y1 + X], a.z[Y1 + X1])); b.o[at] = mmax(mmax(a.o[Y + X], a.o[Y + X1]), mmax(a.o[Y1 + X], a.o[Y1 + X1])); } }
 }
 // 遮擋：外接球在那一格畫面上蓋到的範圍裡，大約幾成的像素比它遠（看得穿的洞）。0：完全被擋住
@@ -191,8 +195,8 @@ LiveCull::Hole LiveCull::look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1,
     for (int k = 0; k < 4; k++) { const int d = k & 1 ? 4 : -4, a = k < 2 ? (k ? j1 : j0) + d : (k & 1 ? i1 : i0) + d; if (a < 0 || a >= (k < 2 ? L0.h : L0.w)) continue; int n = 0; for (int e = 0; e < 4; e++) n += (k < 2 ? far_[(size_t)a * L0.w + x[e]] : far_[(size_t)y[e] * L0.w + a]).v[3] >= zn; if (n > 2) return {open, true}; }
     bool gap = false; if (wide) { const Lev& L = lev_[l]; for (int j = j0 >> l; j <= j1 >> l; j++) for (int i = i0 >> l; i <= i1 >> l; i++) gap |= L.o[(size_t)j * L.w + i] >= zn; } return {open, false, gap};      // 很大一叢，抽的十六格剛好都不在那個開口上
 }
-LiveCull::Hole LiveCull::holes(const LiveView& V, Vec3 c, f32 r, bool whole) const {
-    if (!V.occ || lev_.empty() || lev_[0].w < 2) return {1, true}; const f32* m = V.ovp; r += V.move + V.slack; const f32 w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15], zn = w - r; if (zn < 0.3f) return {1, true}; const f32 X = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], Y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13], a = 1 / zn, b = 1 / (w + r), rx = r * V.px, ry = r * V.py;
+LiveCull::Hole LiveCull::holes(const LiveView& V, Vec3 c, Vec3 e, bool whole) const {
+    if (!V.occ || lev_.empty() || lev_[0].w < 2) return {1, true}; const f32* m = V.ovp; const f32 k = V.move + V.slack, r = e.z + k, w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15], zn = w - r; if (zn < 0.3f) return {1, true}; const f32 X = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], Y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13], a = 1 / zn, b = 1 / (w + r), rx = e.x + k * V.px, ry = e.y + k * V.py;
     const f32 x0 = X - rx, x1 = X + rx, y0 = Y - ry, y1 = Y + ry; return look(V, x0 * (x0 < 0 ? a : b), x1 * (x1 > 0 ? a : b), y0 * (y0 < 0 ? a : b), y1 * (y1 > 0 ? a : b), zn, whole);
 }
 void LiveCull::prep(const LiveScene& S) {                                     // 每個模型有哪幾層、每一層的小叢四個一組直著排（一次算四個）
@@ -200,44 +204,53 @@ void LiveCull::prep(const LiveScene& S) {                                     //
     for (size_t i = 0; i < S.models.size(); i++) {
         const LiveModel& M = S.models[i]; model_[i] = (u32)layer_.size(); for (int k = 0; k < LK_COUNT; k++) for (int c = 0; c < M.classes[k]; c++) {
             const u32 a = M.at[k][c], e = M.at[k][c + 1]; if (a == e) continue; Layer Y{(u32)pack_.size(), a, e, (u8)k, 0, 1, 0}; if (k != LK_STEM && k != LK_SOLID) { Y.hi = 1.0f / (f32)(1u << (2 * c)); Y.lo = c + 1 == M.classes[k] ? 0 : Y.hi * 0.25f; }
-            for (u32 q = a; q < e; q += 4) { Pack P; for (u32 j = 0; j < 4; j++) { const LiveCluster& C = S.cl[mmin(q + j, e - 1)]; P.x[j] = C.c.x; P.y[j] = C.c.y; P.z[j] = C.c.z; P.r[j] = C.r; P.size[j] = C.size; Y.most = mmax(Y.most, C.size); } pack_.push_back(P); } layer_.push_back(Y);
+            for (u32 q = a; q < e; q += 4) { Pack P; for (u32 j = 0; j < 4; j++) { const LiveCluster& C = S.cl[mmin(q + j, e - 1)]; P.x[j] = C.c.x; P.y[j] = C.c.y; P.z[j] = C.c.z; P.r[j] = C.r; P.size[j] = C.size; const Vec3 h = halfOf(C); P.hx[j] = h.x; P.hy[j] = h.y; P.hz[j] = h.z; Y.most = mmax(Y.most, C.size); } pack_.push_back(P); } layer_.push_back(Y);
         }
     }
     model_.back() = (u32)layer_.size(); of_ = &S; clusters_ = S.cl.size();
 }
+f32 LiveCull::leafFit(f32 lo, f32 hi, f32 most, f32 room) const {
+    auto count = [&](f32 p) { f32 n = 0; for (int i = 0; i < 32; i++) { const f32 x = (1.125f + 0.25f * (f32)(i & 3)) * (f32)(1 << (i >> 2)) / 8 / p; n += load_[i] * mmin(1.0f, x * x); } return n; }; const f32 was = count(px_); if (was <= 0) return hi;
+    const f32 k = (f32)leaves_ / was, other = (f32)(tris - leaves_), rest = room * mmax(most, 1.05f * (other + count(hi) * k)) - other; if (count(lo) * k <= rest) return lo; if (count(hi) * k >= rest) return hi; for (int i = 0; i < 12; i++) { const f32 m = sqrtf(lo * hi); (count(m) * k > rest ? lo : hi) = m; } return hi;      // k：直方圖只數了最粗的那一層，照真的送了幾個三角形校正
+}
 void LiveCull::run(const LiveScene& S, const LiveView& V) {
-    for (auto& a : b_) for (auto& b : a) b.clear(); inst.clear(); draws.clear(); tris = 0; seen = 0; const LiveQuality& Q = V.q; if (of_ != &S || clusters_ != S.cl.size()) prep(S);
+    for (auto& a : b_) for (auto& b : a) b.clear(); inst.clear(); draws.clear(); tris = leaves_ = 0; seen = 0; px_ = V.q.leafPx; for (f32& n : load_) n = 0; const LiveQuality& Q = V.q; if (of_ != &S || clusters_ != S.cl.size()) prep(S);
     auto out = [&](Vec3 c, f32 r, bool& in) { in = true; for (u32 i = 0; i < V.np; i++) { const f32 d = V.pl[i][0] * c.x + V.pl[i][1] * c.y + V.pl[i][2] * c.z + V.pl[i][3]; if (d < -r) return true; if (d < r) in = false; } return false; };
     auto near = [&](Vec3 c, f32 r) { return V.ortho ? 1.0f : mmax(0.25f, dist(c, V.eye) - r); };
     const bool occ = V.occ && !lev_.empty() && lev_[0].w > 1; const f32* ov = V.ovp; const f32 slack = V.move + V.slack;
     f32 veil[257]; for (int i = 0; i <= 256; i++) veil[i] = mclamp(powf(Q.open * 256 / mmax(1.0f, (f32)i), 0.32f), 1.0f, Q.veil);      // 洞佔幾成 → 畫多粗
+    const f32 TAIL = 1.11f;                                                   // 最後一成是縮小的（plant.vert.glsl 的 keep），多畫一點補回來
     // 一叢要畫哪一種形狀、畫幾筆。px：一公尺（模型的）是幾個像素；d：多遠
     auto emit = [&](const Layer& Y, u32 ii, u32 q, f32 px, f32 d, f32 high, Hole o) {
         const LiveCluster& C = S.cl[q]; const int k = Y.kind; if (k == LK_SOLID) { b_[LS_SOLID][0].push_back({ii, q, 0, 1, d}); return; }
         f32 g = veil[(int)(o.open * 256 + 0.5f)]; if (o.win || o.gap) g = mmin(g, o.win ? Q.win : Q.gap); const f32 l = C.size * px;      // 只從幾個小洞露出來的：少畫幾片、放大補回來（蓋住的面積一樣，洞裡看到的還是綠的）
-        if (k == LK_STEM) { g = mmin(g, 1.5f); if (l < Q.stemPx * g) return; const int e = 0.025f * px < Q.stemTol * g ? 2 : 0.006f * px < Q.stemTol * g ? 1 : 0; const u32 n = C.n[e]; b_[LS_STEM][perOf((f32)n)].push_back({ii, q | (u32)e << 30, (f32)n, 1, d}); return; }
+        if (k == LK_STEM) { g = mmin(g, 1.5f); if (l < Q.stemPx * g) return; const int e = 0.025f * px < Q.stemTol * g ? 2 : 0.006f * px < Q.stemTol * g ? 1 : 0; const f32 N = (f32)C.n[e], n = N * (C.h * px < Q.line ? C.h * px / Q.line : 1.0f) * TAIL + 0.01f; b_[LS_STEM][perOf(mmin(n, N))].push_back({ii, q | (u32)e << 30, n, 1, d}); return; }
         f32 f, s; LiveShape sh;
         if (k == LK_BLADE) { f = mmin(1.0f, l / (Q.bladePx * g)); s = 1 / f; const f32 h = C.h * px; sh = h > Q.blade4 * g ? LS_BLADE4 : h > Q.blade2 * g ? LS_BLADE2 : LS_BLADE1; }
-        else { const f32 P = mmax(Q.leafPx * g, Q.soft * high * V.ppm), x = l / P; f = mmin(1.0f, x * x); s = 1 / mmin(1.0f, x); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) * g ? (LiveShape)(LS_LEAF7 + k) : k == LK_IVY && l > Q.leafNear * 0.45f * g ? LS_LEAF7 : mmax(l, P) > Q.leafTri * g ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) return; }
-        if (f <= Y.lo) return; const f32 n = (f32)C.n[0] * (f >= Y.hi ? 1.0f : (f - Y.lo) / (Y.hi - Y.lo)) * 1.25f + 0.01f; b_[sh][perOf(mmin(n, (f32)C.n[0]))].push_back({ii, q, n, s, d});      // 最後兩成慢慢長出來，走近的時候不會一片片冒
+        else { if (Y.lo == 0 && k != LK_FUZZ) { const f32 u = l / g; u32 v; memcpy(&v, &u, 4); load_[mclamp((int)(v >> 21) - 496, 0, 31)] += (f32)C.n[0] / Y.hi; } const f32 P = mmax(Q.leafPx * g, Q.soft * high * V.ppm), x = l / P; f = mmin(1.0f, x * x); s = 1 / mmin(1.0f, x); sh = k == LK_FUZZ ? LS_FUZZ : l > (k == LK_PINNA ? Q.pinnaNear : Q.leafNear) * g ? (LiveShape)(LS_LEAF7 + k) : k == LK_IVY && l > Q.leafNear * 0.45f * g ? LS_LEAF7 : mmax(l, P) > Q.leafTri * g ? LS_LEAF2 : LS_LEAF1; if (k == LK_FUZZ && f < 0.02f) return; }
+        if (f <= Y.lo) return; const f32 n = (f32)C.n[0] * (f >= Y.hi ? 1.0f : (f - Y.lo) / (Y.hi - Y.lo)) * TAIL + 0.01f; b_[sh][perOf(mmin(n, (f32)C.n[0]))].push_back({ii, q, n, s, d});      // 最後一成慢慢長出來，走近的時候不會一片片冒
     };
     auto all = [](f32 x) { return F4{x, x, x, x}; }; auto pick = [](I4 m, F4 a, F4 b) { return (F4)(((I4)a & m) | ((I4)b & ~m)); }; auto some = [](I4 m) { return (m[0] | m[1] | m[2] | m[3]) != 0; };
     const F4 zero = all(0), one1 = all(1); const I4 on = {-1, -1, -1, -1}; const bool post = V.bit == 2 && !V.ortho;      // 有眼睛、看會擋光的東西：這是一盞燈的影子圖
     for (const LiveGroup& G : S.groups) {
-        bool gin; if (out(G.c, G.r, gin)) continue; if (2 * G.big * V.ppm / near(G.c, G.r) < Q.minPx || holes(V, G.c, G.r, true).open <= 0) continue;
+        bool gin; if (out(G.c, G.r, gin)) continue; if (2 * G.big * V.ppm / near(G.c, G.r) < Q.minPx || holes(V, G.c, Vec3(G.r * V.px, G.r * V.py, G.r), true).open <= 0) continue;
         for (u32 ii = G.first; ii < G.first + G.n; ii++) {
             const LiveItem& I = S.items[ii]; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
-            const LiveModel& M = S.models[I.model]; seen++; const bool one = M.at[LK_SOLID][1] - M.at[LK_LEAF][0] <= 3; Hole hole = {1, true}; if (G.n > 1 || one) { hole = holes(V, I.c, I.r, !one); if (hole.open <= 0) continue; }      // 整件只有一兩叢：不必再一叢一叢查
-            const f32* m = I.m; for (u32 y = model_[I.model]; y < model_[I.model + 1]; y++) {
+            const LiveModel& M = S.models[I.model]; const f32* m = I.m;
+            // 外接盒往某個方向伸出去多少：盒子的三條邊各自投影過去再加起來。sway：風最多把它吹開多遠（小叢的位置是沒有風的時候量的）
+            f32 pa[6][3], ca[3][3]; const f32 sway = 1.2f * (M.wind == 1 ? I.wind * mmax(0.0f, I.c.y + I.r - m[7]) : M.wind == 2 ? M.bend * I.r : 0.0f); if (!iin) { bool off = false; for (u32 i = 0; i < V.np; i++) { const f32* p = V.pl[i]; for (int k = 0; k < 3; k++) pa[i][k] = fabsf(p[0] * m[k] + p[1] * m[4 + k] + p[2] * m[8 + k]); off |= p[0] * I.c.x + p[1] * I.c.y + p[2] * I.c.z + p[3] < -(pa[i][0] * M.h.x + pa[i][1] * M.h.y + pa[i][2] * M.h.z + sway); } if (off) continue; }
+            if (occ) for (int i = 0; i < 3; i++) { const f32* p = ov + (i == 2 ? 3 : i); for (int k = 0; k < 3; k++) ca[i][k] = fabsf(p[0] * m[k] + p[4] * m[4 + k] + p[8] * m[8 + k]); }
+            auto ext = [&](int i) { return ca[i][0] * M.h.x + ca[i][1] * M.h.y + ca[i][2] * M.h.z; }; seen++; const bool one = M.at[LK_SOLID][1] - M.at[LK_LEAF][0] <= 3; Hole hole = {1, true}; if (occ && (G.n > 1 || one)) { hole = holes(V, I.c, Vec3(ext(0) + sway * V.px, ext(1) + sway * V.py, ext(2) + sway), !one); if (hole.open <= 0) continue; }      // 整件只有一兩叢：不必再一叢一叢查
+            for (u32 y = model_[I.model]; y < model_[I.model + 1]; y++) {
                 const Layer& Y = layer_[y]; const bool stem = Y.kind == LK_STEM, solid = Y.kind == LK_SOLID; const f32 big = Y.most * k0; if (!solid && (stem ? big < Q.stemPx : Y.kind == LK_BLADE ? big <= Q.bladePx * Y.lo : big * big <= Q.leafPx * Q.leafPx * Y.lo)) continue;      // 遠的樹：最細的那幾層佔了大半的小叢，一片也不會畫
                 if (one) { for (u32 q = Y.a; q < Y.e; q++) emit(Y, ii, q, k0, d0, I.c.y, hole); continue; }
                 for (u32 q = Y.a, at = Y.at; q < Y.e; q += 4, at++) {         // 四叢一起算
-                    const Pack& P = pack_[at]; const F4 wx = P.x * m[0] + P.y * m[1] + P.z * m[2] + m[3], wy = P.x * m[4] + P.y * m[5] + P.z * m[6] + m[7], wz = P.x * m[8] + P.y * m[9] + P.z * m[10] + m[11], R = P.r * I.s, Rl = Y.kind < LK_STEM ? R + P.size * I.s : R;
-                    I4 ok = on; for (u32 j = Y.e - q; j < 4; j++) ok[j] = 0; if (!iin) for (u32 i = 0; i < V.np; i++) ok &= (I4)(wx * V.pl[i][0] + wy * V.pl[i][1] + wz * V.pl[i][2] + V.pl[i][3] >= -Rl); if (!some(ok)) continue;
+                    const Pack& P = pack_[at]; const F4 wx = P.x * m[0] + P.y * m[1] + P.z * m[2] + m[3], wy = P.x * m[4] + P.y * m[5] + P.z * m[6] + m[7], wz = P.x * m[8] + P.y * m[9] + P.z * m[10] + m[11], R = P.r * I.s, more = Y.kind < LK_STEM ? P.size * I.s + sway : all(solid ? 0 : sway);
+                    I4 ok = on; for (u32 j = Y.e - q; j < 4; j++) ok[j] = 0; if (!iin) for (u32 i = 0; i < V.np; i++) ok &= (I4)(wx * V.pl[i][0] + wy * V.pl[i][1] + wz * V.pl[i][2] + V.pl[i][3] >= -(P.hx * pa[i][0] + P.hy * pa[i][1] + P.hz * pa[i][2] + more)); if (!some(ok)) continue;
                     F4 d = one1; if (!V.ortho) { const F4 ex = wx - V.eye.x, ey = wy - V.eye.y, ez = wz - V.eye.z, dd = ex * ex + ey * ey + ez * ez; for (int j = 0; j < 4; j++) d[j] = sqrtf(dd[j]); d -= R * 0.6f; d = pick((I4)(d > 0.25f), d, all(0.25f)); }
                     const F4 px = all(V.ppm * I.s) / d, l = P.size * px; if (!solid) { ok &= stem ? (I4)(l >= Q.stemPx) : Y.kind == LK_BLADE ? (I4)(l > Q.bladePx * Y.lo) : (I4)(l * l > Q.leafPx * Q.leafPx * Y.lo); if (stem && V.ortho) ok &= (I4)(P.size * I.s >= pick((I4)(wy > zero), wy, zero) * (Q.soft * 0.12f)); if (!some(ok)) continue; }
                     if (!occ) { for (u32 j = 0; j < 4; j++) if (ok[j]) emit(Y, ii, q + j, px[j], d[j], wy[j], {1, true}); continue; }
-                    const F4 r = Rl + slack, w = wx * ov[3] + wy * ov[7] + wz * ov[11] + ov[15], zn = w - r, X = wx * ov[0] + wy * ov[4] + wz * ov[8] + ov[12], Yy = wx * ov[1] + wy * ov[5] + wz * ov[9] + ov[13], a = one1 / zn, b = one1 / (w + r), rx = r * V.px, ry = r * V.py;
+                    const F4 e = more + slack, r = P.hx * ca[2][0] + P.hy * ca[2][1] + P.hz * ca[2][2] + e, w = wx * ov[3] + wy * ov[7] + wz * ov[11] + ov[15], zn = w - r, X = wx * ov[0] + wy * ov[4] + wz * ov[8] + ov[12], Yy = wx * ov[1] + wy * ov[5] + wz * ov[9] + ov[13], a = one1 / zn, b = one1 / (w + r), rx = P.hx * ca[0][0] + P.hy * ca[0][1] + P.hz * ca[0][2] + e * V.px, ry = P.hx * ca[1][0] + P.hy * ca[1][1] + P.hz * ca[1][2] + e * V.py;
                     F4 x0 = X - rx, x1 = X + rx, y0 = Yy - ry, y1 = Yy + ry; x0 *= pick((I4)(x0 < zero), a, b); x1 *= pick((I4)(x1 > zero), a, b); y0 *= pick((I4)(y0 < zero), a, b); y1 *= pick((I4)(y1 > zero), a, b);
                     for (u32 j = 0; j < 4; j++) if (ok[j]) { Hole o = {1, true}; if (zn[j] >= 0.3f) { o = look(V, x0[j], x1[j], y0[j], y1[j], zn[j], solid); if (o.open <= 0) continue; } emit(Y, ii, q + j, px[j], d[j], wy[j], o); }
                 }
@@ -260,7 +273,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
         u32 cnt[81] = {}; auto bin = [&](const Ref& r) { u32 v; memcpy(&v, &r.d, 4); return V.ortho ? 0u : mclamp((int)(v >> 20) - (125 << 3), 0, 79); };      // 距離每遠一倍分八格（浮點數的指數和前三位）
         for (auto& r : b) cnt[bin(r) + 1]++; for (int i = 0; i < 80; i++) cnt[i + 1] += cnt[i]; LiveInst* to = &inst[at]; u64 t = 0;
         for (auto& r : b) { const LiveCluster& C = S.cl[r.cl & 0x3fffffff]; const LiveModel& M = S.models[S.items[r.item].model]; const u32 l = r.cl >> 30; to[cnt[bin(r)]++] = {C.first[l] | (u32)(C.n[l] - 1) << 24, r.item, M.style | M.limb << 16, M.mat | (u32)mclamp(r.n * 256, 0.0f, 65535.0f) << 16, C.o, r.s}; t += mmin((u32)ceilf(r.n), (u32)C.n[l]); }
-        tris += (f64)SHAPE_TRIS[sh] * (f64)t; draws.push_back({(u32)sh, PER[p], at, n, 0, 0, 0, 0}); at += n;
+        tris += (f64)SHAPE_TRIS[sh] * (f64)t; if (sh >= LS_LEAF7 && sh < LS_STEM) leaves_ += (f64)SHAPE_TRIS[sh] * (f64)t; draws.push_back({(u32)sh, PER[p], at, n, 0, 0, 0, 0}); at += n;
     }
     inst.resize(at);
 }

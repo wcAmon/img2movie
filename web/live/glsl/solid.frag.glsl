@@ -48,5 +48,5 @@ void main() {
 #endif
     vec3 R = reflect(-V, s.N), rad; if (wideOf(s.rough) < 1.0) { float open = lopen(vW + n0 * 0.2, rnd); rad = seeing(l, open, R, s.N, s.rough, n0.y, toSky(roomCap(roomy(open, n0), E, n0.y), R)); } else rad = lwide(l, R, s.N, s.rough);
     vec3 amb = amb2(min(s.diff, vec3(0.92)) * E * (1.0 - Fr) + back, envSum(s.F0, s.rough, max(0.02, dot(s.N, V))) * rad * clamp(luma(E) / max(1e-4, luma(e1)), 0.0, 1.5));
-    put(s.diff, s.N, s.rough, KIND == 4 ? m.a.w : s.F0.x * 8.0, KIND == 4 ? 1 : 0, amb, motion(vW));
+    put(s.diff, s.N, KIND == 4 ? leafR(s.rough, s.F0) : s.rough, KIND == 4 ? m.a.w : s.F0.x * 8.0, KIND == 4 ? 1 : 0, amb, motion(vW));
 }

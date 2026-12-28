@@ -58,6 +58,7 @@ std::string low(std::string s) { for (char& c : s) c = (char)tolower((unsigned c
 
 // 平的地、一個鏡頭：夠讓播放器動起來
 struct Try { Land land; Player P; f64 now = 0; int fine = 0; Try() { land.grid[0] = {{-10, -10}, 1, {0.5, 1.5, 0}, {21, 4, 21}}; land.floor.assign(21 * 21, 0.5f); P.land = &land; P.first = lookAt(D3(0, 2, 5), D3(0, 1, 0), 40, 1); P.first.focus = 5; P.first.lens = 0.01; P.seconds = 10; P.shots = {{0, 4}, {4, 10}}; P.layout(1280, 720, 1, 800); P.begin(0); } int run(int n, f64 ms = 1000 / 60.0) { int r = 0; for (int i = 0; i < n; i++) { now += ms; P.clock(now); r = P.tick(now, fine); fine = P.fine ? fine + r : 0; P.paint(); } return r; } };
+Vec3 half(const LiveCluster& c) { return Vec3((f32)(c.box & 255), (f32)(c.box >> 8 & 255), (f32)(c.box >> 16 & 255)) * (c.r / 255); }      // 外接盒往三個方向各伸多少
 // 眼睛在原點朝 -Z 看，十公尺外一排樹叢（18 × 4.8 公尺，每一塊 1.2 公尺見方、八千片葉子）；前面有什麼由測試填（一小格八個像素、四個數，和 far.frag.glsl 一樣：最遠的、第 4、13、32 遠的）
 struct Leaves {
     LiveScene s; LiveCull c; Cam was, now; std::vector<u8> far = std::vector<u8>(160 * 90 * 4, 255); f32 move = 0; LiveQuality q; f64 FOV = 40 * RAD; M4 P = persp(FOV, 1280 / 720.0, 0.06, 160);
@@ -71,7 +72,7 @@ struct Leaves {
     }
     f64 area() const { f64 a = 0; for (auto& i : c.inst) a += (f64)(i.mn >> 16) / 256 * i.s * i.s; return a; }      // 畫出來的葉子一共蓋住多少（幾片原本大小的）
     template <class F> int drawn(F pick, int* all) const {                    // 挑出來的那些小叢裡，有幾叢要畫。pick(左邊到哪裡、右邊到哪裡)：在十公尺外那個平面上（從眼睛看過去）
-        std::set<std::pair<u32, u32>> in; for (auto& i : c.inst) in.insert({i.item, i.first & 0xffffff}); int n = 0; *all = 0; for (u32 k = 0; k < s.items.size(); k++) for (auto& q : s.cl) { const Vec3 p(q.c.x + s.items[k].m[3], q.c.y + s.items[k].m[7], q.c.z + s.items[k].m[11]); const f32 z = -10 / p.z; if (pick((p.x - q.r) * z, (p.x + q.r) * z)) { ++*all; n += (int)in.count({k, q.first[0]}); } } return n;
+        std::set<std::pair<u32, u32>> in; for (auto& i : c.inst) in.insert({i.item, i.first & 0xffffff}); int n = 0; *all = 0; for (u32 k = 0; k < s.items.size(); k++) for (auto& q : s.cl) { const Vec3 p(q.c.x + s.items[k].m[3], q.c.y + s.items[k].m[7], q.c.z + s.items[k].m[11]); const f32 z = -10 / p.z; const f32 r = half(q).x; if (pick((p.x - r) * z, (p.x + r) * z)) { ++*all; n += (int)in.count({k, q.first[0]}); } } return n;
     }
 };
 }  // namespace
@@ -79,9 +80,9 @@ struct Leaves {
 TEST(w_hide, "引擎 整個躲在牆後面的不畫，轉頭才露出來的那一條照畫") {
     Leaves L; const u8 near = Leaves::code(5); const f64 all = L.run(false); CHECK(all > 10000 && L.run() == all, "前面空空的，一片都不能少：%.0f、%.0f", L.c.tris, all);
     L.front([&](int, int) { return std::array<u8, 4>{near, near, near, near}; }); CHECK(L.run() == 0, "五公尺外一整面牆，後面還畫了 %.0f 個三角形", L.c.tris);
-    // 牆擋住左半邊：整叢在牆後面的不見，碰到右半邊的都在。鏡頭挪了半公尺，靠近牆邊的要多留一些
+    // 牆擋住左半邊：整叢在牆後面的不見，碰到右半邊的都在。鏡頭挪了七十公分，靠近牆邊的要多留一些
     int n, all2; L.front([&](int x, int) { const u8 a = x < 80 ? near : 255; return std::array<u8, 4>{a, a, a, a}; }); L.run(); n = L.drawn([](f32 a, f32 b) { return b < -0.4f && a > -6; }, &all2); CHECK(n == 0 && all2 > 30, "牆後面 %d 叢，畫了 %d 叢", all2, n); n = L.drawn([](f32 a, f32 b) { return b > 0 && a < 6; }, &all2); CHECK(n == all2 && n > 30, "露出來的 %d 叢，只畫了 %d 叢", all2, n);
-    const auto edge = [](f32, f32 b) { return b < -0.2f && b > -0.5f; }; const int still = L.drawn(edge, &all2); L.move = 0.5f; L.run(); n = L.drawn(edge, &all2); CHECK(all2 > 30 && still < all2 / 10 && n > all2 * 0.4, "牆邊的 %d 叢，沒動的時候留 %d、鏡頭挪了半公尺留 %d", all2, still, n);
+    const auto edge = [](f32, f32 b) { return b < -0.5f && b > -0.62f; }; const int still = L.drawn(edge, &all2); L.move = 0.7f; L.run(); n = L.drawn(edge, &all2); CHECK(all2 > 30 && still < all2 / 10 && n > all2 * 0.4, "牆邊的 %d 叢，沒動的時候留 %d、鏡頭挪了七十公分留 %d", all2, still, n);
     // 往右轉八度：原本在畫面外的那一條，不知道前面有沒有東西
     L.move = 0; L.now = lookAt(D3(), D3(sin(8 * RAD), 0, -cos(8 * RAD)), 40, 1); const f32 at = (f32)(10 / L.P[0]); L.front([&](int, int) { return std::array<u8, 4>{near, near, near, near}; }); L.run(); n = L.drawn([&](f32 a, f32 b) { return a > at + 0.4f && b < 8.6f; }, &all2); CHECK(all2 > 5 && n == all2, "轉頭之後新露出來的 %d 叢，只畫了 %d 叢", all2, n); n = L.drawn([&](f32, f32 b) { return b < at - 0.5f; }, &all2); CHECK(n == 0 && all2 > 100, "其餘 %d 叢都躲著，畫了 %d 叢", all2, n);
 }
@@ -98,7 +99,7 @@ TEST(w_brim, "引擎 從牆頭、牆角露出一點點的樹叢：放大的葉�
     for (int way = 0; way < 4; way++) for (int at = 40; at < 56; at++) {      // 牆外面是上、下、右、左；at：牆的邊在哪一格
         const int side = way == 0 ? at : way == 1 ? 90 - at : way == 2 ? 30 + at : 130 - at; const bool up = way == 0 || way == 2; auto over = [&](int x, int y) { return up ? (way ? x : y) - side : side - (way == 1 ? y : x); };
         L.front([&](int x, int y) { const int d = over(x, y); const u8 a = d > 0 ? 255 : near; return std::array<u8, 4>{d >= 0 ? (u8)255 : near, a, a, a}; }); L.run(); f64 out = -99, big = 0;
-        for (auto& i : L.c.inst) { const LiveCluster& C = *of[i.first & 0xffffff]; const f32* m = L.s.items[i.item].m; const f64 z = -(C.c.z + m[11]), c = way < 2 ? (C.c.y + m[7]) / z * cell + 45 : (C.c.x + m[3]) / z * cell + 80, r = (C.r + C.size * i.s) / z * cell; if (i.s < 2) continue; const f64 o = up ? c + r - side - 1 : side - c + r; if (o > out) { out = o; big = i.s; } }
+        for (auto& i : L.c.inst) { const LiveCluster& C = *of[i.first & 0xffffff]; const f32* m = L.s.items[i.item].m; const f64 z = -(C.c.z + m[11]), c = way < 2 ? (C.c.y + m[7]) / z * cell + 45 : (C.c.x + m[3]) / z * cell + 80, r = ((way < 2 ? half(C).y : half(C).x) + C.size * (i.s - 1)) / z * cell; if (i.s < 2) continue; const f64 o = up ? c + r - side - 1 : side - c + r; if (o > out) { out = o; big = i.s; } }
         CHECK(L.c.inst.size() > 20 && out < 0.5, "第 %d 種牆，切在第 %d 格：畫了 %zu 叢，放大 %.1f 倍的葉子伸出去 %.1f 格（一格八個像素）", way, at, L.c.inst.size(), big, out); if (out >= 0.5) return; }
     f32 most = 0; L.front([&](int, int) { return std::array<u8, 4>{255, near, near, near}; }); L.run(); for (auto& i : L.c.inst) most = mmax(most, i.s); CHECK(most > 2, "到處都是小洞的照舊畫粗：最多只放大 %.1f 倍", most);
 }
@@ -109,7 +110,7 @@ TEST(w_mix, "引擎 同一叢裡有小花瓣也有大葉子：遠看時花瓣放
     const u32 m = L.s.add(f, nullptr, {}, 0, {0}, {0}, {Vec4()}, 0); const f32 at[5] = {2, 5, 10, 16, 25}; for (int i = 0; i < 5; i++) { Mat34 M; M.m[0][3] = at[i] * (f32)(i - 2) * 0.12f; M.m[1][3] = -0.3f; M.m[2][3] = -at[i]; L.s.place(M, m, Vec3(1), 1, 0, 0, 3); } L.s.finish(); L.run(false);
     std::map<u32, const LiveCluster*> of; for (auto& q : L.s.cl) of[q.first[0]] = &q; const f32 ppm = (f32)(720 / (2 * tan(L.FOV / 2))); f64 area[5] = {}, full = 0; for (auto& q : f.leaf) full += (f64)q.L * q.L; f32 most = 0;
     for (auto& i : L.c.inst) {
-        const LiveCluster& C = *of[i.first & 0xffffff]; const f32 d = -L.s.items[i.item].m[11]; const f64 n = (f64)(i.mn >> 16) / 256; f32 big = 0; f64 sq = 0; for (u32 k = 0; k < C.n[0]; k++) { const f32 l = 0.002f * exp2f((f32)(L.s.leaf[C.first[0] + k].w[1] >> 16 & 255) / 28); big = mmax(big, l); sq += l * l * mclamp((n - k) / mmax(1.0, 0.2 * n), 0.0, 1.0); }      // 最後兩成慢慢縮掉，和 plant.vert.glsl 的 keep 一樣
+        const LiveCluster& C = *of[i.first & 0xffffff]; const f32 d = -L.s.items[i.item].m[11]; const f64 n = (f64)(i.mn >> 16) / 256; f32 big = 0; f64 sq = 0; for (u32 k = 0; k < C.n[0]; k++) { const f32 l = 0.002f * exp2f((f32)(L.s.leaf[C.first[0] + k].w[1] >> 16 & 255) / 28); big = mmax(big, l); sq += l * l * mclamp((n - k) / mmax(1.0, 0.1 * n), 0.0, 1.0); }      // 最後一成慢慢縮掉，和 plant.vert.glsl 的 keep 一樣
         const f32 was = big * ppm / d, now = was * i.s; if (i.s > 1.01f) most = mmax(most, now); CHECK(i.s <= 1.01f || now < L.q.leafPx * 3, "%.0f 公尺外：原本 %.1f 個像素的葉子，放大 %.1f 倍變成 %.1f 個像素", d, was, i.s, now); for (int k = 0; k < 5; k++) if (fabsf(at[k] - d) < 0.1f) area[k] += i.s * i.s * sq;
     }
     for (int k = 0; k < 5; k++) CHECK(area[k] > full * 0.7 && area[k] < full * 2, "%.0f 公尺外：蓋住的面積是原本的 %.2f 倍（十二片葉子只抽幾片，差一點是運氣；以前是 18 倍）", at[k], area[k] / full); LOG("    放大過的葉子最長 %.1f 個像素；蓋住的面積 %.2f、%.2f、%.2f、%.2f、%.2f 倍", most, area[0] / full, area[1] / full, area[2] / full, area[3] / full, area[4] / full);

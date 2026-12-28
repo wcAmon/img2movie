@@ -11,7 +11,7 @@ struct Lamp { D3 at, dir, p; f64 r = 0, ci = -1, co = -1, from = 0, to = 0, fps 
 struct World {
     Land land; std::vector<f32> mats;
     D3 sunDir, sunE, skyAvg, start; f64 sunSize = 0.5, fog[11] = {}, grade[8] = {}, wind[6] = {}, sunBox[3] = {}, stars = 0, yaw = 0; bool disc = true; u32 castMat = 0; Cam first; std::vector<D3> env; std::vector<Lamp> lamps;
-    Tex vol[3], volS, floorT, sky, skyA, windT; std::vector<Ubo> matU; f64 windU[4] = {}, volU[28] = {};      // windU、volU：著色器要的那幾個數（uWind、uVol）
+    Tex vol[3], volS, floorT, sky, skyA, windT[3]; int gust = 0; std::vector<Ubo> matU; f64 windU[4] = {}, volU[28] = {};      // windU、volU：著色器要的那幾個數（uWind、uVol）。windT：三張輪著填，這一格用第 gust 張。只有一張的話，顯示卡要等上一格讀完才能填、填完才能開始這一格的植物，兩格就疊不起來
     void take(const Crate& c);
     void matUp();                                                             // 材質表搬上去
     void blow(f64 t);                                                         // 第 t 秒的風
@@ -30,7 +30,7 @@ private:
 };
 // 一個視角：鏡頭是 0，影子圖是 1
 struct View {
-    View(Stage* s, int k, const World* w) : S(s), W(w), k_(k) {} ~View(); Stage* S; const World* W; std::vector<LiveDraw> draws; u32 n = 0, seen = 0; f64 tris = 0;
+    View(Stage* s, int k, const World* w) : S(s), W(w), k_(k) {} ~View(); Stage* S; const World* W; std::vector<LiveDraw> draws; f32 leafFit(f32 lo, f32 hi, f32 most, f32 room) const { return S->K[k_].leafFit(lo, hi, most, room); } u32 n = 0, seen = 0; f64 tris = 0;
     void cull(const Plane* pl, int np, const D3* eye, f64 ppm, const LiveQuality& q, u32 bit, f64 soft = 0, const Occ* occ = nullptr);
     std::vector<f64> split(f64 most);                                         // 切成小份，每份最多這麼多個三角形（一口氣送太多，手機會以為顯示卡當了）；回傳每一份幾個
     void draw(const Kit& kit, size_t from = 0, size_t to = ~(size_t)0);
