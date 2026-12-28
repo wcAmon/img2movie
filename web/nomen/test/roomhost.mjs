@@ -46,6 +46,7 @@ export function createRoomHost(opts = {}) {
   const H = {
     dir: opts.dir, version: 1, players: new Map(), faults: [], violations: [], logs: [], calls: [],
     net: { drop: 0, dropIn: 0, rtt: 0, jitter: 0, rate: 0 }, serverState: "none",
+    held: null,   // 測試用：放一個陣列，離開的就先扣著，測試自己決定什麼時候告訴房間的程式（同一個人的第二個分頁換掉第一個，平台可能先說新的進來）
     ahead: 0,   // 測試用：限速看的時鐘往前撥幾毫秒，不必真的等 5 秒
     real: false, // 每一則都等到平台做完的時間才回答（給瀏覽器看的房間要開，量到的等待時間才像真的）
     lose: null, // 測試用：{ op, n }：接下來 n 則這種訊息（或 onPlayerJoin），伺服器做完了但要送的全部不算（和平台中途停掉一樣，頁面什麼都收不到）；lost：不見的那一則
@@ -117,7 +118,7 @@ export function createRoomHost(opts = {}) {
     if (tellPage) deliver(p, tellPage);
     toAll({ t: "leave", id: p.id });
     toAll({ t: "count", total: H.players.size });
-    call("onPlayerLeave", serverOf(p));
+    const bye = () => call("onPlayerLeave", serverOf(p)); if (H.held) H.held.push(bye); else bye();
     if (!H.players.size && !idleTimer) idleTimer = setTimeout(() => { idleTimer = null; H.stopProgram(); }, opts.idleStop == null ? L.idleStop : opts.idleStop);
   }
 
