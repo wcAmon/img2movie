@@ -34,7 +34,7 @@ void litOut(Surf s, vec3 V, vec3 n, Lv l, vec3 e0, vec3 E1, vec3 E2, float rnd, 
     if (s.kind == K_HAIR) Da *= hairTint(s.diff);
     if (max(s.trans.r, max(s.trans.g, s.trans.b)) > 0.0) Da += s.trans * E2;
     if (s.kind == K_HAIR) Sa = HAIR_SKY * lrad(l, s.N) * occ;
-    else { vec3 R = reflect(-V, s.N), rad = lrad(l, R); if (s.rough < 0.35) {      // 亮面（眼珠、濕的、金屬）：天空從樹葉和牆的縫裡露出來，露出幾成看空間光點。不可以有一條水平線
+    else { vec3 R = reflect(-V, s.N), rad = skin ? lrad(l, R) : lwide(l, R, s.N, s.rough); if (s.rough < 0.35) {      // 亮面（眼珠、濕的、金屬）：天空從樹葉和牆的縫裡露出來，露出幾成看空間光點。不可以有一條水平線
         float w = sat(luma(rad) / max(1e-4, luma(uSkyAvg.rgb) * 0.9)), h = nz(R * 2.6 + floor(s.P * 0.5) * 0.37, 0.0).x + nz(R * 7.0, 0.0).x * 0.4, gap = smoothstep(-0.12, 0.12, h + (w - 0.5) * 1.5); rad = mix(mix(rad, mix(rad * 0.5, skyL(vec3(R.x, max(R.y, 0.02), R.z)), gap), smoothstep(-0.05, 0.35, R.y)), rad, smoothstep(0.1, 0.35, s.rough)); } // 光點只知道大概的方向。四周有草和牆的時候，貼著輪廓的反光多半照到旁邊的腿和草，要打折（粗的布散得開，影響小）；空曠的地方照到的是天空，不打折。皮革、木頭、瓷這些硬的東西最多打對折（遺跡和六個範例逐種材質對過）
         float rim = mix(0.25 + 0.95 * nv * nv, 1.15, smoothstep(0.55, 0.85, s.rough)), free = smoothstep(0.25, 0.5, lopen(s.P, rnd)); bool hard = s.kind == K_LEATHER || s.kind == K_WOOD || s.kind == K_PLAIN || s.kind == K_HOOF;
         Sa = envSpec(s.F0, s.rough, nv) * rad * occ * (hard ? max(rim, mix(rim, 1.0, max(free, 0.5))) : mix(rim, 1.0, free));

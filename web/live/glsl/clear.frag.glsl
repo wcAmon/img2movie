@@ -4,9 +4,8 @@
 #include "mats.glsl"
 #include "material.glsl"
 #include "shade.glsl"
-#if defined(SOLID) || defined(TINT) || defined(BACK)
 #include "envspec.glsl"
-#else
+#if !defined(SOLID) && !defined(TINT) && !defined(BACK)
 #define INDOOR
 #include "volume.glsl"
 #endif
@@ -45,15 +44,16 @@ void main() {
     f = 2.0 * f / (1.0 + f); oC = vec4(tint * (1.0 - f), 1.0); return;
 #endif
 #ifdef INDOOR
-    { vec3 Q = P + n * 0.2, R = reflect(-V, N); envIn = vec4(min(lrad(lvol(Q, rnd), R), lrad(lvol(Q + R * 0.7, rnd), R)), toSky(Q, n, R, rnd)); envOut = sat((lopen(Q, rnd) - 0.06) / max(0.02, 0.22 + 0.22 * n.y)); envJit = 0.25 * sat(2.5 - 2.5 * envOut); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡。門口那一點混著外面的亮光，所以再看往反射方向進去 70 公分的地方，取比較暗的
+    { vec3 Q = P + n * 0.2, R = reflect(-V, N); envOut = roomy(lopen(Q, rnd), n); envIn = vec4(min(lrad(lvol(Q, rnd), R), lrad(lvol(Q + R * 0.7, rnd), R)), toSky(envOut, R)); envJit = 0.25 * sat(2.5 - 2.5 * envOut); }      // 薄玻璃多半是門窗：朝屋裡的那一面照出來的是屋裡。門口那一點混著外面的亮光，所以再看往反射方向進去 70 公分的地方，取比較暗的
 #endif
-    float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
+    float od = fogOD(uCam.xyz, -V, min(dist, uFogB.w)), clearAir = exp(-od); vec3 refl = mirror(P, n, N, V, rough * 0.83, 1.0, vec2(rnd, rn2), MIRROR_N).rgb, spec = vec3(0.0);
     Surf s; s.P = P; s.N = N; s.Ng = n; s.T = vec3(0); s.front = true; s.kind = K_PLAIN; s.diff = vec3(0); s.trans = vec3(0); s.sheen = 0.0; s.sheenCol = vec3(1); s.uv = vec2(0); s.F0 = vec3(sq((ior - 1.0) / (ior + 1.0))); s.rough = rough; vec3 D, S; directEval(s, V, uSun.xyz, D, S); if (S.r > 1e-4) spec = S * uSunE.rgb * sunVis(P, n, rnd, 5, 8) * castVis(P, n, rnd, 4, 6, false);
 #ifdef LAMPS
     for (int k = 0; k < int(uLampN.x); k++) { vec3 L2; float dl; vec3 E = lampE(k, P, L2, dl); if (max(E.r, max(E.g, E.b)) < 1e-5) continue; Surf q = s; q.rough = pow(sq1(max(0.03, rough * rough)) + sq1(uLamp[k].at.w * 0.5 / dl), 0.25); directEval(q, V, L2, D, S); S *= E; if (max(S.r, max(S.g, S.b)) * uMisc.z > 2e-4) spec += S * lampVis(k, P, n, dl, rnd); }
 #endif
 #ifndef SOLID
-    f = 2.0 * f / (1.0 + f); oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag
+    f = 2.0 * f / (1.0 + f); if (!front) { vec3 k = tint * (1.0 - f); refl *= k * k; spec *= k * k; }      // 看到背面，就是已經穿過前面那一片了：照出來的光一去一回要再穿過它兩次。兩面都整份加上去的話，藍色的門玻璃白成一片
+    oC = vec4((refl * f + spec) * clearAir, MIRROR_N > 1 ? 0.25 + 0.75 * sat(mirrorErr * f * 60.0 / max(1e-4, luma(refl) * f + luma(textureLod(tSeen, uv, 0.0).rgb)) - 0.2) : 0.0);      // a：加在不透明那一道的 1 上面，見 taa.frag
 #else
     vec3 T1 = refract(-V, N, eta), seen, med = -log(clamp(tint, vec3(0.004), vec3(0.996))) / (m.b.w > 0.0 ? m.b.w : 1.0); if (dot(T1, T1) < 0.5) T1 = -V; float len;
     if (water) {                                                             // 折射的線碰到什麼。先把直直看過去的那一面（池底、池壁）當成平面，算碰到它的地方；還沒碰到，就換成在那裡看到的那一面再算一次
