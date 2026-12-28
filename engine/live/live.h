@@ -14,11 +14,11 @@ struct LiveCluster {                                                          //
     Vec3 c; f32 r = 0;                                                        // 外接球（模型座標）
     Vec3 o; f32 size = 0;                                                     // 紀錄裡的位置從這裡算起；葉：平均長、莖：最粗的半徑、草：平均寬
     u32 first[3] = {0, 0, 0}; u16 n[3] = {0, 0, 0}; u8 kind = 0, cls = 0;     // 從第幾筆開始、幾筆（莖有三種精細度）。cls：葉和草是第幾層、固定網格是用哪一個程式畫（liveGroup）
-    f32 h = 0; u32 cnt = 0, pad = 0;                                          // 草的平均高；固定網格的索引個數
+    f32 h = 0; u32 cnt = 0, box = 0xffffff;                                   // 草的平均高、莖的平均半徑；固定網格的索引個數；外接盒的半長：x | y << 8 | z << 16，各是 r 的 255 分之幾
 };
 static_assert(sizeof(LiveCluster) == 64);
 struct LiveModel {
-    Vec3 c; f32 r = 0; u32 wind = 0, mat = 0, style = 0, limb = 0;            // wind：0 不動、1 整株錯切、2 樹枝各自轉。mat、style、limb：在共用的表裡從第幾個開始
+    Vec3 c; f32 r = 0; Vec3 h; f32 bend = 0; u32 wind = 0, mat = 0, style = 0, limb = 0;      // h：外接盒的半長（中心也是 c）；bend：樹枝最多吹得動多少。wind：0 不動、1 整株錯切、2 樹枝各自轉。mat、style、limb：在共用的表裡從第幾個開始
     u32 at[LK_COUNT][14] = {};                                                // 每種、每層的小叢從第幾個開始；最後一格是結尾
     u8 classes[LK_COUNT] = {}; u8 pad = 0;
 };
@@ -59,6 +59,8 @@ struct LiveQuality {
     f32 bladePx = 1.3f, blade2 = 22, blade4 = 60;                             // 草葉至少幾個像素寬；多高才分兩節、四節
     f32 stemPx = 0.35f, stemTol = 0.6f, minPx = 3;                            // 莖的半徑小於這麼多像素就不畫；換粗的走線容許差幾個像素；整件小於幾個像素就不畫
     f32 soft = 0;                                                             // 影子圖用：離地每一公尺，影子邊緣糊掉多少公尺（那麼小的葉子不必一片片畫）
+    f32 line = 0;                                                             // 莖在畫面上至少畫多粗（半徑，像素；plant.vert.glsl 的 uEye.w）：比這個細的少畫幾根，蓋住的面積才和真的一樣
+    f32 leafLow = 2, most = 2.4e6f;                                           // 東西少的時候 leafPx 可以降到多低、一格大約畫幾個三角形（LiveCull::leafFit）
     f32 open = 0.8f, veil = 5, win = 1.2f, gap = 2;                           // 前面的東西擋住它，只剩幾成看得穿：這麼多以上照常畫，越少畫得越粗，最多粗幾倍；是一整個開口（窗、拱門）而不是零星的小洞時，最多粗幾倍；很大一叢、只知道裡面某處有開口時，最多粗幾倍
 };
 struct LiveView {
@@ -74,15 +76,16 @@ void liveWind(Vec3 dir, f32 strength, f32 gust, f32 speed, Vec2 lo, f32 step, f3
 struct LiveCull {
     std::vector<LiveInst> inst; std::vector<LiveDraw> draws;
     f64 tris = 0; u32 seen = 0;
-    void depth(const u8* q, u32 w, u32 h);                                    // 前一兩格的深度，一小格四個數（web/live/glsl/far.frag.glsl）：整個躲在別的東西後面的不必畫，只從幾個小洞露出來的畫粗一點
+    void depth(const u8* q, u32 w, u32 h, bool more = false);                 // 前一兩格的深度，一小格四個數（web/live/glsl/far.frag.glsl）：整個躲在別的東西後面的不必畫，只從幾個小洞露出來的畫粗一點。more：鏡頭沒動，和前幾張合起來看（哪一張看得穿就算看得穿）
     void run(const LiveScene& s, const LiveView& v);                          // 鏡頭沒動就不必重算
-    bool hidden(const LiveView& v, Vec3 c, f32 r) const { return holes(v, c, r, true).open <= 0; }      // 這顆球是不是整個躲在別的東西後面（只看 v 裡「遮擋」那幾項）
+    f32 leafFit(f32 lo, f32 hi, f32 most, f32 room = 1) const;                // 照上一次挑到的東西算：葉子畫到幾個像素（lo–hi），整格的三角形大約是 most 個；全部用 hi 畫就已經這麼多的時候，再多一成。room：兩個都乘這麼多
+    bool hidden(const LiveView& v, Vec3 c, f32 r) const { return holes(v, c, Vec3(r * v.px, r * v.py, r), true).open <= 0; }      // 這顆球是不是整個躲在別的東西後面（只看 v 裡「遮擋」那幾項）
 private:
     typedef f32 F4 __attribute__((vector_size(16))); typedef i32 I4 __attribute__((vector_size(16))); struct Q4 { F4 v; }; struct Ref { u32 item, cl; f32 n, s, d; }; std::vector<Ref> b_[LS_COUNT][8]; std::vector<u32> ord_;
     struct Lev { int w, h; std::vector<f32> z, o; }; std::vector<Lev> lev_; std::vector<Q4> far_;      // far_：每一小格四個距離，由遠到近；lev_：最遠的那個（z）和第四個（o：一半以上看得穿），一層一層縮小
-    struct Pack { F4 x, y, z, r, size; }; struct Layer { u32 at, a, e; u8 kind; f32 most, hi, lo; }; std::vector<Pack> pack_; std::vector<Layer> layer_; std::vector<u32> model_; const LiveScene* of_ = nullptr; size_t clusters_ = 0;      // 每個模型從第幾層開始；most：這一層最大的；hi、lo：要畫的比例降到多少，這一層開始變少、全部不見
+    struct Pack { F4 x, y, z, r, size, hx, hy, hz; }; struct Layer { u32 at, a, e; u8 kind; f32 most, hi, lo; }; std::vector<Pack> pack_; std::vector<Layer> layer_; std::vector<u32> model_; const LiveScene* of_ = nullptr; size_t clusters_ = 0; f32 load_[32] = {}, px_ = 6; f64 leaves_ = 0;      // 每個模型從第幾層開始；most：這一層最大的；hi、lo：要畫的比例降到多少，這一層開始變少、全部不見。load_：看得到的葉子在畫面上多長（每大一倍分四格）的各有幾片；px_、leaves_：上一次的 leafPx、葉子用了幾個三角形
     struct Hole { f32 open; bool win, gap = false; };                         // 看得穿幾成；win：有哪一小格一半以上看得穿（一整個開口，不是零星的小洞）；gap：範圍很大，抽樣的那幾格沒有，但縮小的圖說裡面某處有
-    void prep(const LiveScene& s); Hole look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1, f32 zn, bool whole) const; Hole holes(const LiveView& V, Vec3 c, f32 r, bool whole) const;
+    void prep(const LiveScene& s); Hole look(const LiveView& V, f32 x0, f32 x1, f32 y0, f32 y1, f32 zn, bool whole) const; Hole holes(const LiveView& V, Vec3 c, Vec3 e, bool whole) const;      // e：裁切空間裡橫、直、遠近各伸出去多少
 };
 
 }  // namespace i2m

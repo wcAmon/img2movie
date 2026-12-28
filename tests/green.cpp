@@ -1,0 +1,63 @@
+// 植物怎麼挑、畫多細（engine/live/live.cpp 的 LiveCull）：看盒子不看球、葉子畫多細看這一格有多少東西、細枝少畫幾根、停住之後躲在後面的都要出來
+#include <map>
+#include <set>
+
+#include "../engine/live/live.h"
+#include "../engine/web/mat.h"
+#include "test.h"
+using namespace i2m;
+
+namespace {
+// 眼睛在原點朝 -Z 看，1280×720、直的視角 40 度；前面有什麼由測試填（一小格八個像素、四個數，由遠到近，和 far.frag.glsl 一樣）
+struct Eye {
+    LiveScene s; LiveCull c; LiveQuality q; std::vector<u8> far = std::vector<u8>(160 * 90 * 4, 255); M4 P = persp(40 * RAD, 1280 / 720.0, 0.06, 160); f32 ppm = (f32)(720 / (2 * tan(20 * RAD)));
+    static u8 code(f32 z) { return (u8)ceilf(log2f(z) * 34); }
+    void wall(f32 z, int x0 = 0, int x1 = 160) { for (int y = 0; y < 90; y++) for (int x = 0; x < 160; x++) memset(&far[(size_t)(y * 160 + x) * 4], x >= x0 && x < x1 ? code(z) : 255, 4); }      // 直的 x0–x1 這幾格是 z 公尺外的牆，其餘看得到底
+    f64 run() {
+        LiveView v; Plane pl[6]; const Cam at = lookAt(D3(), D3(0, 0, -1), 40, 1); const M4 o = mul(P, viewOf(at.pos, at.R, at.U, at.F)); planes(o, pl); for (int i = 0; i < 6; i++) for (int k = 0; k < 4; k++) v.pl[i][k] = (f32)pl[i].p[k];
+        v.ppm = ppm; v.q = q; v.occ = 1; memcpy(v.ovp, o.m, 64); v.px = P[0]; v.py = P[5]; v.slack = 0.05f; c.run(s, v); return c.tris;
+    }
+    void see(bool more = false) { c.depth(far.data(), 160, 90, more); }
+    void put(const Foliage& f, const std::vector<Mat34>& M) { const u32 m = s.add(f, nullptr, {}, 0, {0}, {0}, {Vec4()}, 0); for (auto& a : M) s.place(a, m, Vec3(1), 1, 0, 0, 3); s.finish(); }
+};
+Mat34 at(Vec3 p) { Mat34 M; for (int i = 0; i < 3; i++) M.m[i][3] = p[i]; return M; }
+LeafRec leaf(Vec3 p, f32 l) { LeafRec q; q.p = p; q.q = Quat(); q.L = l; q.W = l * 0.6f; return q; }
+}  // namespace
+
+TEST(g_box, "引擎 貼在牆上的藤是扁的：整片在牆後面就不畫，歪著放的一片都不能少") {
+    // 兩公尺見方、三公分厚的一片藤，十公尺外；前面四十公分有一道牆。以前看的是外接球：半徑一公尺，前面那一半伸到牆外面來，整片照畫
+    Foliage f; Rng r(3); for (int i = 0; i < 512; i++) f.leaf.push_back(leaf(Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-0.015f, 0.015f)), 0.08f)); Eye E; E.put(f, {at({-2.2f, 0, -10}), at({0, 0, -10}), at({2.2f, 0, -10})});
+    E.see(); const f64 all = E.run(); E.wall(9.6f); E.see(); const f64 back = E.run(); E.wall(10.3f); E.see(); CHECK(all > 1000 && back == 0 && E.run() == all, "前面空空的畫 %.0f 個三角形，牆在前面四十公分還畫 %.0f 個，牆在後面畫 %.0f 個", all, back, E.c.tris);
+    // 隨便歪著放：牆擋住左半邊，從牆外面看得到的每一片葉子，它那一叢都要在
+    Eye T; std::vector<Mat34> M; for (int i = 0; i < 60; i++) { Quat t(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); t = norm(t); Mat34 m = at(Vec3(r.range(-7, 7), r.range(-4, 4), r.range(-14, -6))); for (int k = 0; k < 3; k++) m.setCol(k, rot(t, Vec3(k == 0, k == 1, k == 2))); M.push_back(m); } T.put(f, M); T.wall(8, 0, 80); T.see(); T.run();
+    std::set<std::pair<u32, u32>> in; for (auto& i : T.c.inst) in.insert({i.item, i.first & 0xffffff}); int seen = 0, lost = 0, hid = 0; for (u32 k = 0; k < T.s.items.size(); k++) for (auto& C : T.s.cl) {
+        const f32* m = T.s.items[k].m; bool see = false; for (u32 i = 0; i < C.n[0]; i++) { const LiveRec& R = T.s.leaf[C.first[0] + i]; const Vec3 a = C.o + Vec3((f32)(i16)(R.w[0] & 0xffff), (f32)(i16)(R.w[0] >> 16), (f32)(i16)(R.w[1] & 0xffff)) * LIVE_STEP, p(m[0] * a.x + m[1] * a.y + m[2] * a.z + m[3], m[4] * a.x + m[5] * a.y + m[6] * a.z + m[7], m[8] * a.x + m[9] * a.y + m[10] * a.z + m[11]); const f32 x = p.x * T.P[0] / -p.z, y = p.y * T.P[5] / -p.z; see |= p.z < -0.1f && fabsf(x) < 1 && fabsf(y) < 1 && (x > 0 || -p.z < 8); }
+        const bool on = in.count({k, C.first[0]}) > 0; seen += see; lost += see && !on; hid += !on; }
+    CHECK(seen > 60 && lost == 0 && hid > 60, "看得到的 %d 叢少畫了 %d 叢；躲著的、畫面外的有 %d 叢沒畫", seen, lost, hid); LOG("    看得到的 %d 叢都在，另外 %d 叢沒畫", seen, hid);
+}
+
+TEST(g_fit, "引擎 葉子畫多細看這一格有多少東西：少就畫細，多就畫粗，整格的三角形不超過給的數") {
+    Foliage f; Rng r(7); for (int i = 0; i < 8192; i++) f.leaf.push_back(leaf(Vec3(r.range(0, 1.2f), r.range(0, 1.2f), r.range(-1.2f, 0)), 0.05f)); Eye E; std::vector<Mat34> M; for (int y = 0; y < 4; y++) for (int x = 0; x < 15; x++) M.push_back(at({(f32)x * 1.2f - 9, (f32)y * 1.2f - 2.4f, -30})); E.put(f, M); E.see();
+    CHECK(E.c.leafFit(3, 6, 1e6f) == 6, "還沒挑過：不知道有多少，先畫粗的"); const f64 rough = E.run(); E.q.leafPx = 3; const f64 fine = E.run(); CHECK(fine > rough * 2.5, "六個像素 %.0f 個三角形，三個像素 %.0f 個", rough, fine);
+    CHECK(E.c.leafFit(3, 6, (f32)fine * 1.1f) == 3, "放得下就用最細的"); for (const f64 give : {rough * 1.5, rough * 2.2}) for (const f32 from : {3.0f, 6.0f}) { E.q.leafPx = from; E.run(); const f32 p = E.c.leafFit(3, 6, (f32)give); E.q.leafPx = p; const f64 got = E.run(); CHECK(p > 3 && p < 6 && fabs(got / give - 1) < 0.12, "給 %.0f 個：從 %.0f 個像素算出 %.2f，畫了 %.0f 個", give, from, p, got); }
+    E.q.leafPx = 6; E.run(); const f32 p = E.c.leafFit(3, 6, 1000); E.q.leafPx = p; const f64 got = E.run(); CHECK(got > rough * 1.03 && got < rough * 1.2, "全部畫粗就已經超過的，只再多一成：%.2f 倍", got / rough);
+}
+
+TEST(g_twig, "引擎 細枝至少畫半個多像素粗，就少畫幾根：蓋住的面積和真的一樣") {
+    // 半徑四公釐的枝，十公尺外是 0.4 個像素。以前每一根都加粗又全部畫，遠遠看過去樹變成一團褐色
+    Foliage f; Rng r(9); for (int i = 0; i < 1500; i++) { StemRec s; const Vec3 a(r.range(-1.5f, 1.5f), r.range(-1.5f, 1.5f), r.range(-0.5f, 0.5f)); s.p = {a, a + Vec3(r.range(-0.2f, 0.2f), 0.3f, r.range(-0.2f, 0.2f))}; s.r = {0.004f, 0.004f}; f.stem.push_back(s); } Eye E; E.put(f, {at({0, 0, -10})}); E.see(); E.q.line = 0.55f; E.run();
+    std::map<u32, const LiveCluster*> of; for (auto& C : E.s.cl) for (u32 k : C.first) of[k] = &C; f64 area = 0, want = 0, out[2] = {}; for (auto& i : E.c.inst) { const LiveCluster& C = *of[i.first & 0xffffff]; const f64 n = (f64)(i.mn >> 16) / 256, px = E.ppm / 10 * 0.004; for (u32 k = 0; k + 1 < C.n[0]; k += 2) { const f64 on = mclamp((n - k) / mmax(1.0, 0.1 * n), 0.0, 1.0); area += on * mmax(px, 0.55); want += px; const f32 x = (f32)(i16)(E.s.stem[C.first[0] + k].w[0] & 0xffff) * LIVE_STEP; out[x > 0] += on; } }
+    CHECK(want > 100 && area / want > 0.95 && area / want < 1.2, "蓋住的面積是真的 %.2f 倍", area / want); CHECK(fabs(out[0] / out[1] - 1) < 0.25, "少畫的那幾根要散在整叢：左半 %.0f 根、右半 %.0f 根", out[0], out[1]); LOG("    蓋住的面積 %.2f 倍；左右 %.0f、%.0f 根", area / want, out[0], out[1]);
+}
+
+TEST(g_calm, "引擎 停住之後每一格的深度合起來看：哪一格看得穿，後面的就要畫出來") {
+    // 前面的葉子每一格抖到不一樣的地方，縫也跟著換位置。只看最後一格的話，剛好被擋住的那一叢就一直不出來，疊再多張也沒有
+    Foliage f; Rng r(5); for (int i = 0; i < 2048; i++) f.leaf.push_back(leaf(Vec3(r.range(-1.5f, 1.5f), r.range(-1.5f, 1.5f), r.range(-0.2f, 0.2f)), 0.05f)); Eye E; E.put(f, {at({-2.5f, 0, -10}), at({2.5f, 0, -10})}); E.see(); const f64 all = E.run();
+    E.wall(5, 0, 80); E.see(); const f64 left = E.run(); E.wall(5, 80, 160); E.see(); const f64 right = E.run(); CHECK(all > 0 && fabs(left / all - 0.5) < 0.05 && fabs(right / all - 0.5) < 0.05, "左右各一叢、一半有牆：畫了 %.2f、%.2f", left / all, right / all); E.see(); E.wall(5, 0, 80); E.see(true); CHECK(E.run() == all, "兩格合起來都看得到，只畫了 %.2f", E.c.tris / all); E.see(); CHECK(E.run() == left, "鏡頭又動了：只看這一格");
+}
+
+TEST(g_bark, "引擎 樹叢裡面的枝也被葉子遮著：越裡面越暗") {
+    Foliage f; Rng r(11); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len(p) > 1); f.leaf.push_back(leaf(p * 0.35f, 0.05f)); } for (int i = 0; i < 40; i++) { StemRec s; const f32 a = (f32)i / 40 * TAU, d = i % 2 ? 0.05f : 0.6f; const Vec3 p(cosf(a) * d, 0, sinf(a) * d); s.p = {p, p + Vec3(0, 0.02f, 0)}; s.r = {0.01f, 0.01f}; f.stem.push_back(s); }
+    Eye E; E.put(f, {at({0, 0, -5})}); f64 in = 0, out = 0; for (auto& C : E.s.cl) if (C.kind == LK_STEM) for (u32 k = 0; k < C.n[0]; k++) { const LiveRec& R = E.s.stem[C.first[0] + k]; const Vec3 p = C.o + Vec3((f32)(i16)(R.w[0] & 0xffff), 0, (f32)(i16)(R.w[1] & 0xffff)) * LIVE_STEP; (len(p) < 0.3f ? in : out) += (f64)(R.w[2] >> 24) / 128 / 40; }
+    CHECK(out > 0.9 && out < 1.6 && in < out * 0.75, "外面的枝 %.2f、裡面的 %.2f", out, in); LOG("    外面的枝 %.2f、裡面的 %.2f", out, in);
+}

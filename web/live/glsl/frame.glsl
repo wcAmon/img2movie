@@ -2,7 +2,7 @@
 layout(std140) uniform Frame {
     mat4 uVP, uPrevVP, uInvVP, uSunVP;                                        // uVP 帶著次像素偏移；uSunVP：世界 → 太陽影子圖的 0..1
     vec4 uCam;                                                                // 位置、時間
-    vec4 uEye;                                                                // 上一格的位置、上一格的時間
+    vec4 uEye;                                                                // 上一格的位置；植物的莖至少畫幾個像素粗（半徑；0：照真的大小）
     vec4 uSun, uSunE;                                                         // 方向與視半徑；照度
     vec4 uSkyAvg;
     vec4 uFogA, uFogB, uFogC;                                                 // 和電影版的 F.fogA/B/C 同樣的排法

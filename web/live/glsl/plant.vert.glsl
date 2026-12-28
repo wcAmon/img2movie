@@ -18,7 +18,7 @@ flat out highp uvec2 vR; out mediump ON vU;                                   //
 uvec4 rec(int i) { return recAt(i + int(iU.x & 0xffffffu)); }
 vec3 posOf(uvec4 r) { return iO.xyz + cellOf(r) * STEP; }
 #define REF(i, base) vR = packRef((i) + int(iU.x & 0xffffffu), iU.y, base)
-float keep(int i) { if (i > int(iU.x >> 24)) return 0.0; float n = float(iU.w >> 16) * (1.0 / 256.0); return clamp((n - float(i)) / max(1.0, 0.2 * n), 0.0, 1.0); }      // 最後兩成慢慢縮掉，換精細度的時候不會跳
+float keep(int i) { if (i > int(iU.x >> 24)) return 0.0; float n = float(iU.w >> 16) * (1.0 / 256.0); return clamp((n - float(i)) / max(1.0, 0.1 * n), 0.0, 1.0); }      // 最後一成慢慢縮掉，換精細度的時候不會跳
 
 #if defined(LEAF7)
 const vec2 UV0[7] = vec2[7](vec2(0, 0), vec2(-0.86, 0.26), vec2(0.86, 0.26), vec2(-0.72, 0.62), vec2(0.72, 0.62), vec2(0, 0.48), vec2(0, 1));
@@ -68,7 +68,7 @@ void main() {
 #endif
 #endif
 #elif defined(STEM)
-    int si = gl_VertexID >> 2, c = gl_VertexID & 3; if (si >= int(iU.x >> 24)) HIDE
+    int si = gl_VertexID >> 2, c = gl_VertexID & 3; float kp = keep(si); if (si >= int(iU.x >> 24) || kp <= 0.0) HIDE
     uvec4 a = rec(si), b = rec(si + 1); if ((a.w >> 17 & 1u) != 0u) HIDE
     loadItem(); uint limb = a.w >> 18 & 63u; float s = length(iA.xyz); vec3 A = sway(toWorld(posOf(a)), limb, tt), B = sway(toWorld(posOf(b)), limb, tt), P = c < 2 ? A : B, T = normalize(B - A), V = EYE_DIR(P), S = normalize(cross(T, V));
     float near = ROOM(A); if (near < 0.02) HIDE
@@ -76,7 +76,7 @@ void main() {
 #ifdef SHADOW
     P += S * (sd * max(R, uShadow.x * 0.6)); gl_Position = shadowPos(P);
 #else
-    float px = distance(P, uCam.xyz) * uMisc.x; P += S * (sd * max(R, px * 0.55)); gl_Position = uVP * vec4(P, 1.0); REF(si, iU.w & 65535u); vU = sd;
+    float px = distance(P, uCam.xyz) * uMisc.x; P += S * (sd * kp * max(R, px * uEye.w)); gl_Position = uVP * vec4(P, 1.0); REF(si, iU.w & 65535u); vU = sd;
 #endif
 #elif defined(BLADE)
     int bi = gl_VertexID >> 4, c = gl_VertexID & 15; float kp = keep(bi); if (kp <= 0.0) HIDE

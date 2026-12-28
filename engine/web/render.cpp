@@ -15,14 +15,14 @@ std::string one(f64 x) { const int n = (int)round0(x * 10); return std::to_strin
 
 const Quality& quality(bool low) {
     static const Quality Q[2] = {
-        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 44, 128},
-        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 26, 64},
+        {{6, 16, 34, 9, 1.3f, 22, 60, 0.35f, 0.6f, 3, 0.01f, 0.55f, 3.3f, 2.05e6f}, 4096, 4, 16, 2048, 0.45, 6000, 40000, 8000, 48, 22, 256, 512, 44, 128},
+        {{7.5f, 24, 44, 11, 1.7f, 30, 90, 0.5f, 0.8f, 4, 0.03f, 0.55f, 4.5f, 1.25e6f}, 2048, 4, 10, 1024, 1.1, 1500, 7000, 2000, 24, 10, 128, 256, 26, 64},
     };
     return Q[low ? 1 : 0];
 }
 
 static LiveQuality rougher(LiveQuality q, f64 k) {                            // 再粗幾級：照高和省的差別繼續往下
-    const LiveQuality &a = quality(false).cull, &b = quality(true).cull; for (f32 LiveQuality::*m : {&LiveQuality::leafPx, &LiveQuality::leafNear, &LiveQuality::pinnaNear, &LiveQuality::leafTri, &LiveQuality::bladePx, &LiveQuality::blade2, &LiveQuality::blade4, &LiveQuality::stemPx, &LiveQuality::stemTol, &LiveQuality::minPx}) q.*m += (f32)k * (b.*m - a.*m); return q;
+    const LiveQuality &a = quality(false).cull, &b = quality(true).cull; for (f32 LiveQuality::*m : {&LiveQuality::leafPx, &LiveQuality::leafNear, &LiveQuality::pinnaNear, &LiveQuality::leafTri, &LiveQuality::bladePx, &LiveQuality::blade2, &LiveQuality::blade4, &LiveQuality::stemPx, &LiveQuality::stemTol, &LiveQuality::minPx, &LiveQuality::leafLow, &LiveQuality::most}) q.*m += (f32)k * (b.*m - a.*m); return q;
 }
 
 // ── 程式：先編著色器（不必等場景），場景和人物到了再放進來 ──
@@ -168,11 +168,11 @@ void Renderer::resize(int w, int h) {                                          /
 void Renderer::occForget() { hasOcc_ = false; for (auto& q : ring_) if (q.sync) { gl_deleteSync(q.sync); q.sync = 0; q.n = 0; } }
 void Renderer::occPoll() {
     Seen* best = nullptr; for (auto& q : ring_) if (q.sync && gl_syncDone(q.sync)) { gl_deleteSync(q.sync); q.sync = 0; Seen* old = &q; if (!best || q.frame > best->frame) std::swap(old, best); if (old) old->n = 0; } if (!best) return; if (hasOcc_ && best->frame <= occ_.frame) { best->n = 0; return; }
-    if (read_.size() < best->n) read_.resize(best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, best->b); gl_getBufferSubData(GL_PIXEL_PACK_BUFFER, 0, read_.data(), best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); S_->K[0].depth(read_.data(), (u32)best->w, (u32)best->h); occ_ = *best; hasOcc_ = true;
+    if (read_.size() < best->n) read_.resize(best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, best->b); gl_getBufferSubData(GL_PIXEL_PACK_BUFFER, 0, read_.data(), best->n); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); S_->K[0].depth(read_.data(), (u32)best->w, (u32)best->h, hasOcc_ && best->stay && best->stay == occ_.stay); occ_ = *best; hasOcc_ = true;
 }
 void Renderer::occSend(const M4& vp, const Cam& c, f64 px, f64 py) {
     Seen* q = nullptr; for (auto& r : ring_) if (!r.sync) { q = &r; break; } if (!q) return; const int w = T_.far.w, h = T_.far.h; const u32 n = (u32)(w * h * 4); to(T_.farF); state(ST_COLOR); bind(tDepth, T_.Z); bind(tNr, T_.N); bind(tVel, T_.V); far_->use(); full();
-    gl_bindBuffer(GL_PIXEL_PACK_BUFFER, q->b); if (q->n != n) { gl_bufferData(GL_PIXEL_PACK_BUFFER, nullptr, n, GL_STREAM_READ); q->n = n; } gl_readPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); q->sync = gl_fenceSync(); gl_flush(); q->vp = vp; q->pos = c.pos; q->R = c.R; q->U = c.U; q->F = c.F; q->locks.clear(); if (K) for (auto& h : K->hairs) for (auto& l : h.locks) q->locks.push_back(Vec4(l.c.v3(), (f32)l.r)); q->px = px; q->py = py; q->w = w; q->h = h; q->frame = k.frame;
+    gl_bindBuffer(GL_PIXEL_PACK_BUFFER, q->b); if (q->n != n) { gl_bufferData(GL_PIXEL_PACK_BUFFER, nullptr, n, GL_STREAM_READ); q->n = n; } gl_readPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0); gl_bindBuffer(GL_PIXEL_PACK_BUFFER, 0); q->sync = gl_fenceSync(); gl_flush(); q->vp = vp; q->pos = c.pos; q->R = c.R; q->U = c.U; q->F = c.F; q->locks.clear(); if (K) for (auto& h : K->hairs) for (auto& l : h.locks) q->locks.push_back(Vec4(l.c.v3(), (f32)l.r)); q->px = px; q->py = py; q->w = w; q->h = h; q->frame = k.frame; q->stay = stay_;
 }
 bool Renderer::occNow(const Cam& c, const M4& P, Occ& o) const {
     const Seen& s = occ_; if (!k.occ || !hasOcc_) return false; const f64 mv = len(c.pos - s.pos); if (mv > 0.6 || dot(c.F, s.F) < 0.8) return false; o = {s.vp, s.px, s.py, mv, HOLD * (1 + 2 * lean_) + 0.02, {0, 0, 0, 0}};
@@ -216,17 +216,19 @@ void Renderer::lit() {
 bool Renderer::unseen(size_t i, D3 c, const Occ& o) const { if (i >= occ_.locks.size()) return false; const Vec4 q = occ_.locks[i]; static LiveView V; o.put(V); V.slack = (f32)(0.02 + 0.5 * len(c - D3(q.xyz()))); return S_->K[0].hidden(V, q.xyz(), q.w); }
 void Renderer::cull(const Cam& c, const M4& V, const M4& P, f64 ppm, bool fine, bool moved, const Occ* o) {
     const f64 more = 1 + 2 * lean_, hold = HOLD * more, turn = TURN * more; M4 wide = P; for (int i : {0, 5}) wide[i] = (f32)(1 / tan(atan(1 / (f64)P[i]) + turn)); const bool has = o; const Held& h = held_;      // 跑不動的時候範圍放得更寬，隔更久才重挑
-    k.held = h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more); if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
-    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; LiveQuality q = rougher(Q.cull, lean_); if (fine) q.veil = 1; view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame};      // 停下來慢慢算的畫面：洞裡的也照常畫
+    // 葉子畫多細：看上一次挑到多少葉子，少就畫細、多就畫粗（畫面小，要算的像素少，可以再細一點）。差一成半以內不動，要動也一格最多 1.5%，看不出在變；剛換鏡頭的那幾格直接換過去。停下來慢慢算的時候：洞裡的也照常畫，每一片葉子、每一根莖都照真的大小
+    LiveQuality q = rougher(Q.cull, lean_); if (fine) { q.veil = 1; q.leafPx = 1; q.leafTri = 4; q.bladePx = 0.4f; q.stemPx = 0.1f; q.stemTol = 0.35f; q.line = 0; } else { if (!h.fine || !leaf_) { auto fit = [&](f32 room) { return view->leafFit(q.leafLow, q.leafPx, (f32)(q.most * sqrt((f64)W_ * H_ / 921600)), room); }; leaf_ = leaf_ > 0 && h.on && k.age > 4 ? mclamp(mclamp(leaf_, fit(1.15f), fit(0.87f)), leaf_ * 0.985f, leaf_ * 1.015f) : fit(1); } q.leafPx = leaf_; }
+    k.held = h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more) && !(fine && has && occ_.frame > h.seen && k.fine <= 40) && fabsf(q.leafPx / h.leaf - 1) < 0.01f; if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
+    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame, has ? occ_.frame : -1, q.leafPx};
 }
 
 bool Renderer::idle() { if (road_ && !gl_syncDone(road_)) return false; if (road_) gl_deleteSync(road_); road_ = 0; return true; }
 void Renderer::render(const Cam& cam0, f64 t, int outW, int outH, bool fine, bool env) {
     if (!look_) fine = false;                                                  // 停下來的同時換了大小：先照播放時畫一張，當淡入的底
-    if (!fine) k.fine = 0; Cam cam = cam0; Bufs& T = T_; const f64 asp = (f64)outW / outH; const M4 Pm = persp(cam.fov * RAD, asp, NEAR, FAR); const int q = fine ? k.fine + 1 : k.frame % 16 + 1; f64 j[2] = {0, 0}; if (k.jitter && !env) { j[0] = (halton(q, 2) - 0.5) * 2 / W_; j[1] = (halton(q, 3) - 0.5) * 2 / H_; } M4 PJ = Pm; const bool lens = Q.dof && k.lens && cam.lens > 0; PJ[8] = (f32)(PJ[8] - j[0]); PJ[9] = (f32)(PJ[9] - j[1]);
+    if (!fine) k.fine = 0; stay_ = !fine ? 0 : k.fine ? stay_ : ++stays_; Cam cam = cam0; Bufs& T = T_; const f64 asp = (f64)outW / outH; const M4 Pm = persp(cam.fov * RAD, asp, NEAR, FAR); const int q = fine ? k.fine + 1 : k.frame % 16 + 1; f64 j[2] = {0, 0}; if (k.jitter && !env) { j[0] = (halton(q, 2) - 0.5) * 2 / W_; j[1] = (halton(q, 3) - 0.5) * 2 / H_; } M4 PJ = Pm; const bool lens = Q.dof && k.lens && cam.lens > 0; PJ[8] = (f32)(PJ[8] - j[0]); PJ[9] = (f32)(PJ[9] - j[1]);
     if (fine && lens) { const LensPt o = lensPt(k.fine); const f64 u = cam.lens * o.x, v = cam.lens * o.y; for (int i = 0; i < 3; i++) cam.pos[i] = cam0.pos[i] + cam0.R[i] * u + cam0.U[i] * v; PJ[8] = (f32)(PJ[8] - Pm[0] * u / cam.focus); PJ[9] = (f32)(PJ[9] - Pm[5] * v / cam.focus); }      // 換個位置看，對焦的那個距離不動
     const M4 V = viewOf(cam.pos, cam.R, cam.U, cam.F), VP0 = mul(Pm, V), VP = mul(PJ, V); if (!hasPrev_) { hasPrev_ = true; prevVP_ = VP0; prevPos_ = cam.pos; prevT_ = t; } const f64 ppm = H_ / (2 * tan(cam.fov * RAD / 2)); const f64 *f = W.fog, *g = W.grade;
-    put(D_.VP, VP); put(D_.prev, env ? VP0 : prevVP_); put(D_.inv, inv(VP)); put(D_.cam, cam.pos, t); put(D_.room, cam.room[0], cam.room[1], cam.room[2], cam.room[3]); put(D_.eye, prevPos_, prevT_); put(D_.fogC, f[8], f[9], f[10], t); put(D_.res, W_, H_, 1.0 / W_, 1.0 / H_); put(D_.misc, 1 / ppm, k.frame, g[0] * cam.exposure, ppm); put(D_.jit, j[0], j[1], prevJ_[0], prevJ_[1]);
+    put(D_.VP, VP); put(D_.prev, env ? VP0 : prevVP_); put(D_.inv, inv(VP)); put(D_.cam, cam.pos, t); put(D_.room, cam.room[0], cam.room[1], cam.room[2], cam.room[3]); put(D_.eye, prevPos_, fine ? 0 : Q.cull.line); put(D_.fogC, f[8], f[9], f[10], t); put(D_.res, W_, H_, 1.0 / W_, 1.0 / H_); put(D_.misc, 1 / ppm, k.frame, g[0] * cam.exposure, ppm); put(D_.jit, j[0], j[1], prevJ_[0], prevJ_[1]);
     const bool cut = cam.cut || fabs(t - prevT_) > 0.25; if (cut) k.age = 0; if (env) put(D_.skyX, 0, 0, 0, 0); else put(D_.skyX, W.stars, W.disc ? 1 : 0, envN_, k.age > 0 ? 1 : 0); lampsAt(t); bool moved = false, other = false, has = false; Occ past; if (!env) { if (cut) { occForget(); held_.on = false; } occPoll(); has = occNow(cam, Pm, past); } if (env) D_.cast[1] = 0; else if (K) { moved = K->pose(t, cut); Plane pl[6]; planes(VP0, pl); if (K->lod(cam.pos, ppm, Q.hairPx * (1 + 0.5 * lean_), (int)(Q.hairMin / (1 + lean_)), [&](size_t i, D3 c, f64 r) { for (auto& p : pl) if (p.p[0] * c.x + p.p[1] * c.y + p.p[2] * c.z + p.p[3] < -r) return false; return !has || fine || !unseen(i, c, past); })) moved = true; other = K->turn(fine ? k.fine : 0); castShadow(); } send(); if (LU_.b) { if (!env && K) lampCast(); LU_.up(&L_, sizeof L_); }
     const f64 c0 = page_now(); W.blow(t); if (env) { Plane pl[6]; planes(VP0, pl); LiveQuality lq = Q.cull; lq.leafPx = (f32)(lq.leafPx * 1.5); view->cull(pl, 6, &cam.pos, ppm, lq, 1); held_.on = false; } else { cull(cam, V, Pm, ppm, fine, moved, has ? &past : nullptr); } k.cullMs = (f32)(page_now() - c0);
     auto mark = [&](int i) { if (k.probeAt) gl_mark(i); }; if (K && !env) K->light(glowP_); if (K && (moved || other)) { mark(0); if (!K->hairs.empty()) K->points(hairPt_, Q.hairS); castMap(); if (moved && k.under) { mark(1); groundMap(); } }

@@ -8,6 +8,7 @@ layout(location = 3) out vec2 oV;                                             //
 #define DBG 0
 #endif
 vec3 amb2(vec3 d, vec3 s) { return DBG == 1 ? vec3(0) : DBG == 4 ? d : DBG == 5 ? s : d + s; }      // 間接光：漫射＋反光（檢查用的畫面只留一項）
+float leafR(float rough, vec3 F0) { return (floor(sat(rough) * 63.0 + 0.5) + 64.0 * floor(sat(F0.x * 20.0) * 15.0 + 0.5)) / 1023.0; }      // 植物（第 1 類）的粗糙度那一格：上面 4 位元放反光多強（0～0.05）。背面、常春藤都比一般的葉子弱，光照那一道不能都當成一樣
 void put(vec3 diff, vec3 N, float rough, float x, int cls, vec3 amb, vec2 mv) { oA = vec4(sqrt(sat(diff)), x); oN = vec4(octEnc(N) * 0.5 + 0.5, rough, float(cls) / 3.0); oE = vec4(amb, 1.0); oV = mv; }
 #ifdef GLOSS
 // 照得出周圍的表面（第 2 類）：反光留到光照那一道才算。own：0 是石頭那些，0.5 是人物身上的（光在打包時已經算過周圍擋多少，光照那一道不要再乘一次）。金屬色和漫射色只有一格放得下，隨機挑一個記（放大成原本的份量），時間累積會平均。occ：四周的天空露出幾成

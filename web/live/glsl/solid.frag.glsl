@@ -45,5 +45,5 @@ void main() {
     back = s.trans * lirr(l, -s.N) * abs(vL.a);
 #endif
     vec3 amb = amb2(min(s.diff, vec3(0.92)) * E + back, envSpec(s.F0, s.rough, max(0.02, dot(s.N, V))) * lrad(l, reflect(-V, s.N)) * clamp(luma(E) / max(1e-4, luma(e1)), 0.0, 1.5));
-    put(s.diff, s.N, s.rough, KIND == 4 ? m.a.w : s.F0.x * 8.0, KIND == 4 ? 1 : 0, amb, motion(vW));
+    put(s.diff, s.N, KIND == 4 ? leafR(s.rough, s.F0) : s.rough, KIND == 4 ? m.a.w : s.F0.x * 8.0, KIND == 4 ? 1 : 0, amb, motion(vW));
 }
