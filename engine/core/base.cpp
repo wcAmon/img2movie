@@ -114,7 +114,15 @@ u32 crc32(const void* data, size_t n) {
     for (; n; n--, p++) c = T[0][(c ^ *p) & 255] ^ (c >> 8);
     return ~c;
 }
+static std::mutex gLogMx; static std::vector<FileLog*> gLogs; static std::atomic<int> gLogN{0};
+FileLog::FileLog() { std::lock_guard<std::mutex> l(gLogMx); gLogs.push_back(this); gLogN++; }
+FileLog::~FileLog() { std::lock_guard<std::mutex> l(gLogMx); gLogs.erase(std::find(gLogs.begin(), gLogs.end(), this)); gLogN--; }
+std::map<std::string, std::string> FileLog::all() const { std::lock_guard<std::mutex> l(gLogMx); return seen; }
+static bool readAll(const std::string& path, std::string& out);
 bool readFile(const std::string& path, std::string& out) {
+    const bool ok = readAll(path, out); if (gLogN) { const std::string h = ok ? dataHash(out.data(), out.size()) : ""; std::lock_guard<std::mutex> l(gLogMx); for (auto* g : gLogs) g->seen[path] = h; } return ok;
+}
+static bool readAll(const std::string& path, std::string& out) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
     out.clear();
@@ -144,9 +152,10 @@ bool makeDirs(const std::string& path) {
     return true;
 }
 
-std::string fileHash(const std::string& path) {
-    std::string d; if (!readFile(path, d)) return ""; u64 h = 0xcbf29ce484222325ULL ^ d.size(); size_t i = 0; for (; i + 8 <= d.size(); i += 8) { u64 v; memcpy(&v, d.data() + i, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ULL; h ^= h >> 32; } for (; i < d.size(); i++) h = (h ^ (u8)d[i]) * 0x100000001b3ULL; return strf("%016llx", (unsigned long long)h);
+std::string dataHash(const void* p, size_t n) {
+    const u8* d = (const u8*)p; u64 h = 0xcbf29ce484222325ULL ^ n; size_t i = 0; for (; i + 8 <= n; i += 8) { u64 v; memcpy(&v, d + i, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ULL; h ^= h >> 32; } for (; i < n; i++) h = (h ^ d[i]) * 0x100000001b3ULL; return strf("%016llx", (unsigned long long)h);
 }
+std::string fileHash(const std::string& path) { std::string d; return readFile(path, d) ? dataHash(d.data(), d.size()) : ""; }
 void touchFile(const std::string& path) { utimensat(AT_FDCWD, path.c_str(), nullptr, 0); }
 size_t trimCache(const std::string& dir, const std::vector<std::string>& ext, u64 maxBytes, f64 minAge) {
     namespace fs = std::filesystem; struct E { fs::path p; u64 n; f64 age; }; std::vector<E> v; std::error_code ec; u64 total = 0; size_t gone = 0; auto now = fs::file_time_type::clock::now();
