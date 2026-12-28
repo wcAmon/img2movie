@@ -95,6 +95,14 @@ TEST(g_alone, "引擎 單獨一盆、一排一樣的矮花圃不會因為葉子�
     const f32 a = seen(pot, Lp), b = seen(bed, Lb); CHECK(a > 0.99f && b > 0.95f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f", a, b);
     LiveGrid& g = bed.grid[0]; g.x = g.z = -10; g.step = 0.5f; g.nx = g.nz = 61; g.ny = 2; liveBuild(bed, Ln); CHECK(*std::min_element(Ln.field.v.begin(), Ln.field.v.end()) == 255, "光點半公尺一個的地方，光點自己就看得出裡面暗，不該再乘");
 }
+TEST(g_big, "引擎 大的樹叢：葉子的遮蔽和打包時量的平均取比較暗的那一個，不相乘") {
+    // 平均暗多少，打包時的校正已經量到。相乘的話露在外面的葉子也被壓一次：水池的樹籬比影片暗，樹叢裡面也暗過頭。同一排樹叢，校正 1 和 0.5 各算一次來比
+    Foliage f; Rng r(6); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(p * 1.2f + Vec3(0, 1.2f, 0), 0.1f)); }
+    auto field = [&](f32 cal) { LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; M.f = f; M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); for (int i = 0; i < 7; i++) { LiveSrcItem t; t.xf = at(Vec3(1.7f * (f32)i, 0, 0)); t.cal = cal; S.items.push_back(t); } LiveScene L; liveBuild(S, L); return L.field; };
+    const LeafField one = field(1), half = field(0.5f); CHECK(one.v.size() == half.v.size() && one.v.size() > 1000, "兩次的格子要一樣大：%zu、%zu", one.v.size(), half.v.size()); f32 off = 0, by = 0; int deep = 0, open = 0;
+    for (size_t i = 0; i < mmin(one.v.size(), half.v.size()); i++) { const f32 a = sq(one.v[i] / 255.0f), b = 0.5f * sq(half.v[i] / 255.0f), d = fabsf(b - mmin(0.5f, a)); if (d > off) { off = d; by = a; } deep += a < 0.35f; open += a > 0.6f && a < 0.95f; }
+    CHECK(deep > 20 && open > 20 && off < 0.08f, "深處 %d 格、外層 %d 格；和「取比較暗的那一個」最多差 %.2f（在剩 %.2f 的地方）", deep, open, off, by); LOG("    深處 %d 格、外層 %d 格，最多差 %.2f", deep, open, off);
+}
 TEST(g_lone, "引擎 沒有人物的場景，全場景的葉子也會一起算遮蔽；第一眼的那一份不等它") {
     // 照網頁收包的順序走一遍。以前「最後一次」和「有人物」共用一個記號：院子裡的桌子、後院的水池都有樹，沒有人，永遠不會算
     LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; Rng r(5); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); M.f.leaf.push_back(leaf(p + Vec3(0, 1, 0), 0.1f)); }
