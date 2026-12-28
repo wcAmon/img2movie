@@ -170,13 +170,14 @@ static void leafField(const LiveSrc& src, LiveScene& S) {
     for (auto& t : S.items) if (!src.models[t.model].f.leaf.empty()) { big[t.model] = mmax(big[t.model], t.s); const Box3& b = mb[t.model]; for (int i = 0; i < 8; i++) bb.add(move(t, Vec3(i & 1 ? b.hi.x : b.lo.x, i & 2 ? b.hi.y : b.lo.y, i & 4 ? b.hi.z : b.lo.z))); }
     if (bb.lo.x > bb.hi.x) return; const f32 far = 1.5f, dark = 0.02f; const Vec3 room = bb.hi - bb.lo + Vec3(2 * far + 0.2f); const f32 vol = room.x * room.y * room.z, cell = mmax(mmax(0.2f, mmax(room.x, mmax(room.y, room.z)) / 254), mmax(cbrtf(vol / 1e6f), mmin(0.5f, cbrtf(vol / 3e5f))));      // 半公尺一格；場景小就細一點（矮花圃的外層和裡面才分得開），大場景粗一點。顯示卡的 3D 貼圖只保證一邊 256 格
     if (cell > far) return;                                                   // 幾百公尺長：一格比「周圍一公尺半」還大，分不出一叢裡面哪裡暗，算了只會整排一起變暗
-    std::vector<std::vector<Vec4>> blob(src.models.size()); size_t all = 0;
+    std::vector<std::vector<Vec4>> blob(src.models.size()); u64 all = 0; i64 left = 1 << 25;      // left：小的植物一共最多算幾格
     for (size_t m = 0; m < blob.size(); m++) {                                // 同一種的葉子先併成半格一團：幾萬片只剩幾百團，每一棵照著擺
         const auto& L = src.models[m].f.leaf; if (L.empty() || !(big[m] > 0)) continue; const f32 k = big[m] * 2 / cell; std::vector<std::pair<u64, u32>> o; o.reserve(L.size()); auto g = [&](f32 x) { return (u64)((i64)floorf(x * k) + (1 << 20)) & 0x1fffff; };
         for (u32 i = 0; i < L.size(); i++) o.push_back({g(L[i].p.x) | g(L[i].p.y) << 21 | g(L[i].p.z) << 42, i}); std::sort(o.begin(), o.end());
         for (size_t i = 0; i < o.size();) { Vec3 c(0); f32 w = 0; const u64 at = o[i].first; for (; i < o.size() && o[i].first == at; i++) { const LeafRec& l = L[o[i].second]; const f32 a = mmax(1e-9f, l.L * l.W * 0.3f); c += (l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0))) * a; w += a; } c = c / w; blob[m].push_back(Vec4(c.x, c.y, c.z, w)); }
     }
-    for (auto& t : S.items) all += blob[t.model].size(); if (all < 40) return; std::vector<Vec4> p; p.reserve(all); for (auto& t : S.items) for (auto& b : blob[t.model]) { const Vec3 q = move(t, b.xyz()); p.push_back(Vec4(q.x, q.y, q.z, b.w * t.s * t.s)); }
+    for (auto& t : S.items) all += blob[t.model].size(); if (all < 40 || all > 1 << 23) return;      // 場景檔是別人給的：二十萬個位元組就能說自己有幾億團，記憶體放不下、手機整頁不見。真的場景最多三百四十萬團；太多就不算這一層，其他照畫
+    std::vector<Vec4> p; p.reserve((size_t)all); for (auto& t : S.items) for (auto& b : blob[t.model]) { const Vec3 q = move(t, b.xyz()); p.push_back(Vec4(q.x, q.y, q.z, b.w * t.s * t.s)); }
     const LeafShade F(p, bb, cell, 1e6f, far, dark); const size_t N = F.v.size(); const LiveGrid& G = src.grid[0]; auto outer = [&](int x, int z) {      // 這裡的光有幾成是外圈的光點給的（volume.glsl 的 lat）
         const f32 u = (F.lo.x + F.cell * (f32)x - G.x) / G.step, v = (F.lo.z + F.cell * (f32)z - G.z) / G.step; return G.nx > 0 ? 1 - msat(0.5f * mmin(mmin(u, (f32)G.nx - 1 - u), mmin(v, (f32)G.nz - 1 - v))) : 1.0f; };
     std::vector<f32> a, top(N, 0), w(N, 0); std::vector<f64> up(blob.size(), 0), down(blob.size(), 0);
@@ -184,7 +185,7 @@ static void leafField(const LiveSrc& src, LiveScene& S) {
         const size_t c = blob[t.model].size(); if (!c) continue; const Vec4* P = &p[from]; from += c; int lo[3] = {1 << 30, 1 << 30, 1 << 30}, hi[3] = {-1, -1, -1}, k[3]; const Vec3 e = (mb[t.model].hi - mb[t.model].lo) * t.s; const bool tiny = mmax(e.x, mmax(e.y, e.z)) < far; if (lap == 0 && !tiny) continue;
         if (!tiny) { for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); const size_t q = F.id(k[0], k[1], k[2]); w[q] += P[i].w; top[q] += P[i].w * mmin(1.0f, F.v[q] / mclamp(t.cal, dark, 1.0f)); } continue; }      // w、top：每一格照葉子多少平均
         for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); for (int q = 0; q < 3; q++) { lo[q] = mmin(lo[q], k[q]); hi[q] = mmax(hi[q], k[q]); } } if (outer(lo[0], lo[2]) + outer(hi[0], hi[2]) + outer(lo[0], hi[2]) + outer(hi[0], lo[2]) <= 0) continue;
-        LeafShade O; O.cell = F.cell; for (int q = 0; q < 3; q++) O.n[q] = hi[q] - lo[q] + 1; a.assign((size_t)O.n[0] * O.n[1] * O.n[2], 0); for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); a[O.id(k[0] - lo[0], k[1] - lo[1], k[2] - lo[2])] += P[i].w; } O.fall(a, 0, dark);
+        LeafShade O; O.cell = F.cell; for (int q = 0; q < 3; q++) O.n[q] = hi[q] - lo[q] + 1; if ((left -= (i64)O.n[0] * O.n[1] * O.n[2]) < 0) return; a.assign((size_t)O.n[0] * O.n[1] * O.n[2], 0); for (size_t i = 0; i < c; i++) { F.at(P[i].xyz(), k); a[O.id(k[0] - lo[0], k[1] - lo[1], k[2] - lo[2])] += P[i].w; } O.fall(a, 0, dark);
         const f32 g = lap && down[t.model] > 0 ? (f32)sq(up[t.model] / down[t.model]) : 1;
         for (int z = 0; z < O.n[2]; z++) for (int y = 0; y < O.n[1]; y++) for (int x = 0; x < O.n[0]; x++) { const size_t q = O.id(x, y, z); if (!(a[q] > 0)) continue; const size_t j = F.id(x + lo[0], y + lo[1], z + lo[2]); const f32 r = mmin(1.0f, mmin(1.0f, F.v[j]) / mmax(dark, O.v[q]));
             if (lap == 0) { const f64 b = a[q] * sqrtf(O.v[q]); up[t.model] += b * sqrtf(r); down[t.model] += b; } else { w[j] += a[q]; top[j] += a[q] * mmin(1.0f, r / g); } }
