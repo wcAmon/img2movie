@@ -148,7 +148,7 @@ D3 Player::ahead(f64 dt) const {                                              //
     f64 a, b; span(&a, &b); const f64 u = t + dt * SPEEDS[speed] * (back ? -1 : 1); if (!play || !cast || cast->path.empty() || u >= b || u <= a) return D3(); const size_t n = cast->actors.size(), i = (size_t)people[(size_t)who].i; auto at = [&](f64 q) { const f64 x = clamp(q * cast->fps, 0, fmax(0, cast->frames - 1.0)); const size_t k = (size_t)clamp(floor(x), 0, fmax(0, cast->frames - 2.0)), e = mmin(k + 1, (size_t)mmax(0, cast->frames - 1)); const D3 v(cast->path[k * n + i].p); return v + (D3(cast->path[e * n + i].p) - v) * (x - (f64)k); };
     const D3 d = at(u) - at(t); return len(d) < 0.02 ? D3() : d;
 }
-void Player::settle() { fresh(); lumps(); const Target g = target(); if (!g.on) return; crowd(g); sight(g); me.turn += choose(g); }      // 換了看法、換了人：挑好第一眼
+void Player::settle() { fresh(); lumps(); const Target g = target(); if (!g.on) return; drift(); crowd(g); for (int i = 0; i < 3; i++) soon_[i] = ahead(0.2 * (i + 1)); sight(g); me.turn += choose(g); }      // 換了看法、換了人：挑好第一眼。誰正走過去、他接下來往哪裡走都要重算，留著的是上一個人的
 Cam Player::camera(f64 dt) {
     Cam c; const bool f = mode == GO_FILM; if (f) {
         c = !track.empty() ? along(track, t) : film ? filmCamera(*film, t) : first; const f64 st = own.stop >= 0 ? own.stop : stopOf(c); if (own.mm) c.fov = fovOf(own.mm); if (own.mm || own.stop >= 0) c.lens = lensOf(mmOf(c.fov), st); if (own.focus) c.focus = own.focus; if (own.ev) c.exposure *= pow(2, own.ev); c.room[3] = track.empty() ? -fmin(0.3, fmax(0.05, c.focus * 0.08)) : 0;      // 影片的鏡頭：影片裡本來就有的枝葉不讓開，只有貼到鏡頭前的不畫，多近和影片同一個算法（path.glsl 的 nr：拍很近的東西時按比例縮短）。自己存的鏡頭照存的時候那樣
@@ -263,6 +263,7 @@ u64 Player::dodge(const std::vector<Was>& was, f64 dt) {
     if (!who) { dodge_ = Spot(); slip_ = late_ = 0; } return who;
 }
 void Player::stroll(f64 dt) {
+    if (land_.size() != map.h.size()) go(GO_WALK, false);                     // 先按了「走路」，走路的圖才到：重新站到走得到的地方，不然停在圖外面，一步都走不動
     const f64 x = me.v.x * dt, z = me.v.z * dt, L = sqrt(x * x + z * z); if (!cast || !now || make.empty()) { block_.clear(); if (L > 0) me.foot = paced(me.foot, x, z); return; }
     fresh(); lumps(); blocksAt(*cast, *now, lump_, make, me.foot, 2.5, block_); const bool leap = cut || fabs(t - walkT_) > 0.25; walkT_ = t; f64 d; Spot n;
     { u64 on = 0; for (auto& b : block_) if (b.deep(me.foot.x, me.foot.z) > (b.soft ? -0.15 : -0.05)) on |= bit(b.actor); let_ &= on; pass_ &= let_; }      // 離開了的，下次又會擋
