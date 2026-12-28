@@ -73,7 +73,7 @@ cd out/site
 ./build/img2movie export nomen films/名字/film.json --out out/nomen --title "大廳的名字"
 ```
 
-- `out/nomen/room/`：整包放進房間（頁面、引擎、`server.js`、說明、原始碼，大約 4 MB；訪客只會下載其中五百多 KB）。
+- `out/nomen/room/`：整包放進房間（頁面、引擎、`server.js`、說明、原始碼，大約 4 MB；訪客只會下載其中六百 KB）。
 - `out/nomen/scenes/*.i2m`：場景。**場景不在房間的檔案裡，在房間的資料庫裡**，進大廳之後上傳。所以以後加場景不用換房間的版本：`export scene` 做一個檔，再上傳。
 - 一間房大約放得下 35 MB 的場景，最多 40 個。
 
