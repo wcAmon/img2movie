@@ -1,6 +1,8 @@
 #include "keep.h"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <type_traits>
 
 #include "../core/os.h"
@@ -58,9 +60,18 @@ template <class T> bool load(const Film& F, const char* what, const std::string&
     Files was; for (size_t i = 0; i < l.size(); i += 2) was[l[i]] = l[i + 1]; const Files seen = filesOf(F, now); for (auto& q : seen) if (const auto i = was.find(q.first); i == was.end() || i->second != q.second) return false; for (auto& q : was) if (!seen.count(q.first) && fileHash(q.first) != q.second) return false;
     if (sum != dataHash(b.p, b.left)) return false; T t; one(b, t); if (!b.ok || b.left) return false; v = std::move(t); touchFile(f); return true;
 }
+// 寫到一半被中斷的「名字-十六個字.keep.程序編號.tmp」沒有人會清，一份就幾十 MB。放了一天以上的才刪（別的程序可能正在寫），而且只認自己取的這種名字
+void sweep(const std::string& dir) {
+    namespace fs = std::filesystem; const std::string mid = ".keep.", end = ".tmp"; std::vector<fs::path> old; std::error_code ec; const auto now = fs::file_time_type::clock::now(); auto only = [](const std::string& s, const char* set) { return !s.empty() && s.find_first_not_of(set) == std::string::npos; };
+    for (fs::directory_iterator it(dir, ec), z; !ec && it != z; it.increment(ec)) {
+        const std::string n = it->path().filename().string(); const size_t a = n.rfind(mid), b = a == std::string::npos ? 0 : a + mid.size(); if (a == std::string::npos || a < 18 || n.size() < b + end.size() || n.compare(n.size() - end.size(), end.size(), end) || n[a - 17] != '-' || !only(n.substr(a - 16, 16), "0123456789abcdef") || !only(n.substr(b, n.size() - end.size() - b), "0123456789")) continue;
+        std::error_code e; if (it->is_symlink(e) || !it->is_regular_file(e)) continue; const auto t = fs::last_write_time(it->path(), e); if (!e && now - t > std::chrono::hours(24)) old.push_back(it->path());
+    }
+    for (auto& p : old) { std::error_code e; fs::remove(p, e); }
+}
 template <class T> void save(const Film& F, const char* what, const std::string& key, const FileLog& read, const T& v) {
     Box b; b.out.assign(MAGIC, 8); std::vector<std::string> l; for (auto& q : filesOf(F, read)) l.push_back(q.first), l.push_back(q.second); one(b, const_cast<std::string&>(key)); one(b, l); const size_t at = b.out.size() + 16; b.out.resize(at); one(b, const_cast<T&>(v)); const std::string sum = dataHash(b.out.data() + at, b.out.size() - at); memcpy(&b.out[at - 16], sum.data(), 16);
-    if (!writeFile(fileOf(F, what, key), b.out)) VLOG("快取寫不進 %s", F.world.cacheDir.c_str()); trimCache(F.world.cacheDir, {".keep"}, 1000000000, 60);      // 一直在改的場景，每一次都會多一份：超過 1 GB 就從最久沒用的刪起
+    sweep(F.world.cacheDir); if (!writeFile(fileOf(F, what, key), b.out)) VLOG("快取寫不進 %s", F.world.cacheDir.c_str()); trimCache(F.world.cacheDir, {".keep"}, 1000000000, 60);      // 一直在改的場景，每一次都會多一份：超過 1 GB 就從最久沒用的刪起
 }
 }  // namespace
 
