@@ -37,7 +37,7 @@
   "place": [
     { "model": "馬路", "floor": true }, { "model": "戲院", "turn": 180 },
     { "model": "房子", "at": [7.5, 0, 0], "turn": 180, "tint": "#d8c8b0" }, { "model": "房子", "at": [-7.5, 0, 0], "turn": 180, "tint": "#c4ccc0" }, { "model": "房子", "at": [-12, -0.01, 12], "tint": "#e0d2bc", "repeat": { "count": 5, "step": [6, 0, 0] } },
-    { "model": "房子", "at": [10.5, 0, 3], "turn": 90, "tint": "#d0c4c0", "repeat": { "count": 2, "step": [0, 0, 6] } }, { "model": "房子", "at": [-10.5, 0, 3], "turn": -90, "tint": "#d6cdb4", "repeat": { "count": 2, "step": [0, 0, 6] } },
+    { "model": "房子", "at": [10.5, -0.02, 3], "turn": 90, "tint": "#d0c4c0", "repeat": { "count": 2, "step": [0, 0, 6] } }, { "model": "房子", "at": [-10.5, -0.02, 3], "turn": -90, "tint": "#d6cdb4", "repeat": { "count": 2, "step": [0, 0, 6] } },
     { "model": "電線桿", "at": [-5.6, 0, 10.4] }, { "model": "電線桿", "at": [6.4, 0, 10.4] },
     { "model": "招牌", "at": [0.2, 3.35, 0], "turn": 180 }, { "model": "直招", "at": [-2.75, 2.6, 0], "turn": 180 }, { "model": "售票", "at": [0.15, 1.4, 0], "turn": 180 },
     { "model": "海報", "at": [-1.35, 1.55, 0], "turn": 180 }, { "model": "票價表", "at": [1.55, 1.5, 0], "turn": 180 },

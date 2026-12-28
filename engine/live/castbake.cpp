@@ -544,9 +544,9 @@ bool bakeCast(Film& F, LiveCast& C, std::vector<Material>& mats, CastSteps& step
     auto melt = [&](size_t b) {
     std::vector<u8> on(F.actors.size(), 0); for (size_t a : lot[b]) on[a] = 1; std::vector<Grp> G; std::vector<int> of; for (size_t a : lot[b]) { Grp g; g.what = "表情"; g.K = 16; g.tol = 0.0002f; g.qstep = o.faceStep; for (auto& s : S) if (s.actor == (int)a && !s.cloth && !s.m.p.empty() && s.rigid < 0) g.s.push_back({&s, {}}); if (!g.s.empty()) G.push_back(std::move(g)), of.push_back(0); }
     for (auto& s : S) if (on[(size_t)s.actor] && s.cloth && !s.m.p.empty()) {
-        // 細長的東西（韁繩、綁帶）：兩邊差一點點就看得出忽粗忽細，多給一點
+        // 細長的東西（韁繩、綁帶）：只有幾公釐厚，兩面各差一點點就忽粗忽細，側著看會斷掉。誤差算得重，格子也細
         f32 A = 0; Box3 bb; for (size_t i = 0; i < s.m.idx.size(); i += 3) { const u32* t = &s.m.idx[i]; A += len(cross(s.path[t[1]] - s.path[t[0]], s.path[t[2]] - s.path[t[0]])) / 2; } for (size_t v = 0; v < s.m.p.size(); v++) bb.add(s.path[v]); const f32 full = A / mmax(1e-6f, len2(bb.hi - bb.lo)), thin = mclamp(0.25f / mmax(1e-6f, full), 1.0f, 6.0f); if (o.verbose) printf("  布（%s/%d）：面積 %.2f m²、只有外框的 %.2f，份量 ×%.1f\n", F.actors[(size_t)s.actor]->id.c_str(), s.part, A, full, thin);
-        s.m.skin.assign(s.m.p.size(), Skin4()); for (auto& b : bandsOf(s, NF, weigh(s), mmax((size_t)1, (s.m.p.size() + (size_t)o.band / 2) / (size_t)o.band))) { Grp g; g.what = "布"; g.K = o.comps; g.rate = o.clothRate / thin; g.qstep = o.clothStep; g.s.push_back({&s, std::move(b)}); G.push_back(std::move(g)); of.push_back(1); } }
+        s.m.skin.assign(s.m.p.size(), Skin4()); for (auto& b : bandsOf(s, NF, weigh(s), mmax((size_t)1, (s.m.p.size() + (size_t)o.band / 2) / (size_t)o.band))) { Grp g; g.what = "布"; g.K = o.comps; g.rate = o.clothRate / sq(thin); g.qstep = o.clothStep / mmin(thin, 3.0f); g.s.push_back({&s, std::move(b)}); G.push_back(std::move(g)); of.push_back(1); } }
     for (auto& h : H) if (on[(size_t)h.actor]) { Grp g; g.h = &h; g.what = "頭髮"; g.K = o.hairComps; g.tol = 0.0015f; g.qstep = o.hairStep; G.push_back(std::move(g)); of.push_back(2); }
     for (auto& g : G) {
         // 每個頂點每一格在骨頭座標裡的位置
