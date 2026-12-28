@@ -42,8 +42,8 @@
 1686164583 6843 engine/web/people.h
 944567771 63153 engine/web/player.cpp
 768955736 13162 engine/web/player.h
-503171035 48954 engine/web/render.cpp
-3064707545 7990 engine/web/render.h
+924156169 48687 engine/web/render.cpp
+2302958299 7995 engine/web/render.h
 1574540425 11434 engine/web/stage.cpp
 905243252 3656 engine/web/stage.h
 1936739042 8020 engine/web/things.cpp
@@ -54,7 +54,7 @@
 2510304855 5639 web/live/glsl/cast.vert.glsl
 3094765093 6221 web/live/glsl/castlit.glsl
 530827823 903 web/live/glsl/castz.frag.glsl
-1653617185 8830 web/live/glsl/clear.frag.glsl
+435633352 9371 web/live/glsl/clear.frag.glsl
 752035776 821 web/live/glsl/dofa.frag.glsl
 3748780947 2640 web/live/glsl/dofg.frag.glsl
 954981074 1368 web/live/glsl/doft.frag.glsl
