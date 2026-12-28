@@ -29,8 +29,8 @@ struct Renderer {
     int scr[2] = {0, 0};                                                      // 畫布多大（瀏覽器說的）
 private:
     struct Frame { f32 VP[16], prev[16], inv[16], sunVP[16], cam[4], eye[4], sun[4], sunE[4], avg[4], fogA[4], fogB[4], fogC[4], res[4], misc[4], jit[4], shadow[4], sh[36], vol[36], castVP[16], cast[4], room[4], env[16], skyX[4]; } D_ = {}; Ubo U_;
-    struct LampRow { f32 at[4], power[4], dir[4], map[4]; }; struct Lights { LampRow lamp[16]; f32 cast[2][16], n[4], range[2][4]; u32 open[16][64]; } L_ = {}; Ubo LU_;
-    static_assert(sizeof(Frame) == (16 * 4 + 4 * 30 + 24 + 20) * 4 && sizeof(Lights) == 1200 + 16 * 256);
+    struct LampRow { f32 at[4], power[4], dir[4], map[4]; }; struct Lights { LampRow lamp[16]; f32 cast[3][16], n[4], range[3][4]; u32 open[16][64]; } L_ = {}; Ubo LU_;
+    static_assert(sizeof(Frame) == (16 * 4 + 4 * 30 + 24 + 20) * 4 && sizeof(Lights) == 1280 + 16 * 256);
     Uses uses_; Kit gbuf_, shadowKit_; Prog *solidS_ = nullptr, *castK_[32] = {}, *castZ_[32] = {}, *lining_ = nullptr, *castS_ = nullptr, *slabP_ = nullptr, *fillP_ = nullptr, *underP_ = nullptr, *glowP_ = nullptr, *hairPt_ = nullptr, *hair_ = nullptr, *hairS_ = nullptr, *veilP_ = nullptr, *who_ = nullptr; struct Comb { Fbo f; Tex x, z; struct { u32 b = 0, sync = 0; } ring[8]; std::vector<u32> hit; std::vector<u8> px; int at = 0, got = 0; } comb_;
     Prog *ao_, *far_, *fog_, *light_, *taa_, *acc_, *dofa_, *doft_, *dofg_, *dofu_, *down_, *up_, *post_, *probe_, *env_ = nullptr; struct Glass { Prog *tint = nullptr, *add = nullptr, *solid = nullptr, *back = nullptr; } still_, moving_; Defs defs_;
     // 太陽和場景
@@ -42,7 +42,7 @@ private:
     struct Light { const Lamp* l; f64 e, half, near, far; bool wide; int n, layer; }; struct On { const Light* l; D3 pos; f64 e; }; std::vector<Light> LP_; std::vector<On> on_; Tex lampT_, envT_, envX_; std::vector<Fbo> lampZ_; int envN_ = 0; struct Todo { bool env; int a, b; View* v; }; std::vector<Todo> todo_; size_t all_ = 0;
     // 跟著解析度的畫布
     struct Bufs { Tex A, N, E, V, Z, ao, fog, hdr, h[2], far, bl[6], acc[2], dc, dt[2], df, dn, dout, seen, gz, gback; Fbo gF, farF, aoF, fogF, hdrF, hF[2], blF[6], accF[2], dcF, dtF[2], dgF, doF, seenF, gF2, gbackF; int nb = 0; bool on = false; } T_, envB_; int W_ = 0, H_ = 0; f64 lean_ = 0; f32 leaf_ = 0; u32 road_ = 0;
-    struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame, seen; f32 leaf; } held_;      // 上一次挑選時的鏡頭，葉子畫到幾個像素
+    struct Held { bool on = false; D3 pos, F, U; f64 cos, ppm; int W; bool occ, fine; int frame, seen; f32 leaf; } held_; std::vector<u32> off_; std::vector<u32> pots(const Cam& c) const;      // 上一次挑選時的鏡頭，葉子畫到幾個像素
     struct Seen { u32 b = 0, sync = 0, n = 0; M4 vp; D3 pos, R, U, F; f64 px, py; int w, h, frame, stay = 0; std::vector<Vec4> locks; } ring_[3], occ_; bool hasOcc_ = false; int stay_ = 0, stays_ = 0; std::vector<u8> read_;      // 上一兩格的深度讀回來（不等顯示卡：好了才拿）
     struct Probe { Tex x; Fbo f; u32 b = 0, sync = 0; bool ask = false; f64 u = 0, v = 0; int who = 0; } pr_;
     const Tex* look_ = nullptr;      // 播放時給人看的最後一張（在 T_ 裡）

@@ -22,7 +22,7 @@ struct Kit { Prog *solid[32] = {}, *plant[LS_COUNT] = {}; bool push = false; }; 
 struct Occ { M4 vp; f64 px, py, move, slack, side[4]; void put(LiveView& V) const { memcpy(V.ovp, vp.m, 64); V.px = (f32)px; V.py = (f32)py; V.move = (f32)move; V.slack = (f32)slack; for (int i = 0; i < 4; i++) V.side[i] = (f32)side[i]; V.occ = 1; } };                             // 前一兩格的深度是在哪裡畫的（LiveView 的 ovp 那幾個）
 struct Shape { u32 va = 0; int per = 0; u32 buf = ~0u, at = ~0u; };             // 一種形狀：頂點陣列、一筆幾個索引；上次從哪個緩衝的哪裡開始讀擺放（一樣就不必再設）
 struct Stage {
-    LiveScene S; LiveCull K[2]; Tex leaf, stem, blade, fuzz, item, limb, style, light; u32 vb = 0, ib = 0; Shape solid;
+    LiveScene S; LiveCull K[2]; Tex leaf, stem, blade, fuzz, item, limb, style, light; u32 vb = 0, ib = 0; Shape solid; std::vector<std::pair<u32, u32>> pots;      // pots：哪幾件是盆栽、屬於哪個盆
     bool step(const Crate& c);                                                // 搬一段；還有就回 true（每段之間讓畫面喘口氣）
     void free();
 private:
@@ -31,7 +31,7 @@ private:
 // 一個視角：鏡頭是 0，影子圖是 1
 struct View {
     View(Stage* s, int k, const World* w) : S(s), W(w), k_(k) {} ~View(); Stage* S; const World* W; std::vector<LiveDraw> draws; f32 leafFit(f32 lo, f32 hi, f32 most, f32 room) const { return S->K[k_].leafFit(lo, hi, most, room); } u32 n = 0, seen = 0; f64 tris = 0;
-    void cull(const Plane* pl, int np, const D3* eye, f64 ppm, const LiveQuality& q, u32 bit, f64 soft = 0, const Occ* occ = nullptr);
+    void cull(const Plane* pl, int np, const D3* eye, f64 ppm, const LiveQuality& q, u32 bit, f64 soft = 0, const Occ* occ = nullptr, const std::vector<u32>* off = nullptr);
     std::vector<f64> split(f64 most);                                         // 切成小份，每份最多這麼多個三角形（一口氣送太多，手機會以為顯示卡當了）；回傳每一份幾個
     void draw(const Kit& kit, size_t from = 0, size_t to = ~(size_t)0);
 private:

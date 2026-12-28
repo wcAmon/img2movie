@@ -25,7 +25,7 @@ EX(u32, pk_size) { return Cr ? (u32)Cr->out.size() : 0; }
 
 // ── 場景 ──
 static Renderer* R; static Player P; static People K; static Stage Z[2]; static Crate* box[2]; static u32 boxes, first; struct Piece { u32 kind; void* p; u32 n; }; static std::vector<Piece> folk; static size_t folkAt, folkAll; static std::vector<u32> kinds; static bool allIn, sceneUp, some; static int wish;      // wish：網址指定要繞著人看，可是人還沒到。等人到了再換；這之前自己選過看法就不換
-static f64 laps[10], t0; enum { LAP_LIST, LAP_OPEN, LAP_SCENE, LAP_CODE, LAP_SUN, LAP_LAMPS, LAP_PEOPLE, LAP_OPEN2, LAP_FINE, LAP_ALL }; static void lap(int k) { laps[k] = round0(page_now() - t0); }
+static f64 laps[10], t0, thinks = 0; enum { LAP_LIST, LAP_OPEN, LAP_SCENE, LAP_CODE, LAP_SUN, LAP_LAMPS, LAP_PEOPLE, LAP_OPEN2, LAP_FINE, LAP_ALL }; static void lap(int k) { laps[k] = round0(page_now() - t0); }
 
 // 開場的步驟：寫成一條一條「做一點、等一下」的工作，等的時候瀏覽器可以做別的事
 enum Wait : u32 { W_BREATH = 1, W_FRAME = 2, W_NAP = 4, W_NEWS = 8 };         // 喘口氣、下一格畫面、8 毫秒、有新東西（每次 work 都看一下）
@@ -84,7 +84,7 @@ static void fitSize() { R->scr[0] = P.cw; R->scr[1] = P.ch; if (P.rw != R->w() |
 EX(void, start, f64 at, f64 rest, int mode) { P.t = P.t0 = at; P.rest = rest; P.begin(page_now()); if (mode >= GO_ORBIT && P.people.empty()) mode = 0; if (mode >= GO_ORBIT && some && !P.cast) wish = mode; else if (mode) P.go(mode); }
 EX(void, layout, f64 w, f64 h, f64 dpr, f64 bar) { P.layout(w, h, dpr, bar); }
 EX(u32, frame, f64 t) {
-    const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; int n = P.tick(t, R->k.fine); if (P.ask(&u, &v, &who)) R->ask(u, v, who); if (P.fine && n && !R->idle()) n = 0; R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize(); K.gone = P.inside;
+    const f64 a = page_now(); int who = 0; f64 z = 0, u, v; if (R->answer(&who, &z)) P.far(who, z); P.loading = !P.panel.done; const f64 t1 = page_now(); int n = P.tick(t, R->k.fine); thinks = page_now() - t1; if (P.ask(&u, &v, &who)) R->ask(u, v, who); if (P.fine && n && !R->idle()) n = 0; R->thin(P.fine ? 0 : P.pacer.lean, P.fine); fitSize(); K.gone = P.inside;
     for (int i = 0; i < n; i++) R->render(P.seen, P.t, P.cw, P.ch, P.fine); if (P.fine && n) R->sent(); P.busy = page_now() - a; return P.paint();
 }
 EX(int, more) {                                                              // 停著慢慢變細的時候，兩格中間也來問：上一張畫完了就馬上送下一張，不讓顯示卡空等到下一格。回傳 1：等一下再來問
@@ -99,14 +99,15 @@ EX(void, pick, int i) { hand(); P.pick(i); } EX(void, toggle) { hand(); P.toggle
 EX(void, dial, int k, f64 v) { P.dial(k, v); } EX(void, reset) { P.reset(); } EX(void, sheet, int k) { P.open(k); } EX(void, tell, int k) { hand(); P.tell(k); } EX(void, show, int on) { P.shown = on < 0 ? !P.shown : on > 0; } EX(void, wake) { hand(); P.wake(); } EX(void, dirty) { P.dirty = true; }
 EX(void, key, u32 k, int on) { P.key(k, on > 0); } EX(void, letGo) { P.letGo(); } EX(void, lift, f64 v) { P.lift = v; } EX(void, wheel, f64 d) { hand(); P.wheel(d); } EX(void, look, f64 dx, f64 dy, f64 k) { hand(); P.look(dx, dy, k); }
 EX(void, down, int id, f64 x, f64 y, int mouse, f64 sx, f64 sy, f64 sw) { const f64 s[3] = {sx, sy, sw}; hand(); P.down(id, x, y, mouse > 0, s); } EX(void, drag, int id, f64 x, f64 y) { hand(); P.drag(id, x, y); } EX(void, up, int id, int ok, f64 u, f64 v) { hand(); P.up(id, ok > 0, u, v); }
+EX(f64, thought) { return thinks; } EX(const f64*, shown) { static f64 o[3]; o[0] = P.seen.cut; o[1] = P.seen.fade; o[2] = (f64)P.inside; return o; }      // 檢查用：thought：這一格算走路和鏡頭花幾毫秒；shown：這一格是不是換鏡頭、畫面多亮、哪幾個角色不畫（一個一位元）
 static std::vector<Key> keys; EX(Key*, keysOf, u32 n) { keys.resize(n); return keys.data(); } EX(const Key*, here) { keys.assign(1, P.here()); return keys.data(); } EX(void, recall) { hand(); wish = 0; P.recall(keys[0]); } EX(void, run) { hand(); wish = 0; P.run(keys); }      // 存好的鏡頭：先要一塊放得下 n 個的地方，寫好再叫。一個十一個數：秒、站哪、看哪、視角、光圈、對焦、曝光
 EX(const Panel*, panel) { return &P.panel; } EX(int, folk) { return P.cast ? 1 : 0; } EX(int, held) { return P.held(); }      // folk：人物到了沒有；held：走路正被門或車擋著
 
 // ── 檢查用 ── 照指定的鏡頭畫一張、問影片在第幾秒的鏡頭……（web/live/peek.mjs）
-static f64 cam[23]; static_assert(sizeof(Me) == 21 * 8);
-static const f64* give(const Cam& c) { f64* o = cam; for (const D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) *o++ = (*v)[i]; for (f64 x : {c.fov, c.lens, c.focus, c.exposure, c.room[0], c.room[1], c.room[2], c.room[3], c.fov0, (f64)c.shot, (f64)c.cut}) *o++ = x; return cam; }
+static f64 cam[26]; static_assert(sizeof(Me) == 21 * 8);
+static const f64* give(const Cam& c) { f64* o = cam; for (const D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) *o++ = (*v)[i]; for (f64 x : {c.fov, c.lens, c.focus, c.exposure, c.room[0], c.room[1], c.room[2], c.room[3], c.fov0, (f64)c.shot, (f64)c.cut, c.face.x, c.face.y, c.face.z}) *o++ = x; return cam; }
 EX(f64*, camSpot) { return cam; } EX(const f64*, film, f64 t) { return give(P.film ? filmCamera(*P.film, t) : P.first); } EX(const f64*, camera, f64 dt) { return give(P.camera(dt)); } EX(Knobs*, knobs) { return &R->k; } EX(Me*, me) { return &P.me; } EX(const f64*, lapsOf) { return laps; } EX(f64, inside) { return (f64)P.inside; }      // inside：鏡頭正穿過誰（第幾個角色就是第幾位）
-EX(void, render, f64 t, int w, int h, int fine) { Cam c; const f64* o = cam; for (D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) (*v)[i] = *o++; c.fov = o[0]; c.lens = o[1]; c.focus = o[2]; c.exposure = o[3]; for (int i = 0; i < 4; i++) c.room[i] = o[4 + i]; c.fov0 = o[8]; c.shot = (int)o[9]; c.cut = o[10] > 0; R->render(c, t, w, h, fine > 0); }
+EX(void, render, f64 t, int w, int h, int fine) { Cam c; const f64* o = cam; for (D3* v : {&c.pos, &c.R, &c.U, &c.F}) for (int i = 0; i < 3; i++) (*v)[i] = *o++; c.fov = o[0]; c.lens = o[1]; c.focus = o[2]; c.exposure = o[3]; for (int i = 0; i < 4; i++) c.room[i] = o[4 + i]; c.fov0 = o[8]; c.shot = (int)o[9]; c.cut = o[10] > 0; c.face = D3(o[11], o[12], o[13]); R->render(c, t, w, h, fine > 0); }
 EX(void, resize, int w, int h) { P.rw = w; P.rh = h; R->k.age = 0; R->resize(w, h); } EX(void, screen, int w, int h) { R->scr[0] = w; R->scr[1] = h; } EX(int, width) { return R->w(); } EX(int, height) { return R->h(); }
 EX(const f64*, count) { static f64 o[LS_COUNT * 2 + 4]; for (f64& x : o) x = 0; for (auto& d : R->view->draws) { o[d.shape * 2] += drawTris(d); o[d.shape * 2 + 1]++; } f64* e = o + LS_COUNT * 2; e[0] = R->view->tris; e[1] = R->view->n; e[2] = R->view->seen; e[3] = gCalls; gCalls = 0; return o; }
 #endif

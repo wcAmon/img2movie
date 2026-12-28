@@ -199,8 +199,12 @@ void liveBuild(const LiveSrc& src, LiveScene& S, bool all) {
     for (auto& t : src.items) S.place(t.xf, id[t.model], t.tint, t.seed, t.wind, t.light == LIVE_DARK ? LIVE_DARK : t.light - base[t.model], t.mask, t.cal);
     S.finish(); if (all) leafField(src, S);
 }
+std::vector<u32> LiveScene::potOf() const {
+    std::vector<u32> o(items.size(), ~0u), cup, leafy; for (u32 i = 0; i < (u32)items.size(); i++) { const LiveItem& a = items[i]; const LiveModel& M = models[a.model]; if (M.at[LK_STEM][0] > M.at[LK_LEAF][0]) { if (a.r < 1.2f) leafy.push_back(i); } else if (a.r < 0.7f && a.r > 0.08f) cup.push_back(i); }
+    for (u32 i : leafy) for (u32 k : cup) { const Vec3 d = items[i].c - items[k].c; if (d.x * d.x + d.z * d.z < 0.04f && d.y > 0.1f && d.y < items[i].r) { o[i] = o[k] = k; break; } } return o;
+}
 std::vector<LiveItemRec> LiveScene::itemRecs() const {
-    std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8; } return o;
+    const std::vector<u32> pot = potOf(); std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8 | (u32)(pot[i] != ~0u) << 16; } return o;
 }
 
 // ───────────────────────────── 每一格：哪些小叢看得到、畫幾筆 ─────────────────────────────
@@ -277,7 +281,7 @@ void LiveCull::run(const LiveScene& S, const LiveView& V) {
     for (const LiveGroup& G : S.groups) {
         bool gin; if (out(G.c, G.r, gin)) continue; if (2 * G.big * V.ppm / near(G.c, G.r) < Q.minPx || holes(V, G.c, Vec3(G.r * V.px, G.r * V.py, G.r), true).open <= 0) continue;
         for (u32 ii = G.first; ii < G.first + G.n; ii++) {
-            const LiveItem& I = S.items[ii]; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
+            const LiveItem& I = S.items[ii]; if (V.offN && std::find(V.off, V.off + V.offN, ii) != V.off + V.offN) continue; if (!(I.mask & V.bit) || (post && (I.mask & LIVE_POST) && postOf(I.c, I.r, V.eye))) continue; bool iin = gin; if (!gin && out(I.c, I.r, iin)) continue; const f32 d0 = near(I.c, I.r), k0 = V.ppm / d0 * I.s; if (2 * I.r * V.ppm < Q.minPx * d0) continue;
             const LiveModel& M = S.models[I.model]; const f32* m = I.m;
             // 外接盒往某個方向伸出去多少：盒子的三條邊各自投影過去再加起來。sway：風最多把它吹開多遠（小叢的位置是沒有風的時候量的）
             f32 pa[6][3], ca[3][3]; const f32 sway = 1.2f * (M.wind == 1 ? I.wind * mmax(0.0f, I.c.y + I.r - m[7]) : M.wind == 2 ? M.bend * I.r : 0.0f); if (!iin) { bool off = false; for (u32 i = 0; i < V.np; i++) { const f32* p = V.pl[i]; for (int k = 0; k < 3; k++) pa[i][k] = fabsf(p[0] * m[k] + p[1] * m[4 + k] + p[2] * m[8 + k]); off |= p[0] * I.c.x + p[1] * I.c.y + p[2] * I.c.z + p[3] < -(pa[i][0] * M.h.x + pa[i][1] * M.h.y + pa[i][2] * M.h.z + sway); } if (off) continue; }

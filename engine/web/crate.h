@@ -22,7 +22,7 @@ struct Crate {
 };
 struct Land {                                                                 // 地面多高、附近多亮：鏡頭要問的
     struct Grid { f64 lo[2], step, up[3]; int n[3]; } grid[2] = {}; std::vector<f32> floor, avg; f64 mean = 0;      // floor：每一格的地面；avg：每一點四面八方來的光平均多亮（紅綠藍）；mean：地面平均多高
-    struct Walls { f64 x = 0, z = 0, step = 0.1; int nx = 0, nz = 0; std::vector<f32> y; std::vector<u64> bit; bool hit(D3 p) const; } walls;      // 哪裡有東西擋著鏡頭：十公分一格，一格一柱六十四層，從 y（地面下四十公分）往上，一層十公分
+    struct Walls { f64 x = 0, z = 0, step = 0.1; int nx = 0, nz = 0; std::vector<f32> y; std::vector<u64> bit; bool hit(D3 p) const; std::vector<f32> low; std::vector<u64> wide; void widen(); bool near(D3 p) const; } walls;      // 哪裡有東西擋著鏡頭：十公分一格，一格一柱六十四層，從 y（地面下四十公分）往上，一層十公分。wide：每四十公分一塊，方圓半公尺內哪幾層有東西（從 low 往上），clear 用它跳過空的地方
     void lay(const Crate& c, std::vector<f32> f); void take(const Crate& c); void fence(const Crate& c);
     void survey(const LiveSrc& s);                                            // 量哪裡有東西擋著（背景執行緒做，跟著 Crate 過來）
     f64 clear(D3 a, D3 b) const;                                              // 從 a 直直往 b，走幾公尺會碰到東西；一路都空著就是全長

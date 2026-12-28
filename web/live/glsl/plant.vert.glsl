@@ -7,9 +7,9 @@
 #define ROOM(P) 1.0
 #else
 // 枝葉離鏡頭不到半公尺就縮小讓路，不會有一片大葉子貼在眼前；繞著誰看的時候，鏡頭和那個人中間的也讓開。影片的鏡頭（w < 0）只讓貼到 -w 公尺內的：和影片一樣（path.glsl 也不畫那麼近的）
-// 長在東西上的（爬藤、修剪的球；風吹不動，iKind 是 0）貼到眼前才讓，不然底下撐形狀的那個東西會整個露出來
+// 長在東西上的（爬藤、修剪的球；風吹不動，iKind 是 0）貼到眼前才讓，不然底下撐形狀的那個東西會整個露出來。盆栽不剪：剪了只剩空盆和一個黑洞，擋到頭和肩膀的時候整盆不畫（Renderer::cull）
 float ROOM(vec3 P) {
-    float l = distance(P, uCam.xyz); if (uRoom.w < 0.0) return smoothstep(-0.8 * uRoom.w, -1.2 * uRoom.w, l); if (iKind == 0) return smoothstep(0.06, 0.2, l); float r = smoothstep(0.2, 0.6, l); if (uRoom.w == 0.0) return r;
+    float l = distance(P, uCam.xyz); if (uRoom.w < 0.0) return smoothstep(-0.8 * uRoom.w, -1.2 * uRoom.w, l); if (iKind == 0) return smoothstep(0.06, 0.2, l); float r = smoothstep(0.2, 0.6, l); if (uRoom.w == 0.0 || iPot) return r;
     vec3 a = uRoom.xyz - uCam.xyz, d = P - uCam.xyz; float t = dot(d, a) / max(1e-4, dot(a, a)); if (t > 0.94) return r; float w = mix(uRoom.w * 0.55, uRoom.w, max(t, 0.0)); return r * smoothstep(w * 0.75, w * 1.1, distance(d, a * max(t, 0.0)));
 }
 #define EYE_DIR(P) normalize(uCam.xyz - (P))

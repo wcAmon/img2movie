@@ -16,7 +16,7 @@ void Land::lay(const Crate& c, std::vector<f32> f) {
 }
 template <class T> static std::vector<T> span(const Crate& c, CrateSpan k) { return std::vector<T>(c.get<T>(k), c.get<T>(k) + c.count<T>(k)); }
 void Land::take(const Crate& c) { lay(c, span<f32>(c, CR_FLOOR)); avg = span<f32>(c, CR_AVG); }
-void Land::fence(const Crate& c) { walls = {c.walls.x, c.walls.z, c.walls.step, c.walls.nx, c.walls.nz, span<f32>(c, CR_WALLY), span<u64>(c, CR_WALL)}; }
+void Land::fence(const Crate& c) { walls = {c.walls.x, c.walls.z, c.walls.step, c.walls.nx, c.walls.nz, span<f32>(c, CR_WALLY), span<u64>(c, CR_WALL), {}, {}}; walls.widen(); }
 void Land::survey(const LiveSrc& S) {                                        // 走得到的範圍外加四公尺。每一片面落在哪幾格就記哪幾格：玻璃和走路的時候一樣會擋，水、光、葉子不算，手臂粗的樹枝算
     const f32 GAP = 0.09f;                                                    // 隔多遠量一點：比一格（十公分）小一點，才不會漏掉一格
     const Grid& g = grid[0]; const f64 w = (g.n[0] - 1) * g.step + 8, d = (g.n[2] - 1) * g.step + 8, st = fmax(0.1, sqrt(w * d / 250000)); Walls& B = walls; B.x = g.lo[0] - 4; B.z = g.lo[1] - 4; B.step = st; B.nx = (int)ceil(w / st); B.nz = (int)ceil(d / st); const size_t n = (size_t)B.nx * (size_t)B.nz; B.bit.assign(n, 0); B.y.resize(n);
@@ -36,12 +36,21 @@ void Land::survey(const LiveSrc& S) {                                        // 
         if (!q.box.valid()) continue; Box3 w; for (int k = 0; k < 8; k++) w.add(t.xf.pt(Vec3(k & 1 ? q.box.hi.x : q.box.lo.x, k & 2 ? q.box.hi.y : q.box.lo.y, k & 4 ? q.box.hi.z : q.box.lo.z))); if (w.hi.x < x0 - 1 || w.hi.z < z0 - 1 || w.lo.x > x1 + 1 || w.lo.z > z1 + 1) continue;
         left -= (i64)(q.dot.size() + q.r.size()); if (left < 0) break; for (Vec3 v : q.dot) mark(t.xf.pt(v)); for (size_t i = 0; i < q.face.size(); i += 3) face(face, t.xf.pt(q.face[i]), t.xf.pt(q.face[i + 1]), t.xf.pt(q.face[i + 2]));
         const f32 sc = len(t.xf.col(0)); for (size_t i = 0; i < q.r.size(); i++) if (const f32 r = q.r[i] * sc; r >= 0.03f) { const Vec3 a = t.xf.pt(q.stem[i * 2]), b = t.xf.pt(q.stem[i * 2 + 1]); const int n1 = (int)mmin(1e6f, ceilf(dist(a, b) / GAP)); left -= n1 * 6; if (left < 0) break; for (int j = 0; j <= n1; j++) for (int e = 0; e < 6; e++) mark(a + (b - a) * (n1 ? (f32)j / (f32)n1 : 0) + Vec3(cosf((f32)e * TAU / 6), 0, sinf((f32)e * TAU / 6)) * r); }
-    }
+    } B.widen();
 }
 bool Land::Walls::hit(D3 p) const { const f64 i = (p.x - x) / step, k = (p.z - z) / step; if (bit.empty() || !(i >= 0 && k >= 0 && i < nx && k < nz)) return false; const size_t c = (size_t)((int)k * nx + (int)i); const f64 h = (p.y - y[c]) * 10; return h >= 0 && h < 64 && (bit[c] >> (int)h & 1); }
+void Land::Walls::widen() {
+    const int mx = (nx + 3) / 4, mz = (nz + 3) / 4; low.assign((size_t)(mx * mz), 0); wide.assign(low.size(), 0); if (bit.empty()) return; for (int k = 0; k < mz; k++) for (int i = 0; i < mx; i++) {
+        const int i0 = mmax(0, i * 4 - 5), i1 = mmin(nx, i * 4 + 9), k0 = mmax(0, k * 4 - 5), k1 = mmin(nz, k * 4 + 9); f32 b = 1e9f; u64 o = 0; for (int q = k0; q < k1; q++) for (int c = q * nx + i0; c < q * nx + i1; c++) if (bit[(size_t)c]) b = fminf(b, y[(size_t)c]);
+        for (int q = k0; q < k1; q++) for (int c = q * nx + i0; c < q * nx + i1; c++) if (const u64 v = bit[(size_t)c]) { const int s = (int)ceilf((y[(size_t)c] - b) * 10 - 1e-3f); if (s < 64) o |= v << s; if (s > 0 && (s > 63 || v >> (64 - s))) o |= (u64)1 << 63; } for (int d = 0; d < 6; d++) o |= o << 1 | o >> 1; low[(size_t)(k * mx + i)] = b; wide[(size_t)(k * mx + i)] = o;
+    }
+}
+bool Land::Walls::near(D3 p) const {                                          // 這一點四十公分內可能有東西（false：一定沒有）
+    const f64 i = (p.x - x) / step, k = (p.z - z) / step; if (!(i >= 0 && k >= 0 && i < nx && k < nz)) return i > -5 && k > -5 && i < nx + 5 && k < nz + 5; const size_t c = (size_t)((int)k / 4 * ((nx + 3) / 4) + (int)i / 4); return wide[c] && wide[c] >> (int)clamp((p.y - low[c]) * 10, 0, 63) & 1;
+}
 bool Land::room(D3 p, f64 w) const { if (walls.hit(p)) return false; for (f64 r : {-w, -w / 2, w / 2, w}) if (walls.hit(D3(p.x + r, p.y, p.z)) || walls.hit(D3(p.x, p.y, p.z + r)) || walls.hit(D3(p.x, p.y + r * 0.8, p.z))) return false; return true; }
 f64 Land::clear(D3 a, D3 b) const {
-    const D3 d = b - a; const f64 l = len(d); if (walls.bit.empty() || l < 1e-6) return l; const D3 u = d * (1 / l); D3 s = cross(u, D3(0, 1, 0)); const f64 m = len(s); s = m > 1e-3 ? s * (0.05 / m) : D3(0.05, 0, 0); for (f64 x = 0.1; x < l; x += 0.05) { const D3 p = a + u * x; if (walls.hit(p) || walls.hit(p + s) || walls.hit(p - s)) return x; } return l;      // 前十公分不看：頭本來就可能靠在牆上
+    const D3 d = b - a; const f64 l = len(d); if (walls.bit.empty() || l < 1e-6) return l; const D3 u = d * (1 / l); D3 s = cross(u, D3(0, 1, 0)); const f64 m = len(s); s = m > 1e-3 ? s * (0.05 / m) : D3(0.05, 0, 0); for (f64 x = 0.1; x < l; x += 0.05) { const D3 p = a + u * x; if (!walls.wide.empty() && !walls.near(p)) { x += 0.3; continue; } if (walls.hit(p) || walls.hit(p + s) || walls.hit(p - s)) return x; } return l;      // 前十公分不看：頭本來就可能靠在牆上
 }
 f64 Land::ground(f64 x, f64 z) const {
     const Grid& g = grid[0]; if (floor.empty() || g.n[0] < 2 || g.n[2] < 2) return 0; const f64 u = clamp((x - g.lo[0]) / g.step, 0, g.n[0] - 1.01), v = clamp((z - g.lo[1]) / g.step, 0, g.n[2] - 1.01), i = ::floor(u), k = ::floor(v), a = u - i, b = v - k;

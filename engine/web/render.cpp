@@ -98,22 +98,23 @@ void Renderer::castShadow() {
 }
 // 身體在第二張裡再畫一次，不抄第一張：抄要等第一張整張畫完，後面所有的頂點都跟著排隊（《遺跡》每一格多 0.5 毫秒）
 // 頭髮畫兩次：一次和身體疊在同一張深度裡（地上的影子、頭髮自己擋自己），一次疊成「擋掉多少」（臉和衣服；本來就是柔的，一半大小、一半的根數就夠）
+struct Whole { People* K; u64 was; explicit Whole(People* k) : K(k), was(k->gone) { K->gone = 0; } ~Whole() { K->gone = was; } };      // 鏡頭在誰身體裡、傘擋住頭，那一格不畫他；影子照舊，不然地上、別人身上的影子會一閃一閃，停著的時候還會整個不見
 void Renderer::castMap() {
-    to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (K->hairs.empty()) return; const f64 px = 2 * half_ / Q.cast;
+    const Whole all(K);     to(castF_); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); if (K->hairs.empty()) return; const f64 px = 2 * half_ / Q.cast;
     to(castHF_); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run&) { return castS_; }); K->shade(hairS_, Q.hairS, 1.5 * px); to(veilF_); state(ST_COLOR | ST_BLEND); blend(GL_ONE, GL_ONE); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT); bind(tCastD, castD_); K->shade(veilP_, Q.hairS / 2, 0, 5 * px); state(ST_COLOR);
 }
 // 會動的東西擋住腳下多少天空光：從正上方畫一張小圖，記最低和最高到哪裡，再從每一格的地面往上看
 void Renderer::groundMap() {
-    f64 b[6]; K->box(TOP, b); const f64 px = 2 * wide_ / Q.under; low_[0] = round0((b[0] + b[1]) / 2 / px) * px; low_[1] = round0((b[2] + b[3]) / 2 / px) * px; low_[2] = 1 / wide_; low_[3] = wide_; const f64* l = low_;
+    const Whole all(K); f64 b[6]; K->box(TOP, b); const f64 px = 2 * wide_ / Q.under; low_[0] = round0((b[0] + b[1]) / 2 / px) * px; low_[1] = round0((b[2] + b[3]) / 2 / px) * px; low_[2] = 1 / wide_; low_[3] = wide_; const f64* l = low_;
     to(slabF_); state(ST_COLOR | ST_BLEND); gl_clearColor(1e4f, 0, 0, -1e4f); gl_clear(GL_COLOR_BUFFER_BIT); gl_blendEquationSeparate(GL_MIN, GL_MAX); K->mesh([&](const People::Run& r) { return r.kind < 18 ? &slabP_->use().set(uSlab, l[0], l[1], l[2], l[3]) : nullptr; }); gl_blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); state(ST_COLOR);
     over(bodyF_); bind(tSlab, slab_); fillP_->use(); full(); over(underF_); bind(tSlab, body_); bind(tFloor, W.floorT); const f64 e = 0.1 + 2 * px; underP_->use().set(uSlab, l[0], l[1], l[2], l[3]).set(uSpan, b[0] - e, b[2] - e, b[1] + e, b[3] + e); full();
 }
 
-// ── 燈 ── 不動的燈，影子圖畫一次就好；每一格只填「現在多亮、在哪裡」。最照得到人物的兩盞另外畫人物的影子
+// ── 燈 ── 不動的燈，影子圖畫一次就好；每一格只填「現在多亮、在哪裡」。最照得到人物的三盞另外畫人物的影子（餐廳門口：兩盞在牆後面，第三盞才是從門裡照出來的）
 void Renderer::lampsUp(View* v) {
     if (!LU_.b) return; if (!lampT_.id) {
-        int n = 2; for (auto& l : W.lamps) { const bool wide = l.co <= cos(80 * RAD); const f64 e = 0.2126 * l.p.x + 0.7152 * l.p.y + 0.0722 * l.p.z; LP_.push_back({&l, e, wide ? 47 * RAD : fmax(8 * RAD, acos(l.co) + 1.5 * RAD), fmax(0.03, l.r * 2.2), fmin(120, fmax(6, sqrt(e / 2e-4))), wide, wide ? 6 : 1, -1}); }      // near 同 source.h 的 lampNear：更近的東西算在 open 裡
-        std::vector<Light*> o; for (auto& l : LP_) if (l.l->move.empty()) o.push_back(&l); std::stable_sort(o.begin(), o.end(), [](const Light* a, const Light* b) { return a->e > b->e; }); for (Light* l : o) if (n + l->n <= Q.lamps) { l->layer = n; n += l->n; }      // 會動的燈沒有影子圖；太多盞時，最亮的先拿
+        int n = 3; for (auto& l : W.lamps) { const bool wide = l.co <= cos(80 * RAD); const f64 e = 0.2126 * l.p.x + 0.7152 * l.p.y + 0.0722 * l.p.z; LP_.push_back({&l, e, wide ? 47 * RAD : fmax(8 * RAD, acos(l.co) + 1.5 * RAD), fmax(0.03, l.r * 2.2), fmin(120, fmax(6, sqrt(e / 2e-4))), wide, wide ? 6 : 1, -1}); }      // near 同 source.h 的 lampNear：更近的東西算在 open 裡
+        std::vector<Light*> o; for (auto& l : LP_) if (l.l->move.empty()) o.push_back(&l); std::stable_sort(o.begin(), o.end(), [](const Light* a, const Light* b) { return a->e > b->e; }); for (Light* l : o) if (n + l->n <= Q.lamps + 1) { l->layer = n; n += l->n; }      // 會動的燈沒有影子圖；太多盞時，最亮的先拿
         lampT_ = tex(Q.lamp, Q.lamp, F_D24, {.layers = n}); for (int i = 0; i < n; i++) { lampZ_.push_back(layerOf(lampT_, i, true)); to(lampZ_.back()); state(ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); }
     }
     for (size_t i = 0; i < LP_.size(); i++) if (LP_[i].layer >= 0) for (int f = 0; f < LP_[i].n; f++) todo_.push_back({false, (int)i, f, v});
@@ -128,13 +129,13 @@ void Renderer::lampsAt(f64 t) {                                              // 
         auto at = [&](const std::vector<f64>& v, int w, int o) { const f64 p = i * w + o, r = fmin((f64)v.size() - w + o, p + w); return v[(size_t)p] + (v[(size_t)r] - v[(size_t)p]) * a; }; const f64 b = l.k.empty() ? 1 : at(l.k, 1, 0); const bool m = !l.move.empty(); const D3 pos = m ? D3(at(l.move, 6, 0), at(l.move, 6, 1), at(l.move, 6, 2)) : l.at, dir = m ? norm(D3(at(l.move, 6, 3), at(l.move, 6, 4), at(l.move, 6, 5))) : l.dir;
         const size_t o = on_.size(); on_.push_back({&q, pos, q.e * b}); LampRow& r = L_.lamp[o]; put(r.at, pos, l.r); put(r.power, l.p * b, l.ci); put(r.dir, dir, l.co <= -1 ? -1 : l.co); put(r.map, q.layer, l.open.empty() ? q.near : -q.near, q.far, (q.wide ? -1 : 1) / tan(q.half)); if (l.open.size() == 256) memcpy(L_.open[o], l.open.data(), 256);
     }
-    put(L_.n, (f64)on_.size(), Q.lamp, -1, -1);
+    put(L_.n, (f64)on_.size(), Q.lamp, 0, 0); for (auto& r : L_.range) r[0] = -1;
 }
 void Renderer::lampCast() {                                                  // 人物擋住燈光：從燈往人物看，框子剛好包住他們
-    if (!LU_.b || !K) return; f64 b[6]; K->box(XYZ, b); const D3 c((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2); const f64 rad = 0.5 * len(D3(b[1] - b[0], b[3] - b[2], b[5] - b[4])) + 0.05; const Frame keep = D_;
-    struct Top { int i; f64 d, s; }; std::vector<Top> top; for (size_t i = 0; i < on_.size(); i++) { const f64 d = len(c - on_[i].pos), s = on_[i].e / (d * d); if (d > rad * 1.06 && s > 2e-3) top.push_back({(int)i, d, s}); } std::stable_sort(top.begin(), top.end(), [](const Top& x, const Top& y) { return x.s > y.s; }); if (top.size() > 2) top.resize(2);      // 燈在人群中間的那種，框不起來：沒有人影
+    const Whole all(K); if (!LU_.b || !K) return; f64 b[6]; K->box(XYZ, b); const D3 c((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2); const f64 rad = 0.5 * len(D3(b[1] - b[0], b[3] - b[2], b[5] - b[4])) + 0.05; const Frame keep = D_;
+    struct Top { int i; f64 d, s; }; std::vector<Top> top; for (size_t i = 0; i < on_.size(); i++) { const f64 d = len(c - on_[i].pos), s = on_[i].e / (d * d); if (d > rad * 1.06 && s > 2e-3) top.push_back({(int)i, d, s}); } std::stable_sort(top.begin(), top.end(), [](const Top& x, const Top& y) { return x.s > y.s; }); if (top.size() > 3) top.resize(3);      // 燈在人群中間的那種，框不起來：沒有人影
     for (size_t j = 0; j < top.size(); j++) {
-        const Top& x = top[j]; const D3 at = on_[(size_t)x.i].pos, F = norm(c - at), R = sideOf(F), Up = cross(R, F); const f64 half = asin(rad / x.d), near = fmax(0.05, x.d - rad * 1.1), far = x.d + rad * 1.2 + 1; const M4 M = to01(mul(persp(2 * half, 1, near, far), viewOf(at, R, Up, F))); put(L_.cast[j], M); put(L_.range[j], (f64)j, near, far, 1 / tan(half)); L_.n[2 + j] = (f32)x.i;
+        const Top& x = top[j]; const D3 at = on_[(size_t)x.i].pos, F = norm(c - at), R = sideOf(F), Up = cross(R, F); const f64 half = asin(rad / x.d), near = fmax(0.05, x.d - rad * 1.1), far = x.d + rad * 1.2 + 1; const M4 M = to01(mul(persp(2 * half, 1, near, far), viewOf(at, R, Up, F))); put(L_.cast[j], M); put(L_.range[j], x.i, near, far, 1 / tan(half));
         put(D_.castVP, M); put(D_.sun, -F, 0.01); send(); to(lampZ_[j]); state(ST_DEPTH | ST_WRITE | ST_OFFSET); gl_clear(GL_DEPTH_BUFFER_BIT); K->mesh([&](const People::Run& r) { return r.kind < 18 ? castS_ : nullptr; }); if (!K->hairs.empty()) { state(ST_DEPTH | ST_WRITE); K->shade(hairS_, Q.hairS >> 1, 3 * rad / Q.lamp); }
     }
     if (!top.empty()) { D_ = keep; send(); }
@@ -203,9 +204,11 @@ const Tex& Renderer::lensDof(const Tex& src, const Cam& c, f64 ppm) {
 // 玻璃和水：先把不透明的畫面抄一份給它們看，再由會折射的畫到薄玻璃
 void Renderer::glassPass() {
     Bufs& T = T_; if (!T.seen.id) { T.seen = tex(W_, H_, F_RGBA16F, {.linear = true}); T.gz = tex(W_, H_, F_D24); T.gback = tex(W_, H_, F_RGBA16F); T.seenF = fbo({&T.seen}); T.gF2 = fbo({&T.hdr}, &T.gz); T.gbackF = fbo({&T.gback}, &T.gz); }
-    copy(T.hdrF, T.seenF); lit(); bind(tDepth, T.Z); bind(tNr, T.N); bind(tSeen, T.seen); bind(tFog, T.fog); auto draw = [&](u32 g, Prog* p, Prog* q) { if (p) { Kit kit; kit.solid[g] = p; view->draw(kit); } if (q && K && !k.nobody) K->mesh([&](const People::Run& r) { return r.kind == g ? q : nullptr; }); };
+    copy(T.hdrF, T.seenF); lit(); bind(tDepth, T.Z); bind(tNr, T.N); bind(tSeen, T.seen); bind(tFog, T.fog); const size_t N = view->draws.size(); auto draw = [&](u32 g, Prog* p, Prog* q, size_t from = 0, size_t end = ~(size_t)0) { if (p && from < N) { Kit kit; kit.solid[g] = p; view->draw(kit, from, end); } if (q && K && !k.nobody && end > N) K->mesh([&](const People::Run& r) { return r.kind == g ? q : nullptr; }, from < N ? ~(size_t)0 : from - N); };
     if (still_.solid || moving_.solid) { to(T.gbackF); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); draw(19, still_.back, moving_.back); } bind(tBack, T.gback); to(T.gF2); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); draw(19, still_.solid, moving_.solid);
-    state(ST_DEPTH | ST_COLOR | ST_BLEND); blend(GL_ZERO, GL_SRC_COLOR); draw(18, still_.tint, moving_.tint); blend(GL_ONE, GL_ONE); draw(18, still_.add, moving_.add); state(ST_COLOR);
+    // 薄玻璃由遠到近，一塊一塊來：先把後面的畫面乘上它的顏色，再加上它自己的反光。全部乘完才一起加的話，門裡面那一塊的反光沒有穿過門，隔著深色的門看就是一個發亮的盒子
+    const Vec3 eye(D_.cam[0], D_.cam[1], D_.cam[2]); std::vector<std::pair<f32, size_t>> v; for (size_t i = 0; still_.add && i < N; i++) if (const LiveDraw& d = view->draws[i]; d.shape == LS_SOLID && (d.matKind & 31) == 18) v.push_back({-d.d, i}); if (moving_.add && K && !k.nobody) for (size_t i = 0; i < K->parts.size(); i++) for (auto& r : K->parts[i].runs) if (r.kind == 18) { v.push_back({-len(K->now.root[(size_t)K->parts[i].actor].p - eye), N + i}); break; }
+    std::sort(v.begin(), v.end()); state(ST_DEPTH | ST_COLOR | ST_BLEND); for (auto& [d, i] : v) { blend(GL_ZERO, GL_SRC_COLOR); draw(18, still_.tint, moving_.tint, i, i + 1); blend(GL_ONE, GL_ONE); draw(18, still_.add, moving_.add, i, i + 1); } state(ST_COLOR);
 }
 
 // 光照要的貼圖：每一種固定插在一格，所以整格畫面接一次就好
@@ -215,13 +218,23 @@ void Renderer::lit() {
 // 挑出看得到的東西要好幾毫秒：先把範圍放寬一點點，鏡頭只動了這麼一點點之前都不必重挑（站著看的時候只有風在動，一次也不必）
 // 第 i 束頭髮在那一格是不是整束躲在後面。用它那時候的位置去查那時候的深度；從那時到現在它自己走了多遠，也算進去
 bool Renderer::unseen(size_t i, D3 c, const Occ& o) const { if (i >= occ_.locks.size()) return false; const Vec4 q = occ_.locks[i]; static LiveView V; o.put(V); V.slack = (f32)(0.02 + 0.5 * len(c - D3(q.xyz()))); return S_->K[0].hidden(V, q.xyz(), q.w); }
+// 盆栽擋在鏡頭和他的頭、肩膀中間（或鏡頭鑽進去了）：整盆不畫。擋到了才拿掉，讓開一掌寬才放回來，不會一格有一格沒有
+__attribute__((noinline, minsize)) std::vector<u32> Renderer::pots(const Cam& c) const {
+    std::vector<u32> off, cups; if (c.room[3] > 0) { const LiveScene& S = view->S->S; for (auto& [i, pot] : view->S->pots) { const LiveItem& I = S.items[i]; if (len(D3(I.c) - c.pos) > len(c.face - c.pos) + I.r + 0.5) continue; const LiveModel& M = S.models[I.model]; const f64 pad = std::find(off_.begin(), off_.end(), i) != off_.end() ? 0.1 : 0; const f32* m = I.m;
+        auto local = [&](D3 p) { const D3 d = p - D3(m[3], m[7], m[11]); const f64 s = I.s * I.s; return D3((d.x * m[0] + d.y * m[4] + d.z * m[8]) / s - M.c.x, (d.x * m[1] + d.y * m[5] + d.z * m[9]) / s - M.c.y, (d.x * m[2] + d.y * m[6] + d.z * m[10]) / s - M.c.z); }; const D3 a = local(c.pos), H = D3(M.h) * 0.9 + D3(pad, pad, pad) * (1 / I.s);
+        auto hits = [&](D3 q) { const D3 b = local(q); f64 lo = 0, hi = 1; for (int k = 0; k < 3; k++) { const f64 d = b[k] - a[k]; if (fabs(d) < 1e-9) { if (fabs(a[k]) > H[k]) return false; continue; } const f64 u = (-H[k] - a[k]) / d, v = (H[k] - a[k]) / d; lo = fmax(lo, fmin(u, v)); hi = fmin(hi, fmax(u, v)); } return lo < hi; };
+        bool in = true; for (int k = 0; k < 3; k++) in &= fabs(a[k]) < H[k] + 0.25 / I.s; if (in || hits(c.face) || hits(c.face - D3(0, 0.2, 0) + c.R * 0.22) || hits(c.face - D3(0, 0.2, 0) - c.R * 0.22)) cups.push_back(pot); }
+    for (auto& [i, pot] : view->S->pots) if (std::find(cups.begin(), cups.end(), pot) != cups.end()) off.push_back(i); }
+    return off;
+}
 void Renderer::cull(const Cam& c, const M4& V, const M4& P, f64 ppm, bool fine, bool moved, const Occ* o) {
     const f64 more = 1 + 2 * lean_, hold = HOLD * more, turn = TURN * more; M4 wide = P; for (int i : {0, 5}) wide[i] = (f32)(1 / tan(atan(1 / (f64)P[i]) + turn)); const bool has = o; const Held& h = held_;      // 跑不動的時候範圍放得更寬，隔更久才重挑
     // 葉子畫多細：看上一次挑到多少葉子，少就畫細、多就畫粗。畫面小的時候可以再細一點：要算的像素少，而且一片葉子佔的那幾個像素在小畫面上看起來更大片。差一成半以內不動，要動也一格最多 1.5%，看不出在變；剛換鏡頭的那幾格直接換過去。停下來慢慢算的時候：洞裡的也照常畫，每一片葉子、每一根莖都照真的大小
     // 還沒有「上一次」的那一格（剛開場、剛換上細的石頭和樹）：先挑一次來數，再照數到的挑一次，不然這一格的葉子會是最粗的
     LiveQuality q = rougher(Q.cull, lean_); const f64 big = sqrt((f64)W_ * H_ / 921600); const f32 rough = q.leafPx; auto fit = [&](f32 room) { return view->leafFit((f32)(q.leafLow * fmin(1, sqrt(big))), rough, (f32)(q.most * big), room); }; const bool first = !fine && !leaf_; if (fine) { q.veil = 1; q.leafPx = 1; q.leafTri = 4; q.bladePx = 0.4f; q.stemPx = 0.1f; q.stemTol = 0.35f; q.line = 0; } else if (!first) { if (!h.fine) leaf_ = h.on && k.age > 4 ? mclamp(mclamp(leaf_, fit(1.15f), fit(0.87f)), leaf_ * 0.985f, leaf_ * 1.015f) : fit(1); q.leafPx = leaf_; }
-    k.held = h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more) && !(fine && has && occ_.frame > h.seen && k.fine <= 40) && fabsf(q.leafPx / h.leaf - 1) < 0.01f; if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
-    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; auto pick = [&] { view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o); }; pick(); if (first) { q.leafPx = leaf_ = fit(1); pick(); } held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame, has ? occ_.frame : -1, q.leafPx};
+    std::vector<u32> off = pots(c); const bool same = off == off_; off_ = off;
+    k.held = same && h.on && k.hold && len(c.pos - h.pos) < hold && dot(c.F, h.F) > h.cos && dot(c.U, h.U) > h.cos && h.ppm == ppm && h.W == W_ && h.fine == fine && (h.occ || !has) && !(moved && has && k.frame - h.frame > 5 * more) && !(fine && has && occ_.frame > h.seen && k.fine <= 40) && fabsf(q.leafPx / h.leaf - 1) < 0.01f; if (k.held) return;      // 人在動：他原本擋著的地方會露出來，隔幾格重挑一次
+    Plane pl[6]; planes(mul(wide, V), pl); for (int i = 0; i < 5; i++) pl[i].p[3] += hold; auto pick = [&] { view->cull(pl, 5, &c.pos, ppm, q, 1, 0, o, &off_); }; pick(); if (first) { q.leafPx = leaf_ = fit(1); pick(); } held_ = {true, c.pos, c.F, c.U, cos(turn), ppm, W_, has, fine, k.frame, has ? occ_.frame : -1, q.leafPx};
 }
 
 bool Renderer::idle() { if (road_ && !gl_syncDone(road_)) return false; if (road_) gl_deleteSync(road_); road_ = 0; return true; }
@@ -248,7 +261,7 @@ void Renderer::render(const Cam& cam0, f64 t, int outW, int outH, bool fine, boo
         acc_->use().set(uKeep, n / (n + 1.0)).set(uLens, lens ? cam.lens * lensPt(n).r * ppm / cam.focus * 0.5 : 0, cam.focus, H_ * 0.028, 0); full(); k.fine++; see = &T.acc[w]; const f64 u = clamp((k.fine - 8) / 16.0, 0, 1); in = u * u * (3 - 2 * u);
     } else { over(T.hF[o]); bind(tCur, T.hdr); bind(tHist, T.h[1 - o]); bind(tVel, T.V); taa_->use().set(uKeep, k.age ? fmin(0.92, k.age / (k.age + 1.0)) : 0); full(); if (lens) { mark(9); see = &lensDof(T.h[o], cam, ppm); } look_ = see; }
     mark(10); const Tex* src = in > 0 ? see : look_; for (int i = 0; i < T.nb; i++) { over(T.blF[i]); bind(tSrc, *src); down_->use().set(uFirst, i ? 0 : 1).set(uTexel, 0.5 / T.bl[i].w, 0.5 / T.bl[i].h); full(); src = &T.bl[i]; } state(ST_COLOR | ST_BLEND); blend(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); for (int i = T.nb - 2; i >= 0; i--) { to(T.blF[i]); bind(tSrc, T.bl[i + 1]); up_->use().set(uTexel, 1.0 / T.bl[i + 1].w, 1.0 / T.bl[i + 1].h); full(); } state(ST_COLOR);
-    mark(11); toScreen(scr[0], scr[1]); bind(tBloom, T.bl[0]); auto film = [&](const Tex& t, f64 sharp, f64 a) { bind(tHdr, t); post_->use().set(uP0, g[0] * cam.exposure, g[1], g[2], g[3]).set(uP1, g[4], g[5], g[6], g[7]).set(uLift, 0, 0, 0, 1 - a).set(uGain, 1, 1, 1, sharp).set(uOut, outW, outH); full(); };
+    mark(11); toScreen(scr[0], scr[1]); bind(tBloom, T.bl[0]); auto film = [&](const Tex& t, f64 sharp, f64 a) { bind(tHdr, t); post_->use().set(uP0, g[0] * cam.exposure * cam.fade, g[1], g[2], g[3]).set(uP1, g[4], g[5], g[6], g[7]).set(uLift, 0, 0, 0, 1 - a).set(uGain, 1, 1, 1, sharp).set(uOut, outW, outH); full(); };
     if (in < 1) film(*look_, k.sharp, 1); if (in > 0) { if (in < 1) state(ST_COLOR | ST_BLEND); film(*see, 0, in); state(ST_COLOR); } mark(-1);
     prevVP_ = VP0; prevPos_ = cam.pos; prevT_ = t; prevJ_[0] = j[0]; prevJ_[1] = j[1]; k.frame++; k.age++;
 }

@@ -43,7 +43,7 @@ struct LensPt { f64 x, y, r; };
 inline LensPt lensPt(int n) { const f64 a = 0.5 + (n + 1) * 0.7548776662466927, b = 0.5 + (n + 1) * 0.5698402909980532, r = fmin(1, 2 / sqrt(n + 1.0)), d = sqrt((a - floor(a)) * (1 - r * r)), t = 2 * 3.141592653589793 * (b - floor(b)); return {d * cos(t), d * sin(t), r}; }
 
 // 鏡頭。room：繞著誰看——看著哪裡、中間的枝葉讓開多寬（0：不用）；shot：影片的第幾個鏡頭（−1：不是影片的）
-struct Cam { D3 pos, R, U, F; f64 fov = 40, lens = 0, focus = 5, exposure = 1, room[4] = {0, 0, 0, 0}, fov0 = 40; int shot = 0; bool cut = false; };
+struct Cam { D3 pos, R, U, F; f64 fov = 40, lens = 0, focus = 5, exposure = 1, room[4] = {0, 0, 0, 0}, fov0 = 40, fade = 1; int shot = 0; bool cut = false; D3 face; };
 inline Cam lookAt(D3 pos, D3 at, f64 fov, f64 exposure) { Cam c; c.pos = pos; c.F = norm(at - pos); c.R = norm(cross(c.F, D3(0, 1, 0))); c.U = cross(c.R, c.F); c.fov = c.fov0 = fov; c.exposure = exposure; return c; }
 inline Cam turned(D3 pos, const f64 q[4]) { Cam c; c.pos = pos; c.R = qrot(q, D3(1, 0, 0)); c.U = qrot(q, D3(0, 1, 0)); c.F = qrot(q, D3(0, 0, -1)); return c; }      // 鏡頭看 −Z
 
