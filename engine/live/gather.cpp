@@ -207,11 +207,16 @@ static void splitNear(LiveSrc& S, const LiveGather& o, Around& A) {
                 lim[v] = best; }, 256); };
             if (!gaps) { M.solid = was[q].m; M.imp = was[q].imp; M.hid = was[q].hid; ask(0); splitLong(M.solid, lim, M.imp, M.hid, 200000, ask); return M.solid.verts(); }
             // 大平面上兩端都被蓋住的邊：沿路（固定從編號小的那端走，左右兩個三角形才會得到同一個答案，不會裂開）每兩公分半看一次，中間有沒有窄窄的一條露在外面（七到四十公分；石板之間的細縫不算，寬的地方本來就切得到；離眼睛八公尺以上的看不出來，不補）
-            if (!flat[q]) return M.solid.verts(); std::unordered_set<u64> no; auto bare = [&](u32 a, u32 b) {
-                if (a > b) std::swap(a, b); const u64 id = (u64)a << 32 | b; if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; if (no.count(id)) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
+            // 每一趟切之前，要問的邊先平行問好
+            if (!flat[q]) return M.solid.verts(); auto through = [&](u32 a, u32 b) {
+                if (!M.imp.empty() && mmax(M.imp[a], M.imp[b]) < 0.25f) return false; const Vec3 g = M.solid.n[a] + M.solid.n[b];
                 for (auto* t : I) { const Vec3 p = t->xf.pt(M.solid.p[a]), d = t->xf.pt(M.solid.p[b]) - p, z = norm(t->xf.nrm(g)); const f32 l = len(d); if (l < 0.1f) continue; const int N = mmin(64, (int)(l / 0.025f)); const f32 step = l / (f32)N; int r = 0; for (int i = 1; i <= N; i++) { if (i < N && !A.at(p + d * ((f32)i / (f32)N), z, 4).shut()) { r++; continue; } if ((f32)r * step > 0.07f && (f32)r * step < 0.4f) return true; r = 0; } }
-                no.insert(id); return false; };
-            splitLong(M.solid, lim, M.imp, M.hid, 200000, ask, bare); return M.solid.verts(); };
+                return false; };
+            std::unordered_map<u64, u8> known; auto ahead = [&] {
+                std::vector<u64> id; const auto& x = M.solid.idx; for (size_t t = 0; t < x.size(); t += 3) for (size_t e = 0; e < 3; e++) { const u32 a = x[t + e], b = x[t + (e + 1) % 3]; if (lim[a] >= COVER && lim[b] >= COVER && known.try_emplace((u64)mmin(a, b) << 32 | mmax(a, b), (u8)0).second) id.push_back((u64)mmin(a, b) << 32 | mmax(a, b)); }
+                std::vector<u8> r(id.size(), 0); parallelFor(id.size(), [&](size_t e) { r[e] = through((u32)(id[e] >> 32), (u32)id[e]); }, 16); for (size_t e = 0; e < id.size(); e++) known[id[e]] = r[e]; };
+            auto bare = [&](u32 a, u32 b) { const auto e = known.find((u64)mmin(a, b) << 32 | mmax(a, b)); return e != known.end() ? e->second != 0 : through(mmin(a, b), mmax(a, b)); }; ahead();
+            splitLong(M.solid, lim, M.imp, M.hid, 200000, [&](u32 from) { ask(from); ahead(); }, bare); return M.solid.verts(); };
         size_t n = 0; for (size_t q = 0; q < L.size(); q++) n += one(q, false);
         if (n > o.split && k < 2) continue; size_t t = 0; for (size_t q = 0; q < L.size(); q++) one(q, true); for (size_t m : L) t += S.models[m].solid.tris(); if (o.verbose) printf("切細才存得下光：%zu 種東西，最細 %.0f 公分，一共 %zu 個三角形（%.1f 秒）\n", L.size(), lo * 100, t, nowSec() - t0); return;
     }
