@@ -3,6 +3,9 @@
 #include <set>
 
 #include "../engine/live/live.h"
+#include "../engine/live/pack.h"
+#include "../engine/live/plantcodec.h"
+#include "../engine/web/crate.h"
 #include "../engine/web/mat.h"
 #include "test.h"
 using namespace i2m;
@@ -91,4 +94,19 @@ TEST(g_alone, "引擎 單獨一盆、一排一樣的矮花圃不會因為葉子�
     std::vector<Vec3> row; for (int i = 0; i < 12; i++) row.push_back(Vec3(0.8f * (f32)i, 0, 0)); make(bed, bush(1600, Vec3(0.5f, 0.36f, 0.5f), 0.05f, 2), row, 1); liveBuild(bed, Lb);
     const f32 a = seen(pot, Lp), b = seen(bed, Lb); CHECK(a > 0.99f && b > 0.95f, "看得到的葉子剩幾成光：單獨一盆 %.2f、一排十二棵的花圃 %.2f", a, b);
     LiveGrid& g = bed.grid[0]; g.x = g.z = -10; g.step = 0.5f; g.nx = g.nz = 61; g.ny = 2; liveBuild(bed, Ln); CHECK(*std::min_element(Ln.field.v.begin(), Ln.field.v.end()) == 255, "光點半公尺一個的地方，光點自己就看得出裡面暗，不該再乘");
+}
+TEST(g_lone, "引擎 沒有人物的場景，全場景的葉子也會一起算遮蔽；第一眼的那一份不等它") {
+    // 照網頁收包的順序走一遍。以前「最後一次」和「有人物」共用一個記號：院子裡的桌子、後院的水池都有樹，沒有人，永遠不會算
+    LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; Rng r(5); for (int i = 0; i < 6000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); M.f.leaf.push_back(leaf(p + Vec3(0, 1, 0), 0.1f)); }
+    LiveHead H; H.mats.assign(48, 0.5f); H.mats[20] = 4; H.mats[44] = 1; H.castMat = 1; { LiveHead::M q; q.kinds = {4}; q.limbs = {Vec4()}; q.mat = 0; q.lit = false; H.models.push_back(q); } M.kinds = {4}; M.limbs = {Vec4()}; S.mats = H.mats; for (int i = 0; i < 7; i++) { LiveSrcItem t; t.xf = at(Vec3(1.6f * (f32)(i - 3), 0, 0)); S.items.push_back(t); }
+    for (int k = 0; k < 2; k++) { LiveGrid& g = S.grid[k]; g.nx = g.nz = 5; g.ny = 3; g.step = k ? 6.0f : 0.5f; g.x = k ? -12.0f : 9.0f; g.z = k ? -12.0f : 9.0f; g.a = 0.2f; g.b = 1.6f; g.c = 0.1f; const size_t N = (size_t)(g.nx * g.ny * g.nz); g.floor.assign((size_t)(g.nx * g.nz), 0); g.sh.assign(N * 12, 0.3f); g.sky.assign(N, 1); }
+    struct P { u32 kind, index; std::string d; }; const std::string plant = encodePlant(M.f, M.limbs, PlantOpt()); auto run = [&](bool folk) { std::vector<P> Q{{PK_HEAD, 0, packHead(H)}, {PK_GRID, 0, packGrid(S.grid[0])}, {PK_GRID, 1, packGrid(S.grid[1])}, {PK_ITEMS, 0, packItems(S)}, {PK_PLANT, 0, plant}, {PK_WALK, 0, ""}, {PK_PLANT, 0, plant}}; if (folk) Q.push_back({PK_PART, 0, ""});
+        std::vector<u32> kinds, o; for (auto& q : Q) kinds.push_back(q.kind); Crater C; for (u32 i = 0; i < Q.size(); i++) { const u32 way = wayOf(kinds, 5, i); if (!(way & WAY_HAND) && !C.take(Q[i].kind, Q[i].index, Q[i].d.data(), Q[i].d.size())) return std::vector<u32>{i, 0, 0, 0, 0}; if (!(way & WAY_BUILD)) continue; C.build(way); const Crate& c = *(const Crate*)C.out.data(); const u8* v = c.get<u8>(CR_LEAFY); u8 least = 255; for (u32 k = 0; k < c.bytes[CR_LEAFY]; k++) least = mmin(least, v[k]); o.push_back(c.bytes[CR_LEAFY]); o.push_back(least); }
+        return o; };
+    for (bool folk : {false, true}) { const std::vector<u32> o = run(folk); CHECK(o.size() == 4 && o[0] == 1 && o[2] > 1000 && o[3] < 200, "%s人物的場景，排了 %zu 次：第一眼 %u 格，最後 %u 格、最暗 %u", folk ? "有" : "沒有", o.size() / 2, o[0], o.size() > 2 ? o[2] : 0, o.size() > 3 ? o[3] : 255); }
+}
+TEST(g_long, "引擎 一長排的樹：遮蔽的格子一邊不超過 256 格（顯示卡只保證這麼多）；長到一格比一叢還大就不算，不會整排一起變暗") {
+    Foliage f; Rng r(4); for (int i = 0; i < 3000; i++) { Vec3 p; do p = Vec3(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)); while (len2(p) > 1); f.leaf.push_back(leaf(p * 1.2f + Vec3(0, 1.2f, 0), 0.12f)); }
+    for (int n : {120, 700}) { LiveSrc S; S.models.resize(1); LiveSrcModel& M = S.models[0]; M.f = f; M.kinds = {0}; M.limbs = {Vec4()}; S.mats.assign(48, 0); for (int i = 0; i < n; i++) { LiveSrcItem t; t.xf = at(Vec3(1.7f * (f32)i, 0, 0)); S.items.push_back(t); } LiveScene L; liveBuild(S, L); const LeafField& F = L.field;
+        CHECK(mmax(F.n[0], mmax(F.n[1], F.n[2])) <= 256 && (n < 500 ? F.v.size() > 1000 : F.v == std::vector<u8>{255}), "%.0f 公尺長：%d×%d×%d 格，一格 %.2f 公尺", 1.7f * (f32)n, F.n[0], F.n[1], F.n[2], F.cell); }
 }

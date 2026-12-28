@@ -24,7 +24,7 @@ async function start(mod, sock = null) {
 function packer(X) {
   return {
     take(kind, index, b) { let ok = 0; try { const p = X.alloc(b.byteLength); if (p) { new Uint8Array(X.memory.buffer).set(new Uint8Array(b), p); ok = X.pk_take(kind, index, p, b.byteLength); X.release(p); } } catch (e) { console.error(e); } if (!ok) throw new Error(`第 ${kind}-${index} 包解不開`); return 1; },
-    build(fence) { try { const p = X.pk_build(fence); return X.memory.buffer.slice(p, p + X.pk_size()); } catch (e) { console.error(e); throw new Error("這個場景太大，瀏覽器的記憶體放不下，或是內容壞了"); } },
+    build(way) { try { const p = X.pk_build(way); return X.memory.buffer.slice(p, p + X.pk_size()); } catch (e) { console.error(e); throw new Error("這個場景太大，瀏覽器的記憶體放不下，或是內容壞了"); } },
   };
 }
 async function backstage(mod) {                                               // 開不了背景執行緒（有些內嵌的頁面不准）就在原地做，只是解開的時候畫面會頓
@@ -33,7 +33,7 @@ async function backstage(mod) {                                               //
     const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" })), w = new Worker(url), wait = new Map(); let n = 0, dead = null; const fail = (m) => { dead = m; for (const q of wait.values()) q[1](new Error(m)); wait.clear(); };
     w.onmessage = ({ data: [id, r, e] }) => { const q = wait.get(id); wait.delete(id); if (r === null) q[1](new Error(e)); else q[0](r); }; w.onerror = (e) => fail("背景執行緒：" + (e.message || "開不起來"));
     const ask = (m, move = []) => new Promise((ok, no) => { if (dead) return no(new Error(dead)); wait.set(++n, [ok, no]); w.postMessage([n, ...m], move); });
-    await ask(["open", mod]); URL.revokeObjectURL(url); return { take: (k, i, b) => ask(["take", k, i, b], [b]), build: (fence) => ask(["build", fence]), end: () => w.terminate() };
+    await ask(["open", mod]); URL.revokeObjectURL(url); return { take: (k, i, b) => ask(["take", k, i, b], [b]), build: (way) => ask(["build", way]), end: () => w.terminate() };
   } catch (e) { console.warn(e); return { ...packer(await start(mod)), end() {} }; }
 }
 
@@ -53,6 +53,6 @@ export async function boot(canvas, { files, from = fromWeb("data/"), quality = "
   // 開場的步驟在引擎裡（main.cpp 的 opening、casting、finer）：它做一點，說接下來要等什麼
   const ways = [[1, (f) => breath().then(f)], [2, requestAnimationFrame.bind(window)], [4, (f) => setTimeout(f, 8)]], work = (k) => { if (E.broken) return; let w = 0; try { w = X.work(k); } catch (e) { return bad(e); } if (!P.up) { if (P.doing) on(DOING[P.doing], P.part); } else if (up) { up(); up = null; } if (P.done) whole(E); for (const [b, go] of ways) if (w & b && !(busy & b)) { busy |= b; go(() => { busy &= ~b; work(b); }); } };
   work(0); (async () => {                                                      // 交給背景執行緒的不等它回話，一包接一包：這邊正忙著上傳的時候，那邊也不會停下來
-    const W = await back; try { for (let i = 0; i < T.length && !over; i++) { const [kind, index] = T[i], b = await need(i), way = X.route(i); if (way & 1) { if (!X.piece(kind, put(b), b.byteLength)) throw new Error(`第 ${kind}-${index} 包解不開`); } else Promise.resolve(W.take(kind, index, b)).catch(bad); if (way & 2) X.crate(put(await W.build(way & 4))); work(0); } if (!over) { X.all(); work(0); } } finally { W.end(); }      // 出了錯也要把背景執行緒收掉
+    const W = await back; try { for (let i = 0; i < T.length && !over; i++) { const [kind, index] = T[i], b = await need(i), way = X.route(i); if (way & 1) { if (!X.piece(kind, put(b), b.byteLength)) throw new Error(`第 ${kind}-${index} 包解不開`); } else Promise.resolve(W.take(kind, index, b)).catch(bad); if (way & 2) X.crate(put(await W.build(way))); work(0); } if (!over) { X.all(); work(0); } } finally { W.end(); }      // 出了錯也要把背景執行緒收掉
   })().catch(bad); await seen; return E;
 }

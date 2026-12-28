@@ -168,7 +168,8 @@ static Vec3 move(const LiveItem& t, Vec3 b) { const f32* m = t.m; return Vec3(m[
 static void leafField(const LiveSrc& src, LiveScene& S) {
     Box3 bb; std::vector<Box3> mb(src.models.size()); std::vector<f32> big(src.models.size(), 0); for (size_t m = 0; m < mb.size(); m++) for (auto& l : src.models[m].f.leaf) mb[m].add(l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0)));
     for (auto& t : S.items) if (!src.models[t.model].f.leaf.empty()) { big[t.model] = mmax(big[t.model], t.s); const Box3& b = mb[t.model]; for (int i = 0; i < 8; i++) bb.add(move(t, Vec3(i & 1 ? b.hi.x : b.lo.x, i & 2 ? b.hi.y : b.lo.y, i & 4 ? b.hi.z : b.lo.z))); }
-    if (bb.lo.x > bb.hi.x) return; const f32 far = 1.5f, dark = 0.02f; const Vec3 room = bb.hi - bb.lo + Vec3(2 * far + 0.2f); const f32 vol = room.x * room.y * room.z, cell = mmax(0.2f, mmax(cbrtf(vol / 1e6f), mmin(0.5f, cbrtf(vol / 3e5f))));      // 半公尺一格；場景小就細一點（矮花圃的外層和裡面才分得開），大場景粗一點
+    if (bb.lo.x > bb.hi.x) return; const f32 far = 1.5f, dark = 0.02f; const Vec3 room = bb.hi - bb.lo + Vec3(2 * far + 0.2f); const f32 vol = room.x * room.y * room.z, cell = mmax(mmax(0.2f, mmax(room.x, mmax(room.y, room.z)) / 254), mmax(cbrtf(vol / 1e6f), mmin(0.5f, cbrtf(vol / 3e5f))));      // 半公尺一格；場景小就細一點（矮花圃的外層和裡面才分得開），大場景粗一點。顯示卡的 3D 貼圖只保證一邊 256 格
+    if (cell > far) return;                                                   // 幾百公尺長：一格比「周圍一公尺半」還大，分不出一叢裡面哪裡暗，算了只會整排一起變暗
     std::vector<std::vector<Vec4>> blob(src.models.size()); size_t all = 0;
     for (size_t m = 0; m < blob.size(); m++) {                                // 同一種的葉子先併成半格一團：幾萬片只剩幾百團，每一棵照著擺
         const auto& L = src.models[m].f.leaf; if (L.empty() || !(big[m] > 0)) continue; const f32 k = big[m] * 2 / cell; std::vector<std::pair<u64, u32>> o; o.reserve(L.size()); auto g = [&](f32 x) { return (u64)((i64)floorf(x * k) + (1 << 20)) & 0x1fffff; };
