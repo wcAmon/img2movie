@@ -65,7 +65,7 @@ void CastPart::ready() {
     tri.clear(); g0.clear(); if (!moving) return; for (size_t k = 0; k < mesh.idx.size(); k += 3) if (mesh.idx[k] < moving || mesh.idx[k + 1] < moving || mesh.idx[k + 2] < moving) tri.insert(tri.end(), &mesh.idx[k], &mesh.idx[k] + 3);
     if (!cloth) { g0.resize(moving); faceSum(tri, mesh.p.data(), moving, mesh.p, g0.data()); }
 }
-void LiveCast::eval(f32 t, CastFrame& o) const {
+void LiveCast::stand(f32 t, CastFrame& o) const {
     const f32 x = mclamp(t * fps, 0.0f, (f32)mmax(0, frames - 1)); const int i = mmax(0, mmin((int)x, frames - 2)), j = mmin(i + 1, frames - 1); const f32 f = x - (f32)i; const size_t B = bones.size();
     o.bone.resize(B); std::vector<Xf> W(B);                                   // W：x → p + 轉 x × s
     for (size_t b = 0; b < B; b++) {
@@ -73,6 +73,9 @@ void LiveCast::eval(f32 t, CastFrame& o) const {
         Xf w; if (k.parent >= 0) { const Xf& p = W[(size_t)k.parent]; w.q = norm(p.q * q); w.s = p.s * k.s; w.p = p.pt(at); } else { w.q = q; w.s = k.s; w.p = at; } w.p -= rot(w.q, k.c) * w.s; W[b] = w; o.bone[b] = mat34(w);
     }
     o.root.resize(actors.size()); for (size_t a = 0; a < actors.size(); a++) { const Xf &u = path[(size_t)i * actors.size() + a], &v = path[(size_t)j * actors.size() + a]; o.root[a] = Xf(lerp(u.p, v.p, f), nlerp(u.q, v.q, f)); }
+}
+void LiveCast::eval(f32 t, CastFrame& o) const {
+    stand(t, o); const f32 x = mclamp(t * fps, 0.0f, (f32)mmax(0, frames - 1)); const int i = mmax(0, mmin((int)x, frames - 2)), j = mmin(i + 1, frames - 1); const f32 f = x - (f32)i;
     size_t nv = 0, ng = 0; for (auto& p : parts) nv += p.moving; for (auto& h : hairs) ng += h.rest.size(); o.p.resize(nv); o.n.resize(nv); o.guide.resize(ng); nv = ng = 0;
     auto bend = [&](const Vec3* rest, const f32* D, size_t n, u32 c0, u32 K, Vec3* out) { memcpy((void*)out, rest, n * sizeof(Vec3)); f32* w = &out[0].x; const size_t m = n * 3; for (u32 k = 0; k < K; k++, D += m) { const f32 a = mlerp(coef[(size_t)i * comps + c0 + k], coef[(size_t)j * comps + c0 + k], f); if (a > 1e-4f || a < -1e-4f) for (size_t v = 0; v < m; v++) w[v] += a * D[v]; } };
     for (auto& p : parts) {

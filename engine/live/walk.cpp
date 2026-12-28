@@ -28,9 +28,9 @@ bool WalkMap::floor(Vec3 p, f32 up, f32 down, f32* y) const {
     const f32 u = (p.x - x) / step, v = (p.z - z) / step; const int i = (int)floorf(u), k = (int)floorf(v); f32 s = 0, w = 0; for (int q = 0; q < 4; q++) { const f32 e = level(i + (q & 1), k + (q >> 1), p.y, up, down); if (e > 1e8f) continue; const f32 a = (q & 1 ? u - (f32)i : 1 - u + (f32)i) * (q >> 1 ? v - (f32)k : 1 - v + (f32)k) + 1e-4f; s += e * a; w += a; } if (w <= 0) return false; *y = s / w; return true;
 }
 Vec3 WalkMap::move(Vec3 p, f32 dx, f32 dz) const {
-    if (empty()) return p + Vec3(dx, 0, dz); const f32 L = sqrtf(dx * dx + dz * dz), R = step * 0.9f; const int N = mclamp((int)ceilf(L / (step * 0.45f)), 1, 256);
+    if (empty()) return p + Vec3(dx, 0, dz); const f32 L = sqrtf(dx * dx + dz * dz), R = step * 0.45f; const int N = mclamp((int)ceilf(L / (step * 0.45f)), 1, 256);
     for (int s = 0; s < N; s++) {
-        Vec3 q = p + Vec3(dx / (f32)N, 0, dz / (f32)N); for (int it = 0; it < 3; it++) {      // 走不到的格子是一塊塊方磚，身體是一個小圓：重疊多少就推開多少，自然會沿著牆滑
+        Vec3 q = p + Vec3(dx / (f32)N, 0, dz / (f32)N); for (int it = 0; it < 3; it++) {      // 走不到的格子是一塊塊方磚，身體是一個小圓：重疊多少就推開多少，自然會沿著牆滑。身體多寬畫格子的時候已經算過了，這個圓不能比一格寬，不然只有一格寬的門（風車的門開著只有七十公分）進不去
             const int ci = (int)floorf((q.x - x) / step + 0.5f), ck = (int)floorf((q.z - z) / step + 0.5f); f32 deep = 0; Vec3 out; for (int k = ck - 2; k <= ck + 2; k++) for (int i = ci - 2; i <= ci + 2; i++) {
                 if (level(i, k, p.y, UP, DOWN) < 1e8f) continue; const f32 bx = x + (f32)i * step, bz = z + (f32)k * step, hs = step * 0.5f; const f32 nxp = mclamp(q.x, bx - hs, bx + hs), nzp = mclamp(q.z, bz - hs, bz + hs); f32 ex = q.x - nxp, ez = q.z - nzp, d = sqrtf(ex * ex + ez * ez), in;
                 if (d > 1e-6f) { in = R - d; ex /= d; ez /= d; } else { const f32 ax = hs - fabsf(q.x - bx), az = hs - fabsf(q.z - bz); if (ax < az) { ex = q.x < bx ? -1.0f : 1.0f; ez = 0; in = ax + R; } else { ez = q.z < bz ? -1.0f : 1.0f; ex = 0; in = az + R; } } if (in > deep) { deep = in; out = Vec3(ex, 0, ez); } }

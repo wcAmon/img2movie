@@ -83,10 +83,10 @@ void People::run(const Part& p, const Run& r, Prog* q) { const Xf& w = now.root[
 void People::ribbon(Prog* p, const Hair& h, const Lock& l, int n, int step) { p->set(uH2, step, l.at, l.from, l.max); gl_drawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((h.segs + step - 1) / step + 1) * 2, n); gCalls++; }
 static void bare() { static u32 none = gl_createVertexArray(); bindArray(none); }      // 沒有頂點資料：每一點都從貼圖拿
 void People::strands(Prog* p) {
-    bare(); bind(tStrand, strand_); bind(tLit, lit_); bind(tPts, pts_[cur_]); p->use(); for (auto& h : hairs) { bool on = false; for (const Lock& l : h.locks) if (l.seen) { if (!on) { hair(p, h); p->set(uH3, h.w, h.taper, h.mat, h.mat2).set(uLitAt, h.lit); on = true; } bind(tPts0, pts_[l.was ? prev_ : cur_]); ribbon(p, h, l, l.n, h.step); } }      // 剛看得到的：上一格沒有算，當作沒動
+    bare(); bind(tStrand, strand_); bind(tLit, lit_); bind(tPts, pts_[cur_]); p->use(); for (auto& h : hairs) { bool on = gone >> (h.actor & 63) & 1; if (on) continue; for (const Lock& l : h.locks) if (l.seen) { if (!on) { hair(p, h); p->set(uH3, h.w, h.taper, h.mat, h.mat2).set(uLitAt, h.lit); on = true; } bind(tPts0, pts_[l.was ? prev_ : cur_]); ribbon(p, h, l, l.n, h.step); } }      // 剛看得到的：上一格沒有算，當作沒動
 }
 void People::shade(Prog* p, int most, f64 minW, f64 wide) {
-    bare(); bind(tPts, pts_[cur_]); bind(tStrand, strand_); p->use(); for (auto& h : hairs) { const int n = mmin(h.n, (int)ceil(most * h.max / h.all)); hair(p, h); p->set(uH3, fmax(minW, h.w * h.n / n), h.taper, wide, 0); for (const Lock& l : h.locks) ribbon(p, h, l, part(h, l, n), stepOf(h, 0.04)); }
+    bare(); bind(tPts, pts_[cur_]); bind(tStrand, strand_); p->use(); for (auto& h : hairs) { if (gone >> (h.actor & 63) & 1) continue; const int n = mmin(h.n, (int)ceil(most * h.max / h.all)); hair(p, h); p->set(uH3, fmax(minW, h.w * h.n / n), h.taper, wide, 0); for (const Lock& l : h.locks) ribbon(p, h, l, part(h, l, n), stepOf(h, 0.04)); }
 }
 void People::body(Prog* p, int actor) { begin(); for (auto& q : parts) if (!q.cloth && q.actor == actor) for (auto& r : q.runs) run(q, r, p); }
 void People::every(Prog* p, const Hair& h) { bare(); bind(tPts, pts_[cur_]); bind(tStrand, strand_); hair(&p->use(), h); p->set(uH3, h.wide, h.taper, h.mat, h.mat2); Lock l; l.at = 0; l.max = h.max; ribbon(p, h, l, h.max, 1); }

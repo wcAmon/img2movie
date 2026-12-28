@@ -68,6 +68,7 @@ struct LiveCast {
     void solve();                                                             // track、curve → turn、slide、coef
     f32 seconds() const { return frames > 1 ? (frames - 1) / fps : 0; }
     void eval(f32 t, CastFrame& o) const;
+    void stand(f32 t, CastFrame& o) const;                                    // 只算骨頭和站在哪裡（eval 的前半，省掉會變形的表面和頭髮）：鏡頭和走路要知道東西在哪，不必等畫圖的那一份
     CastCam camera(f32 t, int* shot = nullptr) const;                         // 換鏡頭的地方不內插
     bool takeTime(const void* d, size_t n);                                   // 收下時間軸那一包；比它先到的表面和頭髮留著
     bool linked(const std::vector<f32>& mats, u32 castMat) const;             // 全部收齊之後、播放之前看一次：骨頭、角色、曲線、材質的編號都有這個東西

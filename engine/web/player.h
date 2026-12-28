@@ -4,6 +4,7 @@
 #include "../live/walk.h"
 #include "crate.h"
 #include "pace.h"
+#include "things.h"
 
 namespace i2m {
 
@@ -29,19 +30,17 @@ Cam along(const std::vector<Key>& K, f64 t);                                  //
 Cam filmCamera(const LiveCast& C, f64 t);                                     // 影片在第 t 秒的鏡頭
 f64 mmOf(f64 fov); f64 fovOf(f64 mm); f64 lensOf(f64 mm, f64 stop); f64 stopOf(const Cam& c);      // 焦距（底片高 24 公釐）、光圈值 ↔ 視角、光圈半徑（公尺；0＝全部清楚）
 
-// 人、馬、車擋不擋得住鏡頭：每根骨頭帶著的那一塊（靜止座標）分成 4 × 4 × 4 小格，has 記哪幾格裡有表面——傘底下、車窗這種空的地方看得過去。布不算，它自己飄
-struct Lump { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; u64 has = 0; i32 actor = -1; };
-std::vector<Lump> lumpsOf(const LiveCast& C);
 struct Player {
     // 場景給的
     struct Body { int i; bool horse; }; struct Shot { f64 from, to; };
     Land* land = nullptr; WalkMap map; const LiveCast *film = nullptr, *cast = nullptr; const CastFrame* now = nullptr; Cam first;      // film：影片的鏡頭（還沒到就一直是 first）；cast、now：人物這一刻在哪
     f64 seconds = 1, fps = 24, asp = 16 / 9.0, t0 = 0, rest = 600; bool touch = false; std::vector<Shot> shots; std::vector<Body> people;      // rest：幾秒沒有人碰就自己暫停（0：不停）
+    std::vector<u8> make; CastFrame pose;                                     // make：每個角色是人、馬還是東西（Make）；pose：這一刻的骨頭，自己算的。now 指著它就每一格自己更新（檢查用的程式可以指到別的地方）
 
     // 現在的樣子
     struct Dials { f64 mm = 0, stop = -1, focus = 0, ev = 0; }; static Dials loose() { Dials d; d.mm = 28; d.stop = 0; return d; }      // 自己轉的旋鈕。看影片的時候：mm 0、stop −1、focus 0 是「照影片」
     int mode = GO_FILM, who = 0, speed = 0, sheet = 0, say = 0; f64 t = 0; bool play = true, back = false, touched = false, cut = true, fine = false, shown = true, dirty = false; Dials own, free = loose(); std::vector<Key> track;      // sheet：開著哪個面板（1 鏡頭設定、2 存好的）；touched：有人動過
-    Me me; Cam seen; bool has = false; Panel panel;                           // seen：這一格的鏡頭
+    Me me; Cam seen; bool has = false; Panel panel; u64 inside = 0;           // seen：這一格的鏡頭；inside：鏡頭正穿過誰（第幾個角色就是第幾位）：這一格不畫他，才不會看到破碎的裡面
 
     // 手
     void go(int m, bool hint = true); void look(f64 dx, f64 dy, f64 k); void closer(f64 k); void toggle(); void seek(f64 x); void step(int n); void nextSpeed(); void turnBack(); void pick(int i); void dial(int which, f64 v); void reset(); void open(int which); void tell(int what);
@@ -57,14 +56,19 @@ struct Player {
     bool ask(f64* u, f64* v, int* who); void far(int who, f64 z);              // 想知道畫面上某一點有多遠；有答案了（z < 0：天空）
     Cam camera(f64 dt);
 private:
-    struct Target { D3 at, foot, head; f64 yaw = 0; bool on = false; }; struct Finger { int id; f64 x, y, far, at; size_t n; bool mouse; };
+    struct Target { D3 at, foot, head, v; f64 yaw = 0, snug = 1.35, least = 0.6, face = 1; bool on = false; }; struct Finger { int id; f64 x, y, far, at; size_t n; bool mouse; };
     bool litOn_ = false, stay_ = false; u32 keys_ = 0; f64 iw_ = 1280, ih_ = 720, bar_ = 800, sx_ = 0, sy_ = 0, ox_ = 0, oy_ = 0, wide_ = 0; int stickId_ = -1; std::vector<Finger> fingers_; int drag_ = -1;
     f64 at_ = 0, last_ = 0, woke_ = 0, told_ = 0, asked_ = 0; int shot_ = -2; bool rested_ = false, tapAsk_ = false, afAsk_ = false; f64 tapU_ = 0, tapV_ = 0, tapX_ = 0, tapY_ = 0; Cam drawn_; f64 drawnT_ = 0; bool hasDrawn_ = false; u32 more_ = PT_KNOBS | PT_QUIET | PT_CLOCK | PT_PIN;
-    f64 aside_ = 0;                                                           // 繞著人看、跟著人走：要去的角度是牆，現在讓開多少（弧度）
-    struct Near { D3 at, ax[3], lo; f64 w[3]; u64 has; f64 r; }; std::vector<Lump> lump_; std::vector<Near> near_; const LiveCast* lumped_ = nullptr; bool folk_ = false, mine_ = false; f64 hid_ = 0;      // near_：這一刻在他附近的別人、馬、車；folk_：挑角度的時候也不能被他們擋住；mine_：角度是自己拖的，不要再幫忙換；hid_：被擋住幾秒了
-    void crowd(const Target& g); bool masked(const Target& g, D3 p) const;
+    // 繞著人看、跟著人走（怎麼讓開牆，看 player.cpp 的 perch）
+    f64 aside_ = 0, gap_ = 0, lift_ = 0, wasTurn_ = 0, wasT_ = 0; D3 wasFoot_, pace_; int wasWho_ = -1;      // aside_：自己換角度，還有幾度沒轉到；gap_：這個角度怎麼都看不到，先看旁邊那個；lift_：現在讓了多少；was…：上一格的角度、時間、他在哪裡、看的是誰
+    struct Near { D3 at, ax[3], lo; f64 w[3]; u64 has; f64 r; D3 mid; int actor; }; std::vector<Lump> lump_; std::vector<Near> near_, own_; const LiveCast* lumped_ = nullptr; std::vector<f64> bulk_; bool mine_ = false; f64 hid_ = 0, poseT_ = -1e30; const LiveCast* posed_ = nullptr;      // near_：這一刻在他附近的別人、馬、車；own_：他自己；mine_：角度是自己拖的，不要再幫忙換；hid_：被擋住幾秒了
+    void lumps(); void crowd(const Target& g); bool masked(const Target& g, D3 p, bool all) const; static bool touches(const std::vector<Near>& v, D3 p, f64 r); D3 perch(const Target& g, f64 a, f64 q, D3* aim) const; bool shows(const Target& g, D3 p) const; f64 need(const Target& g, f64 a) const; f64 asked(const Target& g, int i, int later) const; f64 ease(const Target& g, f64 a) const; f64 hole(const Target& g, f64 a) const; void sight(const Target& g); void settle(); u8 kind(int i) const { return (size_t)i < make.size() ? make[(size_t)i] : (u8)MK_HUMAN; } f64 choose(const Target& g) const; f64 jammed(D3 p, D3 aim) const; f64 way() const { return mode == GO_FOLLOW ? me.head : 0; }
+    mutable f32 memo_[3][72]; D3 seenAt_, seenHead_, seenV_; f64 seenDist_ = -1, seenTilt_ = 0, seenT_ = 0; int seenWho_ = -1; size_t seenLand_ = 0;      // memo_：每五度要讓多少（−1：還沒量）；seen…：是照什麼量的
+    // 走路：門、車、人擋在前面
+    struct Was { int actor, bone; Spot mid; }; std::vector<Block> block_; std::vector<Was> was_; u64 let_ = 0; f64 push_ = 0, going_ = 1, met_ = 0, walkT_ = 0, again_ = 0; int bump_ = 0, side_ = 0; bool soft_ = false; bool haven_ = false, tried_ = false; D3 to_;      // block_：身邊擋路的；was_：上一格在哪裡；let_：正穿過誰（不擋，離開了才又擋）；push_：走不動幾秒了；going_：最近走成幾成；bump_、soft_、met_：剛剛碰到誰、是不是人、還記著多久；side_：正往哪一邊繞開；tried_：想過是不是被關住了；to_：最近的空位；again_：找不到的話，幾點再找一次
+    void fresh(); void stroll(f64 dt); D3 paced(D3 p, f64 x, f64 z) const; const Block* stuck(D3 p, u64 let, f64* deep, Spot* out) const; bool haven(D3* to) const; bool beyond(f64 x, f64 z) const; bool caged() const; u64 within(D3 p) const; static Near block(const Lump& q, const Mat34& M);
     f64 calm_ = 0;
-    Target target() const; Target where(int i, D3* head) const; f64 lit(const Cam& c) const; f64 eyes(const Cam& c) const; void adapt(); f64 fit(f64 fov, f64 want) const; D3 spot(const Target& g, f64 turn, f64 x) const; bool sees(const Target& g, D3 p) const; f64 reach(const Target& g, f64 turn, f64 least) const; f64 dodge(const Target& g, f64 x) const; D3 aimed(f64 yaw, f64 pitch) const; Dials& dials() { return mode == GO_FILM ? own : free; } void span(f64* a, f64* b) const;
+    Target target() const; Target where(int i, D3* head) const; f64 lit(const Cam& c) const; f64 eyes(const Cam& c) const; void adapt(); f64 fit(f64 fov, f64 want) const; D3 aimed(f64 yaw, f64 pitch) const; Dials& dials() { return mode == GO_FILM ? own : free; } void span(f64* a, f64* b) const;
     void push(f64 x, f64 y); void tap(f64 x, f64 y, bool finger, f64 u, f64 v); void move(f64 dt); void pass(f64 dt); void focusing(f64 dt); void size(f64 a); f64 most() const { return touch ? 1.3e6 : 3.7e6; }
 };
 
