@@ -50,7 +50,8 @@ vec3 march(vec3 P, vec3 D, float rnd) {                                      // 
     for (int i = 0; i < STEPS; i++) {
         float u = (float(i) + 0.3 + 0.7 * rnd) / float(STEPS), t = far * u * u; q = a + b * t; vec2 s = q.xy / q.w * 0.5 + 0.5; if (any(lessThan(s, vec2(0.0))) || any(greaterThanEqual(s, vec2(1.0)))) break;
         float dz = q.w - linZ(texelFetch(tDepth, ivec2(s * uRes.xy), 0).r); if (dz > 0.0 && dz < 0.03 + 0.015 * q.w + (abs(b.w) + 0.3) * (t - t0)) {
-            for (int j = 0; j < 5; j++) { float m = 0.5 * (t0 + t); q = a + b * m; s = q.xy / q.w * 0.5 + 0.5; if (q.w > linZ(texelFetch(tDepth, ivec2(s * uRes.xy), 0).r)) t = m; else t0 = m; }
+            float t1 = t; for (int j = 0; j < 5; j++) { float m = 0.5 * (t0 + t), d; q = a + b * m; s = q.xy / q.w * 0.5 + 0.5; d = q.w - linZ(texelFetch(tDepth, ivec2(s * uRes.xy), 0).r); if (d > 0.0) { t = m; dz = d; } else t0 = m; }
+            if (dz > 0.04 + 0.008 * q.w + 2.0 * abs(b.w) * (t - t0)) { t0 = t1; continue; }      // 往回細找，一進到它的輪廓就已經在它後面一大截：反射的線只是從後面經過，沒有打到（售票亭側面的玻璃上會有一抹白色，是窗口那塊牌子）
             vec2 e = min(s, 1.0 - s); return vec3(s, dot(octDec(texelFetch(tNr, ivec2(s * uRes.xy), 0).xy * 2.0 - 1.0), D) > 0.15 ? 0.0 : smoothstep(0.0, 0.07, min(e.x, e.y))); }      // 打到的那一面背對我們：畫面上看到的不是它
         t0 = t;
     }
