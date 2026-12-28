@@ -11,7 +11,8 @@ enum Make : u8 { MK_NONE, MK_HUMAN, MK_HORSE, MK_THING };                     //
 
 // 每根骨頭帶著的那一塊（靜止座標）分成 4 × 4 × 4 小格，has 記哪幾格裡有表面——傘底下、車窗這種空的地方過得去。布不算，它自己飄
 struct Lump { Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}; u64 has = 0; i32 actor = -1; };
-std::vector<Lump> lumpsOf(const LiveCast& C);
+struct Lumper { std::vector<Lump> out; size_t at = 0; bool step(const LiveCast& C); };      // 一次量一塊表面，量完回 true（三十幾毫秒的事，開場的時候在背後分著做）
+inline std::vector<Lump> lumpsOf(const LiveCast& C) { Lumper l; while (!l.step(C)) {} return l.out; }
 
 // 從上往下看，一樣東西佔的那一塊：凸多邊形（只有一個點就是圓的中心），再往外長 w 公尺——已經含了走路的人自己多胖
 struct Spot { f64 x = 0, z = 0; };

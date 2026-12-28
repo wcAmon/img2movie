@@ -37,12 +37,13 @@ f64 Player::lit(const Cam& c) const {                                       // �
 // ── 繞著人看、跟著人走 ──
 // 角度永遠聽手的，拖到哪裡都不會停。鏡頭被牆擋住的時候改別的：先拉近（到一公尺多，看著頭和肩膀），還不行就抬高，最高到幾乎正上方，從牆頭看下去。
 // 讓多少寫成一個數 q：0 是他要的樣子，1 是拉到最近，2 是抬到最高。每五度量一次最少要讓多少（need），兩邊的角度提早開始讓（ease），所以一直拖過去是一條平滑的路，不會忽然跳
-const f64 TOP = 1.4, STEP = 5 * RAD, SLOPE = 1.9;                             // 最高抬到幾度（弧度）；隔多少量一次；轉一弧度最多換多少 q
+const f64 TOP = 1.4, STEP = 5 * RAD, SLOPE = 1.9, QUICK = 5;                  // 最高抬到幾度（弧度）；隔多少量一次；轉一弧度最多換多少 q；一秒最多換多少 q
 static f64 smooth(f64 x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
 static u64 bit(int actor) { return (u64)1 << (actor & 63); }
 void Player::fresh() { if (cast && now == &pose && (t != poseT_ || cast != posed_)) { cast->stand((f32)t, pose); poseT_ = t; posed_ = cast; } }
-void Player::lumps() {                                                        // 每個角色一塊一塊佔多大（只算一次）；bulk_：從中間往旁邊最長多長
-    if (!cast || lumped_ == cast) return; lumped_ = cast; lump_ = lumpsOf(*cast); bulk_.assign(cast->actors.size(), 0); for (size_t a = 0; a < bulk_.size(); a++) { Box3 b; for (auto& q : lump_) if (q.actor == (int)a) { b.add(q.lo); b.add(q.hi); } if (b.valid()) bulk_[a] = 0.5 * sqrt((f64)sq(b.hi.x - b.lo.x) + (f64)sq(b.hi.z - b.lo.z)); }
+void Player::lumps() { if (cast && lumped_ != cast) know(cast, lumpsOf(*cast)); }
+void Player::know(const LiveCast* c, std::vector<Lump> v) {                   // bulk_：每個角色從中間往旁邊最長多長
+    lumped_ = c; lump_ = std::move(v); bulk_.assign(c->actors.size(), 0); for (size_t a = 0; a < bulk_.size(); a++) { Box3 b; for (auto& q : lump_) if (q.actor == (int)a) { b.add(q.lo); b.add(q.hi); } if (b.valid()) bulk_[a] = 0.5 * sqrt((f64)sq(b.hi.x - b.lo.x) + (f64)sq(b.hi.z - b.lo.z)); }
 }
 Player::Near Player::block(const Lump& q, const Mat34& M) { Near n; n.mid = D3(M.pt((q.lo + q.hi) * 0.5f)); n.at = D3(M.col(3)); n.lo = D3(q.lo); n.has = q.has; n.r = 0; n.actor = q.actor; for (int k = 0; k < 3; k++) { const D3 a(M.col(k)); const f64 s = fmax(dot(a, a), 1e-12); n.ax[k] = a * (1 / s); n.w[k] = fmax(q.hi[k] - q.lo[k], 1e-4); n.r += s * n.w[k] * n.w[k] / 4; } n.r = sqrt(n.r); return n; }
 void Player::crowd(const Target& g) {
@@ -113,7 +114,8 @@ Cam Player::camera(f64 dt) {
                 if (const f64 d = t - wasT_; !cut && play && wasWho_ == who && fabs(d) > 1e-6 && fabs(d) < 0.25 && dt > 0) { const D3 v = (g.foot - wasFoot_) * (1 / dt); pace_ = len(v) < 9 ? pace_ + (v - pace_) * soft(dt, 6) : D3(); } else if (cut || !play) pace_ = D3(); wasT_ = t; wasWho_ = who; wasFoot_ = g.foot; g.v = pace_; drift(); crowd(g);
                 sight(g); if (!cut && !mine_ && hid_ > 1.2) { if (const f64 d = choose(g); fabs(d) > 0.05) { me.turn += d; aside_ -= d; } hid_ = -3; }      // 有人、馬停在中間：換一個看得到他的角度；到處都擋住就算了
                 aside_ = fabs(aside_) < 1e-3 ? 0 : aside_ * (1 - soft(dt, 2.5)); const f64 a0 = me.turn + aside_ + way(), w = hole(g, a0); gap_ = cut || fabs(w - gap_) < 1e-3 ? w : gap_ + (w - gap_) * soft(dt, 6);
-                const f64 a = a0 + gap_, e = ease(g, a); f64 more = cut ? 0 : lift_ - ease(g, wasTurn_); if (cut || (fabs(more) < 2e-3 && fabs(rush_) < 0.02)) more = rush_ = 0; else { const f64 w = more < 0 ? 10 : 2.5; rush_ = (rush_ - w * w * more * dt) / sq(1 + w * dt); more += rush_ * dt; }      // 角度轉了，讓多少馬上跟；人或東西動了，差的這一截慢慢補（起步、停下都是慢的）：要讓開比較快，回去比較慢
+                f64 a = a0 + gap_; if (const f64 late = a - wasTurn_; !cut && fabs(late) > 1e-4) { f64 s = clamp(late * soft(dt, 30), -5 * dt, 5 * dt); const f64 up = fabs(ease(g, wasTurn_ + s) - ease(g, wasTurn_)); if (up > QUICK * dt) s *= QUICK * dt / up; a = wasTurn_ + s; }      // 手甩得很快的時候鏡頭慢一點跟上：正要拉近、抬高的那一段轉慢一點，過了再趕上，畫面才不會跳
+                const f64 e = ease(g, a); f64 more = cut ? 0 : lift_ - ease(g, wasTurn_); if (cut || (fabs(more) < 2e-3 && fabs(rush_) < 0.02)) more = rush_ = 0; else { const f64 w = more < 0 ? 10 : 2.5; rush_ = (rush_ - w * w * more * dt) / sq(1 + w * dt); more += rush_ * dt; }      // 角度轉了，讓多少馬上跟；人或東西動了，差的這一截慢慢補（起步、停下都是慢的）：要讓開比較快，回去比較慢
                 f64 q = clamp(e + more, 0, 2); p = perch(g, a, q, &o); while (q < e && !shows(g, p, false)) { q = fmin(e, q + 0.06); p = perch(g, a, q, &o); } lift_ = q; wasTurn_ = a; me.pull = len(p - o) / fmax(me.dist, 1e-3);
                 hid_ = hid_ < 0 ? fmin(0, hid_ + dt) : masked(g, p, false) ? hid_ + dt : 0;
             } else p.y = fmax(p.y, land->ground(p.x, p.z) + 0.25);

@@ -54,7 +54,7 @@ static Task opening() {                                                      // 
 static Task mirrors() { while (!P.panel.up) co_await W_NEWS; do co_await W_FRAME; while (R->prepStep() < 1); }      // 別的位置的倒影：第一眼只有離鏡頭最近的那一個，其他的在背後一格一張
 static Task casting() {                                                      // 人物
     while (!sceneUp) co_await W_NEWS; for (;;) { while (folkAt < folk.size()) { const Piece q = folk[folkAt++]; if ((q.kind == PK_TIME || some) && !K.take(q.kind - PK_TIME, q.p, q.n)) fail("人物的資料解不開"); free(q.p); co_await W_BREATH; } if (folkAt == folkAll) break; co_await W_NEWS; }      // 人物的包到齊就開始做，不等細的石頭和樹
-    if (some) { while (K.step(R->W.mats, R->W.castMat, R->Q.hairMax)) co_await W_BREATH; const auto v = R->programs(Renderer::CAST); while (readyOf(v) < v.size()) co_await W_NAP; for (size_t i = 0; openSome(v, i);) co_await W_BREATH; while (R->comb(K)) co_await W_BREATH; }
+    if (some) { while (K.step(R->W.mats, R->W.castMat, R->Q.hairMax)) co_await W_BREATH; const auto v = R->programs(Renderer::CAST); while (readyOf(v) < v.size()) co_await W_NAP; for (size_t i = 0; openSome(v, i);) co_await W_BREATH; while (R->comb(K)) co_await W_BREATH; Lumper l; while (!l.step(K.C)) co_await W_BREATH; P.know(&K.C, std::move(l.out)); }
     while (!P.panel.up) co_await W_NEWS; if (some) { R->cast(&K); P.cast = &K.C; P.now = &P.pose; lap(LAP_PEOPLE); } if (K.timed) P.film = &K.C; P.dirty = true; if (!P.touched) { P.t = P.t0; P.cut = true; } if (wish && P.mode == GO_FILM) P.go(wish); wish = 0;
 }
 static Task finer() {                                                        // 細的石頭和樹
@@ -101,7 +101,7 @@ EX(void, dial, int k, f64 v) { P.dial(k, v); } EX(void, reset) { P.reset(); } EX
 EX(void, key, u32 k, int on) { P.key(k, on > 0); } EX(void, letGo) { P.letGo(); } EX(void, lift, f64 v) { P.lift = v; } EX(void, wheel, f64 d) { hand(); P.wheel(d); } EX(void, look, f64 dx, f64 dy, f64 k) { hand(); P.look(dx, dy, k); }
 EX(void, down, int id, f64 x, f64 y, int mouse, f64 sx, f64 sy, f64 sw) { const f64 s[3] = {sx, sy, sw}; hand(); P.down(id, x, y, mouse > 0, s); } EX(void, drag, int id, f64 x, f64 y) { hand(); P.drag(id, x, y); } EX(void, up, int id, int ok, f64 u, f64 v) { hand(); P.up(id, ok > 0, u, v); }
 static std::vector<Key> keys; EX(Key*, keysOf, u32 n) { keys.resize(n); return keys.data(); } EX(const Key*, here) { keys.assign(1, P.here()); return keys.data(); } EX(void, recall) { hand(); wish = 0; P.recall(keys[0]); } EX(void, run) { hand(); wish = 0; P.run(keys); }      // 存好的鏡頭：先要一塊放得下 n 個的地方，寫好再叫。一個十一個數：秒、站哪、看哪、視角、光圈、對焦、曝光
-EX(const Panel*, panel) { return &P.panel; } EX(int, folk) { return P.cast ? 1 : 0; }      // folk：人物到了沒有
+EX(const Panel*, panel) { return &P.panel; } EX(int, folk) { return P.cast ? 1 : 0; } EX(int, held) { return P.held(); }      // folk：人物到了沒有；held：走路正被門或車擋著
 
 // ── 檢查用 ── 照指定的鏡頭畫一張、問影片在第幾秒的鏡頭……（web/live/peek.mjs）
 static f64 cam[23]; static_assert(sizeof(Me) == 21 * 8);
