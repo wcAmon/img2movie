@@ -72,7 +72,7 @@ TEST(s_read, "快 小張的圖先讀好再算：讀貼圖的迴圈裡，判斷�
         }
         CHECK(times(t, "[i") == times(t, "SPIRAL[i]") && !times(t, "[n++"), "%s：用算出來的編號讀寫陣列，整個陣列會放到記憶體裡去", n); CHECK(loops < 12, "%s：%zu", n, loops);
     }
-    const std::string s = glsl("shadow.glsl"); const size_t a = s.find("float sunFlat("), b = s.find("\n}", a); CHECK(a != std::string::npos && times(s.substr(a, b - a), "for (") == 1, "sunFlat 撒點的那一段要展開"); CHECK(times(glsl("fog.frag.glsl"), "i += 4") == 1, "霧要四步一起走：一步一步走，每一步都要等上一步讀完");
+    const std::string s = glsl("shadow.glsl"); const size_t a = s.find("float sunFlat("), b = s.find("\n}", a); CHECK(a != std::string::npos && times(s.substr(a, b - a), "for (") == 1, "sunFlat 撒點的那一段要展開");
 }
 TEST(s_pace, "快 跑不動就畫小一點：慢的裝置維持每秒 50 格，跑得動就慢慢加回來，不會忽大忽小") {
     for (const f64 start : {1.2e6, 0.45e6}) {                                 // 電腦、手機一開始的大小

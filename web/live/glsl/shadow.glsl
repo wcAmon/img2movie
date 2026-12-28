@@ -46,11 +46,19 @@ float sunFlat(vec3 P, vec3 N, float rnd, int nb, int np) {
         hit1 = AWAY(d9) + AWAY(d10) + AWAY(d11) + AWAY(d12) + AWAY(d13) + AWAY(d14) + AWAY(d15) + AWAY(d16) + AWAY(d17);
     return (1.0 - hit0 / 9.0) * (1.0 - hit1 / 9.0);
 }
+float sunVis1(vec3 P) { vec3 q = (uSunVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0; return textureLod(tShadow, vec3(shUV(q.xy), q.z - 0.0005), 0.0); }
+// 霧裡的光柱：太陽是一個圓盤，擋住的東西離得越遠，光柱的邊越柔。s：圓盤裡的一點（每一步換一個，時間累積會抹平）
+// 沒探到擋住的東西也要抽一次（當作八公尺外有東西）：如果直接算全亮，稀疏的樹冠會多漏一倍的光
+float sunVis1(vec3 P, vec2 s) {
+    vec3 q = (uSunVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.002))) || any(greaterThan(q.xy, vec2(0.998)))) return 1.0; float k = uSun.w / (uShadow.x * uShadow.y);
+    float d = min(textureLod(tShadowD, shUV(q.xy), 0.0).r, textureLod(tShadowD, shUV(q.xy + s.yx * (k * 8.0)), 0.0).r), dz = (q.z - d) * uShadow.z; return textureLod(tShadow, vec3(shUV(q.xy + s * (k * (dz < 0.05 ? 8.0 : dz))), q.z - 0.0005), 0.0);
+}
 #ifdef CAST
 // 會動的東西的影子：近、清楚；擋住的東西離得越遠邊緣越軟
 uniform highp sampler2D tCastD;
 #ifdef ONCE
 uniform highp sampler2DShadow tCastS;
+float castVis1(vec3 P) { if (uCast.y <= 0.0) return 1.0; vec3 q = (uCastVP * vec4(P, 1.0)).xyz; if (any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0; return textureLod(tCastS, vec3(q.xy, min(q.z, 1.0) - 0.0005), 0.0); }      // 霧用的：問一次就好
 #endif
 #ifdef VEIL
 // 頭髮擋掉多少太陽：這條光線上的髮絲加起來蓋住幾層（veil.frag.glsl 疊的）。這時候 tCastD 裡沒有頭髮：一根一根當成不透光的，臉上會是一條一條黑的
