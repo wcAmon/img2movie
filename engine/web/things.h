@@ -20,6 +20,7 @@ struct Block {
     int actor = -1, bone = -1; bool soft = false; f64 w = 0; Spot mid; f64 r = 0; std::vector<Spot> pt;      // soft：人和馬，推得開、擠得過去；mid、r：包住它的圓（不含 w）
     f64 deep(f64 x, f64 z, Spot* out = nullptr) const;                        // 這一點陷進去多深（負的：還離多遠）；out：往哪邊出去最近
 };
+void hull(std::vector<Spot>& p);                                              // 包住這些點的凸多邊形（最多十六個角）
 const f64 GIRTH = 0.2, ELBOW = 0.5;                                           // 眼睛離門、車的表面至少多遠；離一個人的正中間至少多遠
 // 離 foot 不到 far 公尺的、站在這個高度會撞到的。跨得過去的、頭頂上的、拿在手上的小東西不算
 void blocksAt(const LiveCast& C, const CastFrame& F, const std::vector<Lump>& L, const std::vector<u8>& make, D3 foot, f64 far, std::vector<Block>& o);

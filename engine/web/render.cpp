@@ -203,9 +203,11 @@ const Tex& Renderer::lensDof(const Tex& src, const Cam& c, f64 ppm) {
 // 玻璃和水：先把不透明的畫面抄一份給它們看，再由會折射的畫到薄玻璃
 void Renderer::glassPass() {
     Bufs& T = T_; if (!T.seen.id) { T.seen = tex(W_, H_, F_RGBA16F, {.linear = true}); T.gz = tex(W_, H_, F_D24); T.gback = tex(W_, H_, F_RGBA16F); T.seenF = fbo({&T.seen}); T.gF2 = fbo({&T.hdr}, &T.gz); T.gbackF = fbo({&T.gback}, &T.gz); }
-    copy(T.hdrF, T.seenF); lit(); bind(tDepth, T.Z); bind(tNr, T.N); bind(tSeen, T.seen); bind(tFog, T.fog); auto draw = [&](u32 g, Prog* p, Prog* q) { if (p) { Kit kit; kit.solid[g] = p; view->draw(kit); } if (q && K && !k.nobody) K->mesh([&](const People::Run& r) { return r.kind == g ? q : nullptr; }); };
+    copy(T.hdrF, T.seenF); lit(); bind(tDepth, T.Z); bind(tNr, T.N); bind(tSeen, T.seen); bind(tFog, T.fog); const size_t N = view->draws.size(); auto draw = [&](u32 g, Prog* p, Prog* q, size_t from = 0, size_t end = ~(size_t)0) { if (p && from < N) { Kit kit; kit.solid[g] = p; view->draw(kit, from, end); } if (q && K && !k.nobody && end > N) K->mesh([&](const People::Run& r) { return r.kind == g ? q : nullptr; }, from < N ? ~(size_t)0 : from - N); };
     if (still_.solid || moving_.solid) { to(T.gbackF); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clearColor(0, 0, 0, 0); gl_clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); draw(19, still_.back, moving_.back); } bind(tBack, T.gback); to(T.gF2); state(ST_DEPTH | ST_WRITE | ST_COLOR); gl_clear(GL_DEPTH_BUFFER_BIT); draw(19, still_.solid, moving_.solid);
-    state(ST_DEPTH | ST_COLOR | ST_BLEND); blend(GL_ZERO, GL_SRC_COLOR); draw(18, still_.tint, moving_.tint); blend(GL_ONE, GL_ONE); draw(18, still_.add, moving_.add); state(ST_COLOR);
+    // 薄玻璃由遠到近，一塊一塊來：先把後面的畫面乘上它的顏色，再加上它自己的反光。全部乘完才一起加的話，門裡面那一塊的反光沒有穿過門，隔著深色的門看就是一個發亮的盒子
+    const Vec3 eye(D_.cam[0], D_.cam[1], D_.cam[2]); std::vector<std::pair<f32, size_t>> v; for (size_t i = 0; still_.add && i < N; i++) if (const LiveDraw& d = view->draws[i]; d.shape == LS_SOLID && (d.matKind & 31) == 18) v.push_back({-d.d, i}); if (moving_.add && K && !k.nobody) for (size_t i = 0; i < K->parts.size(); i++) for (auto& r : K->parts[i].runs) if (r.kind == 18) { v.push_back({-len(K->now.root[(size_t)K->parts[i].actor].p - eye), N + i}); break; }
+    std::sort(v.begin(), v.end()); state(ST_DEPTH | ST_COLOR | ST_BLEND); for (auto& [d, i] : v) { blend(GL_ZERO, GL_SRC_COLOR); draw(18, still_.tint, moving_.tint, i, i + 1); blend(GL_ONE, GL_ONE); draw(18, still_.add, moving_.add, i, i + 1); } state(ST_COLOR);
 }
 
 // 光照要的貼圖：每一種固定插在一格，所以整格畫面接一次就好
