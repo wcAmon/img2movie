@@ -19,7 +19,7 @@ f64 Block::deep(f64 x, f64 z, Spot* out) const {
     const f64 dx = x - q.x, dz = z - q.z, d = sqrt(dx * dx + dz * dz); if (out) *out = d > 1e-9 ? Spot{dx / d, dz / d} : Spot{1, 0}; return w - d;
 }
 
-static void hull(std::vector<Spot>& p) {                                      // 往十六個方向各找最遠的一點，照順序連起來（逆時針；x 往右、z 往上看）。方的東西四個角剛好都在裡面，馬差不到兩公分
+void hull(std::vector<Spot>& p) {                                             // 往十六個方向各找最遠的一點，照順序連起來（逆時針；x 往右、z 往上看）。方的東西四個角剛好都在裡面，馬差不到兩公分
     Spot h[16]; size_t n = 0; for (int i = 0; i < 16; i++) { const f64 a = i * (f64)TAU / 16, c = cos(a), s = sin(a); f64 far = -1e18; Spot b; for (Spot q : p) if (const f64 d = q.x * c + q.z * s; d > far + 1e-9) { far = d; b = q; } if (!n || fabs(b.x - h[n - 1].x) + fabs(b.z - h[n - 1].z) > 1e-6) h[n++] = b; }
     if (n > 1 && fabs(h[0].x - h[n - 1].x) + fabs(h[0].z - h[n - 1].z) <= 1e-6) n--; p.assign(h, h + n);
 }

@@ -11,6 +11,8 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
   crowded("平台數字數變慢了，一個人的第一眼也只多半秒", ["--n", "1"], (r) => { fine(r); ok(r.first[1] < 2000 && r.all[1] < 18000, `第一眼 ${sec(r.first[1])}、全部 ${sec(r.all[1])}`); }, () => { const d = temp("plain", ""); fs.rmSync(d); fs.mkdirSync(d); const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8"), cut = s.replace("RegExp.prototype.exec = none; RegExp.prototype.exec = exec; return true;", "return false;"); ok(cut !== s, "server.js 裡找不到那一步"); fs.writeFileSync(path.join(d, "server.js"), cut); return d; });
   crowded("一個人看，不必排隊", ["--n", "1"], (r) => { fine(r); ok(r.first[1] < 1500 && r.all[1] < 17500, `第一眼 ${sec(r.first[1])}、全部 ${sec(r.all[1])}`); ok(!r.off.length, "一個人也要排隊"); });
   crowded("五十個人十秒內進來看同一個場景，第一眼不超過三秒，沒有一則被丟掉", ["--n", "50", "--limit", "24", "--seed", "1"], (r) => { fine(r); ok(!r.noFirst && r.first[1] < 3000, `第一眼最慢 ${sec(r.first[1])}，還有 ${r.noFirst} 個人沒看到`); ok(!r.T.lost, `丟了 ${r.T.lost} 則`); });
+  // 手機切到背景、那一刻斷線：房間不會知道，只是再也沒有聲音。以前他們佔著位子三秒，房裡又沒有別的訊息推著隊伍走，後面的人要等到自己的期限（五秒多）
+  for (const [n, k, most] of [[12, 5, 3000], [30, 8, 5000]]) crowded(`${n} 個人同時點，其中 ${k} 個點完就不見，其他人的第一眼不超過 ${most / 1000} 秒`, ["--n", String(n), "--freeze", String(k), "--span", "0.8", "--think", "0.6", "--limit", "14", "--seed", "3"], (r) => { fine(r); ok(!r.noFirst && r.first[1] < most, `第一眼最慢 ${sec(r.first[1])}，還有 ${r.noFirst} 個人沒看到`); });
   crowded("一百二十個人有看有走、斷線、換場景，沒有人因為送太快被關掉", ["--n", "120", "--how", "mixed", "--limit", "40"], (r) => { fine(r); ok(!r.T.rate, `${r.T.rate} 個人送太快被斷線`); ok(r.lobby[1] < 3500, `大廳最慢 ${sec(r.lobby[1])}`); });
 
   // 《遺跡》的目錄，和收一則最大的
@@ -25,6 +27,15 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
     T[first + 1].b.leave(); for (let i = 0; i < first; i++) { T[i].b.leave(); const g = await old.say({ op: "get", r: some(L, 40) }); ok(g.at(-1).e === 1 && calm(g.at(-1)) && g.some((m) => m.r && m.r.length), "以前的頁面沒有馬上拿到"); } const C = called(); ok(C.length > 1 && C[0] === first && C[1] === first + 2 && C.every((x, i) => !i || x > C[i - 1]), `叫的順序不對：${C}（從第 ${first} 個開始排，第 ${first + 1} 個走了）`);
     const last = T.at(-1), g = await last.say({ op: "get", p: 1, r: some(L, 0) }); ok(g.some((m) => m.r && m.r.length), "還沒叫到就自己來的，也要給"); clean(H);
   }));
+  add("人多：叫到了不來的人，位子讓給下一個；等得比說的久就來問，還沒輪到只說再等多久", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 9 }, (_, i) => talker(H, "p" + i, {})), E = []; let L = null; await H.idle(); for (const t of T) { const a = await t.say({ op: "open", id: "ruins", p: 1 }); L = L || listOf(a); E.push(opened(a)); } const first = E.findIndex((e) => e.w > 0), last = T.at(-1), full = (a) => a.some((m) => m.r && m.r.length), called = () => T.map((t, i) => t.b.msgs("go").some((m) => !m.o) ? i : -1).filter((i) => i >= first);
+    for (let i = 0; i < first; i++) ok(full(await T[i].say({ op: "get", p: 1, r: some(L, 0) })), "輪到的人沒有拿到"); const no = await last.say({ op: "get", p: 1, w: 1, r: some(L, 0) }); ok(!full(no) && opened(no).w > 0 && !called().length, `前面的人正在收，還沒輪到就來問，要說再等多久：${JSON.stringify(opened(no))}，叫了 ${called()}`);
+    await wait(1200); const yes = await last.say({ op: "get", p: 1, w: 1, r: some(L, 0) }); await H.idle(); ok(full(yes), "前面的人都沒有聲音了、房裡又安靜，來問的人還是拿不到"); ok(called().length > 1 && called()[0] === first, `前面的人一秒沒有聲音，位子還是沒有讓出來：只叫了 ${called()}`); clean(H);
+  }));
+  add("人多：同一個人開第二個分頁，舊的那一頁晚一點才離開，新的那一頁的號碼還在", () => inRoom(async (H) => {
+    await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 6 }, (_, i) => talker(H, "p" + i, {})); await H.idle(); for (const t of T) await t.say({ op: "open", id: "ruins", p: 1 }); const old = talker(H, "me", {}); await H.idle(); H.held = []; const mine = talker(H, "me", {}); await H.idle(); ok(H.held.length === 1, "舊的那一頁沒有被換掉"); ok(opened(await mine.say({ op: "open", id: "ruins", p: 1 })).w > 0, "應該要排隊");
+    for (const f of H.held) f(); H.held = null; await H.idle(); for (const t of T) t.b.leave(); await H.idle(); ok(mine.b.msgs("go").some((m) => !m.o), "舊的那一頁離開，新的那一頁排的號碼就不見了，沒有人叫他"); ok(!old.b.msgs("go").length, "叫到舊的那一頁去了"); clean(H);
+  }));
   add("人多：其餘的內容慢慢來，叫人的那一則不會讓回答超過 64 KiB", () => inRoom(async (H) => {
     await sendScene(H, scene("ruins"), { fast: true }); const T = Array.from({ length: 40 }, (_, i) => talker(H, "p" + i, {})), L = listOf(await T[0].say({ op: "open", id: "ruins" })), slow = []; for (let k = 0; k < 2; k++) for (const [i, t] of T.entries()) { const a = (await t.say({ op: "get", p: 3, r: some(L, 40 + (i % 5) * 6) })).at(-1); ok(a.e === 1, "沒有回答"); if (k && a.m) slow.push(a); } ok(slow.length > 30 && slow.every((a) => a.m >= 1 && a.m <= 8), `四十個人在收，還是叫大家一口氣要：${JSON.stringify(slow.slice(0, 3))}`);
     for (const t of T.slice(0, 20)) await t.say({ op: "open", id: "ruins", p: 1 }); for (let i = 0; i < 20; i++) { if (i % 2) T[i].b.leave(); await T[20 + i].say({ op: "get", p: 3, r: L.pieces.slice(40 + i, 56 + i).map((p) => [p[3], 0, 40]) }); } ok(!H.violations.length, JSON.stringify(H.violations.slice(0, 2))); clean(H);
@@ -34,8 +45,12 @@ export default ({ add, ok, wait, until, inRoom, inBrowser, talker, temp, clean, 
   }));
 
   inBrowser("人多：手指在大廳捲過卡片，不會替他排一個號碼；真的點下去才去要", ["ruins", "blender"], async ({ H, visit }) => {      // 排了不來的號碼會佔住位子。大廳安靜的時候沒有別的訊息推著隊伍走，後面真的要看的人就白等
-    const opens = () => H.calls.filter((c) => (c.tag || "").includes('"op":"open"')).length, p = await visit("", { w: 390, h: 844, touch: true }), r = p.room(); await r.waitForSelector(".card img:not([hidden])");
-    await r.evaluate(() => { for (const c of document.querySelectorAll(".card")) for (const t of ["pointerdown", "pointercancel"]) c.dispatchEvent(new PointerEvent(t, { pointerType: "touch", isPrimary: true, bubbles: true })); }); await wait(700); await H.idle(); ok(opens() === 0, `捲了一下就去要了 ${opens()} 個場景`); await r.tap('.card:has(.name:text-is("Blender 來回"))'); await playing(r); ok(opens() === 1, `點了一個，要了 ${opens()} 次`); clean(H);
+    const opens = () => [...new Set(H.calls.flatMap((c) => (/"op":"open","id":"([\w-]+)"/.exec(c.tag || "") || []).slice(1)))].join("、"), p = await visit("", { w: 390, h: 844, touch: true }), r = p.room(); await r.waitForSelector(".card img:not([hidden])");
+    await r.evaluate(() => { for (const c of document.querySelectorAll(".card")) for (const t of ["pointerdown", "pointercancel"]) c.dispatchEvent(new PointerEvent(t, { pointerType: "touch", isPrimary: true, bubbles: true })); }); await wait(700); await H.idle(); ok(!opens(), `捲了一下就去要了 ${opens()}`); await r.tap('.card:has(.name:text-is("Blender 來回"))'); await playing(r); ok(opens() === "blender", `點了一個，要了 ${opens()}`); clean(H);
+  });
+  inBrowser("人多：還在排隊就打不開的話，不再說快輪到你了", ["ruins"], async ({ H, visit }) => {      // 例如瀏覽器開不了 WebGL 2。以前兩句話一起留在畫面上，會以為等一下就好
+    H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;
+    const p = await visit(); await p.context().addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; }); await p.reload(); const r = await until(() => p.room(), "重新進來"); await r.waitForSelector(".card img:not([hidden])"); await card(r, "遺跡裡的早晨"); await until(() => r.evaluate(() => marks.list && !document.querySelector("#fail").hidden), "說打不開"); await wait(1300); const s = await text(r, "#note span"); ok(!s, `打不開了，還說「${s}」`); p.errs = []; clean(H, ["QUEUE"]);
   });
   inBrowser("人多的時候，說大約要等幾秒；輪到了就開始", ["ruins"], async ({ H, visit }) => {
     H.real = false; const B = Array.from({ length: 45 }, (_, i) => createBot(H, "b" + i, {})); for (const b of B) { b.hello(); b.send({ op: "open", id: "ruins", p: 1 }); await H.idle(); } H.real = true;      // 四十五個人點了就不動：排在前面的

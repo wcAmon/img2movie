@@ -43,7 +43,7 @@ f64 drawTris(const LiveDraw& d) { return d.shape == LS_SOLID ? (f64)d.cnt / 3 * 
 bool Stage::step(const Crate& c) {
     auto take = [&](auto& v, CrateSpan k) { typedef typename std::decay_t<decltype(v)>::value_type T; v.assign(c.get<T>(k), c.get<T>(k) + c.count<T>(k)); }; auto recs = [&](CrateSpan k) { return list(c.get<u8>(k), c.count<LiveRec>(k), F_RGBA32UI); };
     switch (at_++) {
-        case 0: take(S.cl, CR_CL); take(S.models, CR_MODELS); take(S.items, CR_ITEMS); take(S.groups, CR_GROUPS); pots.clear(); for (size_t i = 0; i < S.items.size(); i++) if (S.potted(S.items[i])) pots.push_back((u32)i); return true;
+        case 0: take(S.cl, CR_CL); take(S.models, CR_MODELS); take(S.items, CR_ITEMS); take(S.groups, CR_GROUPS); pots.clear(); { const std::vector<u32> of = S.potOf(); for (u32 i = 0; i < (u32)of.size(); i++) if (of[i] != ~0u) pots.push_back({i, of[i]}); } return true;
         case 1: leaf = recs(CR_LEAF); return true; case 2: stem = recs(CR_STEM); return true; case 3: blade = recs(CR_BLADE); return true; case 4: fuzz = recs(CR_FUZZ); return true;
         case 5: item = list(c.get<u8>(CR_RECS), c.count<LiveItemRec>(CR_RECS) * 4, F_RGBA32F); return true;
         case 6: { const int n = (int)c.count<Vec4>(CR_LIMB); limb = tex(n, 1, F_RGBA32F); if (n) fill(limb, c.get<u8>(CR_LIMB)); style = tex(1024, c.styleH, F_RGBA32F); if (c.styleH) fill(style, c.get<u8>(CR_STYLE)); light = list(c.get<u8>(CR_LIGHT), c.count<u32>(CR_LIGHT), F_RGB9E5); return true; }

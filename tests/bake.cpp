@@ -1,8 +1,11 @@
 // 打包：上次做好的光留著用；人物身上的光，光線少很多也要一樣準
+#include <functional>
 #include <map>
 
 #include "../engine/core/image.h"
+#include "../engine/live/cast.h"
 #include "../engine/live/packer.h"
+#include "../engine/live/sheet.h"
 #include "../engine/scene/film.h"
 #include "test.h"
 
@@ -25,6 +28,18 @@ TEST(bake_keep, "顯示卡 打包 內容和上次一樣就直接用上次的光�
     std::error_code ec; int n = 0; for (auto& x : std::filesystem::directory_iterator(dir + "/cache", ec)) if (x.path().extension() == ".keep") { std::string d; readFile(x.path().string(), d); if (n++ % 2) d.resize(d.size() * 2 / 3); else d[d.size() - 9] ^= 4; writeFile(x.path().string(), d); } CHECK(n >= 4, "只留了 %d 份", n); pack(0, "留下來的檔案全部壞掉", B);
 }
 
+// 以前同一個場景打包兩次，光的資料會差幾個數字：Mac 的系統建光追用的樹，同樣的三角形每次建出來不一樣，打在接縫上、或打在疊在一起的兩片上的光線就換一個答案
+TEST(bake_same, "顯示卡 打包 同一個場景從頭算四次，每一條光線的答案都一樣") {
+    if (noCard()) return; std::string e; const Json d = Json::parse(R"({"title":"t","fps":12,"duration":0.5,"sky":{"sunElev":35,"sunAzim":60,"sunPower":3,"skyPower":1},"ground":{"size":60,"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":0.5,"at":[0,1.6,4],"look":[0,0.5,0],"fov":40}],
+        "models":{"草地":{"make":"shape","parts":[{"extrude":[[-40,-40],[40,-40],[40,40],[-40,40]],"holes":[[[-3.22,-3.22],[3.22,-3.22],[3.22,3.22],[-3.22,3.22]]],"depth":0.2,"at":[0,-0.1,0],"turn":[90,0,0]}]},
+        "水池":{"make":"shape","parts":[{"box":[6.38,0.1,6.38],"at":[0,-1.2,0],"round":0},{"box":[0.2,1.4,6.4],"at":[3.1,-0.5,0],"mirror":"x"},{"box":[6.4,1.4,0.2],"at":[0,-0.5,3.1],"mirror":"z"}]},"樹":{"make":"tree","height":6}},
+        "place":[{"model":"草地","at":[0,0.02,0]},{"model":"水池","at":[0,0,0]},{"model":"樹","at":[5,0,0]},{"model":"樹","at":[-5,0,2]}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "讀不進來：%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    std::vector<BakePoint> pts(1 << 18); for (size_t i = 0; i < pts.size(); i++) { BakePoint& b = pts[i]; b.mode = 1; b.p = Vec3((f32)(i % 128) / 127 * 14 - 7, 0.3f + (f32)(i >> 14) * 0.25f, (f32)(i / 128 % 128) / 127 * 14 - 7); b.r = 0; }
+    std::vector<BakeLight> L[4]; for (auto& l : L) { Renderer R; Stage St; Camera cam; RenderOpt ro; ro.bounces = 2; if (!R.init(&e)) { CHECK(false, "%s", e.c_str()); return; } R.thrift = true; R.resize(64, 64); if (!St.attach(R, F, &e)) { CHECK(false, "%s", e.c_str()); return; } R.setCamera(cam); St.frame(0); R.bake(pts, 128, l, ro); }
+    for (int k = 1; k < 4; k++) { size_t n = 0; for (size_t i = 0; i < pts.size(); i++) n += memcmp(&L[0][i], &L[k][i], sizeof(BakeLight)) != 0; CHECK(!n, "第 %d 次有 %zu 個點的光和第一次不一樣（一共 %zu 個點）", k + 1, n, pts.size()); }
+}
+
 // 以前每一刻只從頂點那一片裡的一個地方追 128 條；光線少了，雜訊就多，走路時衣服上一格一格地閃。現在八個地方一起量、每一刻接著同一串亂數、再照兩半差多少把雜訊去掉，48 條就夠
 TEST(bake_even, "顯示卡 打包 人物身上的光：48 條光線算出來的，和 2048 條的差不多，前後兩刻也不跳") {
     if (noCard()) return; std::string e; const Json d = Json::parse(R"({"title":"t","fps":12,"duration":2,"sky":{"sunElev":35,"sunAzim":60,"sunPower":3,"skyPower":1},"ground":{"size":20,"noise":0,"hillHeight":0},"shots":[{"name":"一","from":0,"to":2,"at":[0,1.6,4],"look":[0,1,0],"fov":40}],
@@ -38,4 +53,24 @@ TEST(bake_even, "顯示卡 打包 人物身上的光：48 條光線算出來的�
             for (size_t a = 0; a < C.parts.size(); a++) { const CastPart& p = C.parts[a]; for (size_t v = 0; v < p.mesh.p.size(); v++) if (!p.isThin(p.mesh.aux[v])) { std::string id = strf("%zu ", a); id.append((const char*)&p.mesh.p[v], 12); id.append((const char*)&p.mesh.n[v], 12); put(id, &p.glow[v * K]); } } for (size_t a = 0; a < C.hairs.size(); a++) for (size_t v = 0; v * K < C.hairs[a].glow.size(); v++) put(strf("髮 %zu %zu", a, v), &C.hairs[a].glow[v * K]); } return L; };
     CHECK(CastBake().glowRays == 48, "平常打包用 %d 條", CastBake().glowRays); const Lit A = bake(48), B = bake(2048); f64 err = 0, jump = 0, n = 0, m = 0; size_t same = 0; for (auto& q : A) { const auto i = B.find(q.first); if (i == B.end() || i->second.size() != q.second.size()) continue; same++; const auto &a = q.second, &b = i->second; for (size_t j = 0; j < a.size(); j++) { err += sq(a[j] - b[j]), n++; if (j >= 3) jump += sq((a[j] - a[j - 3]) - (b[j] - b[j - 3])), m++; } }
     err = sqrt(err / mmax(1.0, n)); jump = sqrt(jump / mmax(1.0, m)); LOG("    %zu 個頂點、一樣的 %zu 個；和 2048 條差 %.4f，前後兩刻的變化差 %.4f", A.size(), same, err, jump); CHECK(same * 10 > A.size() * 8, "兩次的頂點對不起來：%zu / %zu", same, A.size()); CHECK(err < 0.068, "差 %.4f", err); CHECK(jump < 0.05, "前後兩刻跳 %.4f", jump);      // 這部片只有九個時刻，二十四條曲線等於沒有壓，雜訊都留著，所以比真的場景大：現在是 0.058、0.043
+}
+
+// 以前看不到的三角形一片一片丟掉；和牙齦交界的三角形橫跨兩種材質，存檔時三個角轉了順序，又隨機變成整片牙齒或整片牙齦。張開嘴，一顆牙是幾片尖角
+TEST(bake_teeth, "打包 人物 張開嘴看得到的牙齒，減面、存檔以後每一顆還是完整的一顆，不是幾片碎片") {
+    std::string e; const Json d = Json::parse(R"({"title":"t","fps":12,"duration":1,"shots":[{"name":"一","from":0,"to":1,"at":[0,1.55,-0.8],"look":[0,1.52,0],"lens":50}],
+        "actors":[{"id":"a","make":"human","height":1.7,"pose":"stand","hairStyle":"bob","wear":[{"kind":"shirt"},{"kind":"skirt"}],"expression":{"smile":0.25,"surprise":0.3}}]})", &e); CHECK(e.empty(), "%s", e.c_str());
+    Film F; F.world.useCache = false; if (!F.open(d, "x.json")) { CHECK(false, "讀不進來：%s", F.ctx.errors.empty() ? "" : F.ctx.errors[0].c_str()); return; }
+    CastBake o; o.glowRays = 0; LiveCast C; std::vector<Material> mats; CastSteps st; CHECK(bakeCast(F, C, mats, st, o, &e), "%s", e.c_str()); F.evalActors(0);
+    // 連在一起的三角形是一塊；只看長著嘴唇的那一塊表面裡，中心離嘴巴五公分內的一般材質
+    struct Shell { Box3 b; int tri = 0; }; Vec3 mouth; bool face = false; auto shells = [&](const Mesh& M, const std::function<u32(u32)>& kind, bool find) {
+        std::vector<Shell> out; if (find) { std::vector<u8> skin(M.p.size()); for (size_t v = 0; v < skin.size(); v++) skin[v] = kind(M.aux[v] & 255) == K_SKIN; const CastFace f = faceOf(M, skin, Vec3()); if (f.bone < 0 || f.up < 0) return out; mouth = (M.p[(size_t)f.up] + M.p[(size_t)f.low]) * 0.5f; face = true; }
+        const std::vector<u32> rep = weldIds(M.p); std::vector<u32> up(M.p.size()); for (u32 v = 0; v < (u32)up.size(); v++) up[v] = v; auto top = [&](u32 v) { v = rep[v]; while (up[v] != v) v = up[v] = up[up[v]]; return v; }; std::vector<u32> T;
+        for (size_t i = 0; i < M.idx.size(); i += 3) { const u32* t = &M.idx[i]; if (kind(M.aux[t[0]] & 255) != K_PLAIN || dist(M.p[t[0]], mouth) > 0.09f) continue; T.insert(T.end(), t, t + 3); for (int k = 1; k < 3; k++) { const u32 a = top(t[0]), b = top(t[k]); up[a] = b; } }
+        std::map<u32, Shell> G; for (size_t i = 0; i < T.size(); i += 3) { Shell& s = G[top(T[i])]; s.tri++; for (size_t k = 0; k < 3; k++) s.b.add(M.p[T[i + k]]); } for (auto& g : G) if (dist(g.second.b.center(), mouth) < 0.05f) out.push_back(g.second); return out; };
+    std::vector<Shell> was; for (auto& p : F.actors[0]->parts()) if (!p.hair && p.rest && !face) was = shells(*p.rest, [&](u32 k) { return (u32)F.actors[0]->mats[k].kind; }, true); CHECK(face && was.size() > 20, "影片裡找不到牙齒：%zu 顆", was.size()); if (was.empty()) return;
+    size_t n = 0, bad = 0, mix = 0; std::vector<int> took(was.size(), 0); for (auto& w : C.parts) { if (w.cloth) continue; const std::string z = packCastPart(w, o.step, o.faceStep); CastPart p; if (!unpackCastPart(z.data(), z.size(), p)) { CHECK(false, "人物的資料讀不回來"); return; }
+        for (size_t i = 0; i < p.mesh.idx.size(); i += 3) { const u32* t = &p.mesh.idx[i]; auto k = [&](int e) { return p.mesh.aux[t[e]] & 255; }; mix += dist(p.mesh.p[t[0]], mouth) < 0.05f && (k(0) != k(1) || k(0) != k(2)); }
+        for (auto& s : shells(p.mesh, [&](u32 k) { return mats[w.mat + k].kind; }, false)) {
+        size_t best = 0; for (size_t i = 1; i < was.size(); i++) if (dist(was[i].b.center(), s.b.center()) < dist(was[best].b.center(), s.b.center())) best = i; const Vec3 a = was[best].b.hi - was[best].b.lo, b = s.b.hi - s.b.lo; n++; const bool no = took[best]++ || s.tri < 8 || b.x < 0.6f * a.x || b.y < 0.6f * a.y || b.z < 0.6f * a.z || b.x > 1.3f * a.x + 0.001f || b.y > 1.3f * a.y + 0.001f || b.z > 1.3f * a.z + 0.001f; bad += no; if (no && bad < 4) LOG("    離嘴 %.0f 公釐的一塊：%d 個三角形，%.1f×%.1f×%.1f 公釐，原本那一顆 %d 個三角形、%.1f×%.1f×%.1f", dist(s.b.center(), mouth) * 1000, s.tri, b.x * 1000, b.y * 1000, b.z * 1000, was[best].tri, a.x * 1000, a.y * 1000, a.z * 1000); } }
+    LOG("    看得到的牙齒 %zu 塊，不完整或黏在一起的 %zu 塊；嘴邊橫跨兩種材質的三角形 %zu 個", n, bad, mix); CHECK(n >= 6, "張開嘴只看得到 %zu 塊牙齒", n); CHECK(!bad, "%zu 塊牙齒裡有 %zu 塊不是完整的一顆", n, bad); CHECK(!mix, "嘴邊有 %zu 個三角形橫跨兩種材質，存檔後會隨機變成其中一種", mix);
 }

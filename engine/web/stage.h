@@ -22,7 +22,7 @@ struct Kit { Prog *solid[32] = {}, *plant[LS_COUNT] = {}; bool push = false; }; 
 struct Occ { M4 vp; f64 px, py, move, slack, side[4]; void put(LiveView& V) const { memcpy(V.ovp, vp.m, 64); V.px = (f32)px; V.py = (f32)py; V.move = (f32)move; V.slack = (f32)slack; for (int i = 0; i < 4; i++) V.side[i] = (f32)side[i]; V.occ = 1; } };                             // 前一兩格的深度是在哪裡畫的（LiveView 的 ovp 那幾個）
 struct Shape { u32 va = 0; int per = 0; u32 buf = ~0u, at = ~0u; };             // 一種形狀：頂點陣列、一筆幾個索引；上次從哪個緩衝的哪裡開始讀擺放（一樣就不必再設）
 struct Stage {
-    LiveScene S; LiveCull K[2]; Tex leaf, stem, blade, fuzz, item, limb, style, light; u32 vb = 0, ib = 0; Shape solid; std::vector<u32> pots;      // pots：哪幾件是盆栽
+    LiveScene S; LiveCull K[2]; Tex leaf, stem, blade, fuzz, item, limb, style, light; u32 vb = 0, ib = 0; Shape solid; std::vector<std::pair<u32, u32>> pots;      // pots：哪幾件是盆栽、屬於哪個盆
     bool step(const Crate& c);                                                // 搬一段；還有就回 true（每段之間讓畫面喘口氣）
     void free();
 private:

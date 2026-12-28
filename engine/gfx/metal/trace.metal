@@ -1,4 +1,5 @@
 // path.glsl 的 trace、occluded 在 Mac 上的內容（tools/msl.cmake 只拿大括號裡面的，第一行照 spirv-cross 產生的）。改了 path.glsl 的這兩個函式，這裡要一起改。
+// 一個網格分成好幾段建樹（vk.mm 的 segOf）：user_instance_id 的高 8 位是一段 2 的幾次方個三角形，用它換回第幾個三角形。
 #include <metal_stdlib>
 #include <metal_raytracing>
 using namespace metal;
@@ -16,8 +17,8 @@ HitI trace(float3 o, float3 d, float tmax, uint mask, raytracing::acceleration_s
     if (bool(h.ok))
     {
         h.t = r.distance;
-        h.inst = r.user_instance_id;
-        h.prim = r.primitive_id;
+        h.inst = r.user_instance_id & 0xffffff;
+        h.prim = (r.geometry_id << (r.user_instance_id >> 24)) + r.primitive_id;
         h.bc = r.triangle_barycentric_coord;
         h.front = short(r.triangle_front_facing);
         h.o2w = r.object_to_world_transform;

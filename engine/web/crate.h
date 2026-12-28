@@ -31,10 +31,13 @@ struct Land {                                                                 //
     f64 dim(D3 p) const;                                                      // 這一點的天空光和反彈光
     f64 step(D3 p) const;                                                     // 這一帶的光點隔幾公尺
 };
+inline bool byHand(u32 k) { return (k >= PK_TIME && k <= PK_HAIR) || k == PK_WALK; }      // 人物、走路的地圖：不必進背景執行緒的
+enum Way : u32 { WAY_HAND = 1, WAY_BUILD = 2, WAY_FENCE = 4, WAY_LEAFY = 8 };
+u32 wayOf(const std::vector<u32>& kinds, u32 first, u32 i);                   // 第 i 包（場景一共有哪幾種包、第一眼要幾包）收到之後做什麼：直接交給畫面那一邊；背景執行緒排一次；最後一次才做的：有人物就順便量哪裡會擋住鏡頭，全場景的葉子一起算遮蔽（有沒有人物都要）
 struct Crater {                                                               // 收一包一包的資料；build 排成一塊
     LiveLoad L; LiveScene O; SkyMap sky; Land land; std::string head, extra; bool light = false; std::vector<u8> out;
     bool take(u32 kind, u32 index, const void* p, size_t n);
-    void build(bool fence = true);                                            // fence：順便量哪裡有東西擋著（第一眼的畫面用不到，等最後一次再量）
+    void build(u32 way = WAY_FENCE | WAY_LEAFY);                              // wayOf 說要順便做的那兩件：第一眼的畫面用不到，等最後一次再做
 };
 u16 toHalf(f32 x);                                                            // 16 位元浮點：四捨六入、剛好一半取偶數（和瀏覽器自己轉的一樣）
 f64 six(f32 x);                                                               // 六位有效數字

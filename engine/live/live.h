@@ -39,20 +39,23 @@ struct LiveScene {
     u32 add(const Foliage& f, const Mesh* solid, const std::vector<u8>& solidLimb, f32 flat, const std::vector<u32>& matKind, const std::vector<u32>& group, const std::vector<Vec4>& limbs, u32 matBase, f32 back = 1);
     void place(const Mat34& m, u32 model, Vec3 tint, u32 seed, f32 wind, u32 light, u32 mask, f32 cal = 1);
     void finish();                                                            // 全部放好之後：照位置排、分組
-    bool potted(const LiveItem& a) const { const LiveModel& M = models[a.model]; return a.r < 1.2f && M.at[LK_SOLID][1] > M.at[LK_SOLID][0] && M.at[LK_STEM][0] > M.at[LK_LEAF][0]; }      // 盆栽：小小一件，有葉子也有盆
+    std::vector<u32> potOf() const;                                          // 盆栽：葉子是一件，底下的盆是另一件。每一件屬於哪個盆（盆是第幾件）；不是盆栽的是 ~0
     std::vector<LiveItemRec> itemRecs() const;
 };
 const u32 LIVE_VTX = 5;                                                       // x|y、z|枝、法線、顏色、槽|苔|縫|乾
 const f32 LIVE_STEP = 1.0f / 2048;                                            // 位置的一格（公尺）
 
-void liveBuild(const LiveSrc& src, LiveScene& out, bool all = true);          // 內容 → 分好叢的清單。all：連 LeafField 也算（最大的場景六十毫秒）
+void liveBuild(const LiveSrc& src, LiveScene& out, bool all = true);          // 內容 → 分好叢的清單。all：連 LeafField 也算（最大的場景一百多毫秒）
 
 // 葉子之間互相遮多少（0 位元組：載入時算）：某個位置比周圍四十公分的空間暗多少
 struct LeafShade {
     Vec3 lo; int n[3] = {1, 1, 1}; f32 cell = 1; std::vector<f32> v;
+    LeafShade() {}
     LeafShade(const std::vector<LeafRec>& L, const Box3& bb);
     LeafShade(const std::vector<Vec4>& p, const Box3& bb, f32 least, f32 most, f32 R, f32 dark) { cast(p, bb, least, most, R, dark); }
     size_t id(int x, int y, int z) const { return ((size_t)z * n[1] + y) * n[0] + x; }
+    void at(Vec3 p, int* k) const { const Vec3 q = (p - lo) / cell; for (int i = 0; i < 3; i++) k[i] = mclamp((int)(q[i] + 0.5f), 0, n[i] - 1); }      // 最近的一格
+    void fall(const std::vector<f32>& a, int R, f32 dark);                    // a：每一格有多少擋光的面積 → v：剩多少光，再除以周圍 R 格的平均（0：不除）
     f32 get(Vec3 p) const;
 private:
     void cast(const std::vector<Vec4>& p, const Box3& bb, f32 least, f32 most, f32 R, f32 dark);      // p：位置、擋光的面積；格子至少多大、最多幾格；和周圍 R 公尺比；周圍暗到剩 dark 以下的當作剩 dark

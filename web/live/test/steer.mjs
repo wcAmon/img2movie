@@ -6,6 +6,8 @@ const wasm = fs.readFileSync(process.env.WASM || fileURLToPath(new URL("../engin
 const some = { getExtension: (n) => n === "WEBGL_provoking_vertex" ? null : ({}), getParameter: () => 16384, checkFramebufferStatus: () => 0x8cd5, getProgramParameter: () => true, getShaderParameter: () => true, getUniformBlockIndex: () => 0, getUniformLocation: () => ({}), clientWaitSync: () => 0x911a, getShaderInfoLog: () => "", getProgramInfoLog: () => "" };      // 假的 WebGL：什麼都不畫，問什麼都說好了
 const gl = new Proxy(some, { get: (o, k) => k in o ? o[k] : k in K ? K[k] : /^(create|fence)/.test(k) ? () => ({}) : /^[A-Z0-9_]+$/.test(k) ? 1 : () => {} }), canvas = { getContext: () => gl }, warn = console.warn; globalThis.window = globalThis; globalThis.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 0); console.warn = (e) => { if (!/Worker/.test(String(e))) warn(e); };      // Node 沒有網頁的背景執行緒，引擎會改在原地解壓
 const { boot } = await import("../engine.mjs"), WALK = 1, FLY = 2, ORBIT = 3, FORTH = 1, UP = 16, DOWN = 32, FAST = 64, FX = 0, FY = 1, FZ = 2, YAW = 9, PITCH = 10, DIST = 11, TURN = 12, PULL = 17;      // engine/web/player.h 的 GO_、HK_ 和 Me 的次序
+// 訪客站過的地方。STAND：從第幾秒開始播、站在哪裡、看幾秒，什麼鍵都不按。FOYER：影片停在門關著的那一秒，從門裡面的這幾個位置往外推（電影院的兩扇門只有左邊那扇會開）
+const STAND = { ruins: [[17.5, 2.2, -1.2, 13], [17.5, 2, -1.8, 13]], street: [[0, 0.27, -3, 8], [0, 0.5, -3, 8], [0, -5.2, -9.2, 6], [0, -10.8, -23.9, 7], [0, -10, -23.7, 7]] }, FOYER = { cinema: [2, -0.68, -0.3, -0.05, 0.32, 0.7], restaurant: [2, -0.35, 0.15, 0.53] };
 let bad = 0; for (const file of files) {
   const b = fs.readFileSync(file), n = b.readUInt32LE(4), A = JSON.parse(b.subarray(8, 8 + n)), where = new Map(), wrong = new Set(), no = (s) => wrong.add(s); let at = 8 + n; for (const [h, size] of A.pieces) { where.set(h, [at, size]); at += size; }
   const { X, P, M, done } = await boot(canvas, { files: { engine: () => wasm }, from: { list: async () => typeof A.list === "string" ? JSON.parse(A.list) : A.list, piece: async (p) => { const [o, size] = where.get(p[3]); return b.buffer.slice(b.byteOffset + o, b.byteOffset + o + size); } } }); await done;
@@ -18,6 +20,16 @@ let bad = 0; for (const file of files) {
     hold(FORTH, 150, () => { const m = me(), c = eye(); if (![...m, ...c].every(Number.isFinite)) no("走路的數字壞掉"); step = Math.max(step, Math.hypot(m[FX] - last[FX], m[FZ] - last[FZ])); bob = Math.max(bob, Math.abs(c[1] - y)); if (c[1] - m[FY] < 0.9 || c[1] - m[FY] > 2.3) no(`眼睛離腳 ${(c[1] - m[FY]).toFixed(2)} 公尺`); last = m; y = c[1]; });
     X.key(FAST, 0); const m = me(); far = Math.max(far, Math.hypot(m[FX] - from[FX], m[FZ] - from[FZ])); X.look(380, 0, 1); run(6);
   } if (far < 1) no("四面八方都走不動"); if (step > 0.13) no(`走路時一格跳了 ${step.toFixed(2)} 公尺`); if (bob > 0.15) no(`走路時眼睛一格上下跳了 ${bob.toFixed(2)} 公尺`);
+
+  // 站著不動，看他們走過來（並肩的兩個人、牽著馬的人、馬車）：往旁邊讓開一步，不會一路被推著倒退，身體不會穿過鏡頭，視線也不會被轉動。關在門廳裡：站在哪裡往外推，碰到門以後一秒多就出得去；從外面推照樣擋住
+  const put = (x, z, yaw, t) => { X.play(0); X.seek(t); X.go(0); run(2); X.go(WALK); run(2); const m = new Float64Array(X.memory.buffer, X.me(), 21); m[FX] = x; m[FZ] = z; m[6] = m[8] = m[PITCH] = 0; m[YAW] = yaw; run(1); }, body = M.actors ? M.actors.map((a) => a.make === "human" || a.make === "horse" || /車$/.test(a.id || "")) : [], told = [];
+  for (const [t0, x, z, sec] of STAND[A.id] || []) {
+    put(x, z, 0.6, t0); const from = me(); let last = from, hop = 0, a = -1, b = 0, inside = 0; X.play(1); run(sec * 60, (i) => { const m = me(), d = Math.hypot(m[FX] - last[FX], m[FZ] - last[FZ]); hop = Math.max(hop, d); if (d > 1e-3) { if (a < 0) a = i; b = i; } last = m; const w = X.inside ? X.inside() : 0; if (body.some((is, k) => is && Math.floor(w / 2 ** k) % 2)) inside++; }); X.play(0);
+    const away = Math.hypot(last[FX] - from[FX], last[FZ] - from[FZ]); told.push(`(${x}, ${z}) 讓了 ${away.toFixed(2)} 公尺、${a < 0 ? 0 : ((b - a + 1) / 60).toFixed(1)} 秒`); if (a < 0) no(`站在 (${x}, ${z})：沒有人走過來，場景改了？`); if (away > 1.5) no(`站在 (${x}, ${z}) 不動，被推了 ${away.toFixed(1)} 公尺`); if (hop > 0.09) no(`站在 (${x}, ${z})：一格被推了 ${hop.toFixed(2)} 公尺`); if (inside) no(`站在 (${x}, ${z})：身體穿過鏡頭 ${inside} 格`); if (last[YAW] !== from[YAW]) no("視線被轉動了");
+  }
+  if (FOYER[A.id]) { const [t0, ...xs] = FOYER[A.id], took = []; for (const x of xs) {
+    put(x, -1.65, Math.PI, t0); let touch = -1, out = -1, last = me()[FZ]; X.key(FORTH, 1); run(360, (i) => { const z = me()[FZ]; if (touch < 0 && i > 15 && z - last < 0.005) touch = i; if (out < 0 && z > 0.35) out = i; last = z; }); X.key(FORTH, 0); run(5); const s = (out - touch) / 60; took.push(out < 0 ? "出不去" : s.toFixed(1)); if (out < 0) no(`門廳裡站在 x = ${x} 往外推，六秒還出不去`); else if (s > 1.7) no(`門廳裡站在 x = ${x}，推了 ${s.toFixed(1)} 秒才出去`);
+    put(x, 1.98, 0, t0); X.key(FORTH, 1); run(300); X.key(FORTH, 0); run(5); if (me()[FZ] < 0.1) no(`從外面（x = ${x}）推關著的門，走進去了`); } told.push(`門廳裡往外推，${took.join("、")} 秒出去`); }
 
   // 平平地往前飛一秒：要往看的方向走，高度不變；再上升、下降到地面
   X.play(0); X.go(0); run(2); X.go(FLY); run(2); new Float64Array(X.memory.buffer, X.me(), 21)[PITCH] = 0; run(1); const a = eye(), yaw = me()[YAW]; hold(FORTH, 60); const c = eye(); hold(UP, 40); const u = eye(); hold(DOWN, 600); const d = eye(), dx = c[0] - a[0], dz = c[2] - a[2], went = Math.hypot(dx, dz);
@@ -37,5 +49,5 @@ let bad = 0; for (const file of files) {
     spot(1, 9); track(150, -7); for (const deg of [-135, 45]) { spot(M.seconds - 0.3, 14, deg * Math.PI / 180); X.play(1); track(45); }
   } if (slid > 0.55) no(`拉遠了繞著看，鏡頭一格跳了 ${slid.toFixed(2)} 公尺`);
 
-  if (wrong.size) bad++; console.log(`${wrong.size ? "✗" : "✓"} ${A.title || A.id}：走最遠 ${far.toFixed(1)} 公尺，一格最多 ${step.toFixed(3)}，眼睛一格最多上下 ${bob.toFixed(3)}；飛一秒 ${went.toFixed(1)}，上升到 ${u[1].toFixed(1)}，下降到 ${d[1].toFixed(2)}${folk ? `；${folk} 個人，拖一圈多最少轉 ${turned.toFixed(0)} 度，遠近高低一格最多變 ${jump.toFixed(2)} 公尺，人的大小一格最多變 ${((Math.exp(zoom) - 1) * 100).toFixed(0)}%，拉到 9、14 公尺一格最多移 ${slid.toFixed(2)}、最近 ${close.toFixed(1)}` : ""}${wrong.size ? "　" + [...wrong].join("；") : ""}`);
+  if (wrong.size) bad++; console.log(`${wrong.size ? "✗" : "✓"} ${A.title || A.id}：走最遠 ${far.toFixed(1)} 公尺，一格最多 ${step.toFixed(3)}，眼睛一格最多上下 ${bob.toFixed(3)}；飛一秒 ${went.toFixed(1)}，上升到 ${u[1].toFixed(1)}，下降到 ${d[1].toFixed(2)}${folk ? `；${folk} 個人，拖一圈多最少轉 ${turned.toFixed(0)} 度，遠近高低一格最多變 ${jump.toFixed(2)} 公尺，人的大小一格最多變 ${((Math.exp(zoom) - 1) * 100).toFixed(0)}%，拉到 9、14 公尺一格最多移 ${slid.toFixed(2)}、最近 ${close.toFixed(1)}` : ""}${told.length ? "；" + told.join("；") : ""}${wrong.size ? "　" + [...wrong].join("；") : ""}`);
 } console.log(bad ? `${bad} 個場景有問題` : "✓ 全部通過"); process.exit(bad ? 1 : 0);
