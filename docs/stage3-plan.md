@@ -466,7 +466,7 @@
 
 ## 還沒確認的
 
-- Linux 上的編譯（這台 Mac 沒有 Linux 的編譯環境，另一台電腦這段時間不能用）。
+- x86-64 的 Linux，和 AMD、Intel 的顯示卡。arm64 的 Ubuntu 24.04（g++ 13、NVIDIA GB10）2026-12-28 補測過：編譯、321 項測試、打包、匯出網站都通過，找到並修好四個只有 Linux 才有的錯。
 - 別種 Mac（M1、M2）和 macOS 15 的出圖。
 - 真的手機。Chromium 和 WebKit 模擬的手機大小都試過。
 - 網站的 systemd、Caddy、nginx、tailscale 設定範例，只檢查過寫法，沒有真的架在那些環境。
