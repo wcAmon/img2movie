@@ -32,9 +32,11 @@ template <class R> static std::vector<std::vector<std::vector<u32>>> layers(cons
 }
 // 葉子之間互相遮多少：把葉子的面積攤進格子，沿 14 個方向一路走過去看剩多少光。只留「比周圍四十公分的空間暗多少」，更大範圍的明暗由烘好的光點負責
 LeafShade::LeafShade(const std::vector<LeafRec>& L, const Box3& bb) {
-    if (L.size() < 40) return;
-    const f32 pad = 0.5f; lo = bb.lo - Vec3(pad); const Vec3 e = bb.hi - bb.lo + Vec3(2 * pad); cell = mmax(0.06f, cbrtf(e.x * e.y * e.z / 150000)); for (int i = 0; i < 3; i++) n[i] = (int)ceilf(e[i] / cell) + 1; const size_t N = (size_t)n[0] * n[1] * n[2]; std::vector<f32> a(N, 0), s(N, 0), T(N), E[2]; f32 ws = 0;
-    for (auto& l : L) { const Vec3 q = (l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0)) - lo) / cell; a[id(mclamp((int)(q.x + 0.5f), 0, n[0] - 1), mclamp((int)(q.y + 0.5f), 0, n[1] - 1), mclamp((int)(q.z + 0.5f), 0, n[2] - 1))] += l.L * l.W * 0.3f; }      // 投影面積：葉形約佔方框六成、方向平均再打對折
+    if (L.size() < 40) return; std::vector<Vec4> p; p.reserve(L.size()); for (auto& l : L) { const Vec3 q = l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0)); p.push_back(Vec4(q.x, q.y, q.z, l.L * l.W * 0.3f)); } cast(p, bb, 0.06f, 150000, 0.4f, 1e-3f);      // 投影面積：葉形約佔方框六成、方向平均再打對折
+}
+void LeafShade::cast(const std::vector<Vec4>& P, const Box3& bb, f32 least, f32 most, f32 far, f32 dark) {
+    const f32 pad = far + 0.1f; lo = bb.lo - Vec3(pad); const Vec3 e = bb.hi - bb.lo + Vec3(2 * pad); cell = mmax(least, cbrtf(e.x * e.y * e.z / most)); for (int i = 0; i < 3; i++) n[i] = (int)ceilf(e[i] / cell) + 1; const size_t N = (size_t)n[0] * n[1] * n[2]; std::vector<f32> a(N, 0), s(N, 0), T(N), E[2]; f32 ws = 0;
+    for (auto& l : P) { const Vec3 q = (l.xyz() - lo) / cell; a[id(mclamp((int)(q.x + 0.5f), 0, n[0] - 1), mclamp((int)(q.y + 0.5f), 0, n[1] - 1), mclamp((int)(q.z + 0.5f), 0, n[2] - 1))] += l.w; }
     const f32 st[2] = {cell, cell * 1.7320508f}; for (int k = 0; k < 2; k++) { E[k].resize(N); for (size_t i = 0; i < N; i++) E[k][i] = a[i] > 0 ? expf(-a[i] / (cell * cell * cell) * st[k] * 0.5f) : 1; }      // 走半格剩多少光
     for (int d = 0; d < 27; d++) {
         const int dx = d % 3 - 1, dy = (d / 3) % 3 - 1, dz = d / 9 - 1, m = abs(dx) + abs(dy) + abs(dz); if (m == 0 || m == 2) continue;      // 面 6 個、角 8 個
@@ -45,7 +47,7 @@ LeafShade::LeafShade(const std::vector<LeafRec>& L, const Box3& bb) {
         }
     }
     for (f32& x : s) x /= ws;
-    std::vector<f32> q = s; const int R = mmax(1, (int)(0.4f / cell)); for (int ax = 0; ax < 3; ax++) blur(q, ax, R); v.resize(N); for (size_t i = 0; i < N; i++) v[i] = s[i] / mmax(1e-3f, q[i]);
+    std::vector<f32> q = s; const int R = mmax(1, (int)(far / cell)); for (int ax = 0; ax < 3; ax++) blur(q, ax, R); v.resize(N); for (size_t i = 0; i < N; i++) v[i] = s[i] / mmax(dark, q[i]);
 }
 f32 LeafShade::get(Vec3 p) const {
     if (v.empty()) return 1;
@@ -152,10 +154,24 @@ void LiveScene::finish() {
     for (u32 a = 0; a < items.size();) { u32 e = a + 1; if (items[a].r <= 1.5f) while (e < items.size() && e - a < 16) e++; Box3 c; f32 big = 0; for (u32 i = a; i < e; i++) { c.add(items[i].c); big = mmax(big, items[i].r); } LiveGroup g{c.center(), 0, a, e - a, big, 0}; for (u32 i = a; i < e; i++) g.r = mmax(g.r, dist(items[i].c, g.c) + items[i].r); groups.push_back(g); a = e; }
 }
 
-void liveBuild(const LiveSrc& src, LiveScene& S) {
+// 全場景的葉子一起算。LeafShade 只看自己那一棵：矮樹種成一排、樹叢靠在一起的地方，真的是最暗的，卻和外面一樣亮。格子半公尺就夠，只留「比周圍一公尺半暗多少」，更大範圍的明暗光點量到了。
+// 只會變暗、不會變亮：看得到的大多是最外面那一層，光點的校正（cal）已經讓它們差不多準了；試過讓平均不變（裡面暗下去多少，外面就亮起來多少），遺跡影片鏡頭裡的樹叢反而太亮
+static void leafField(const LiveSrc& src, LiveScene& S) {
+    std::vector<std::vector<Vec4>> blob(src.models.size()); std::vector<f32> big(src.models.size(), 0); size_t all = 0; for (auto& t : S.items) big[t.model] = mmax(big[t.model], t.s);
+    for (size_t m = 0; m < blob.size(); m++) {                                // 同一種的葉子先併成二十五公分一團：幾萬片只剩幾百團，每一棵照著擺
+        const auto& L = src.models[m].f.leaf; if (L.empty() || !(big[m] > 0)) continue; const f32 k = big[m] * 4; std::vector<std::pair<u64, u32>> o; o.reserve(L.size()); auto g = [&](f32 x) { return (u64)((i64)floorf(x * k) + (1 << 20)) & 0x1fffff; };
+        for (u32 i = 0; i < L.size(); i++) o.push_back({g(L[i].p.x) | g(L[i].p.y) << 21 | g(L[i].p.z) << 42, i}); std::sort(o.begin(), o.end());
+        for (size_t i = 0; i < o.size();) { Vec3 c(0); f32 w = 0; const u64 at = o[i].first; for (; i < o.size() && o[i].first == at; i++) { const LeafRec& l = L[o[i].second]; const f32 a = mmax(1e-9f, l.L * l.W * 0.3f); c += (l.p + rot(l.q, Vec3(0, l.L * 0.5f, 0))) * a; w += a; } c = c / w; blob[m].push_back(Vec4(c.x, c.y, c.z, w)); }
+    }
+    auto put = [](const LiveItem& t, const Vec4& b) { const f32* m = t.m; return Vec3(m[0] * b.x + m[1] * b.y + m[2] * b.z + m[3], m[4] * b.x + m[5] * b.y + m[6] * b.z + m[7], m[8] * b.x + m[9] * b.y + m[10] * b.z + m[11]); };
+    for (auto& t : S.items) all += blob[t.model].size(); if (all < 40) return; std::vector<Vec4> p; p.reserve(all); Box3 bb; for (auto& t : S.items) for (auto& b : blob[t.model]) { const Vec3 q = put(t, b); p.push_back(Vec4(q.x, q.y, q.z, b.w * t.s * t.s)); bb.add(q); }
+    const LeafShade F(p, bb, 0.5f, 1e6f, 1.5f, 0.02f); LeafField& o = S.field; o.lo = F.lo; o.cell = F.cell; for (int i = 0; i < 3; i++) o.n[i] = F.n[i]; o.v.resize(F.v.size()); for (size_t i = 0; i < o.v.size(); i++) o.v[i] = (u8)(sqrtf(mmin(1.0f, F.v[i])) * 255 + 0.5f);      // 存根號：暗的地方分得細
+}
+
+void liveBuild(const LiveSrc& src, LiveScene& S, bool all) {
     std::vector<u32> base, id; for (auto& m : src.models) { base.push_back((u32)S.vtx.size() / LIVE_VTX); std::vector<u32> g; for (size_t k = 0; k < m.kinds.size(); k++) { static const f32 none[24] = {}; g.push_back(liveGroup(m.kinds[k], (m.mat + k + 1) * 24 <= src.mats.size() ? &src.mats[(m.mat + k) * 24] : none)); } id.push_back(S.add(m.f, &m.solid, m.limb, m.flat, m.kinds, g, m.limbs, m.mat, m.back)); }
     for (auto& t : src.items) S.place(t.xf, id[t.model], t.tint, t.seed, t.wind, t.light == LIVE_DARK ? LIVE_DARK : t.light - base[t.model], t.mask, t.cal);
-    S.finish();
+    S.finish(); if (all) leafField(src, S);
 }
 std::vector<LiveItemRec> LiveScene::itemRecs() const {
     std::vector<LiveItemRec> o(items.size()); for (size_t i = 0; i < items.size(); i++) { const LiveItem& a = items[i]; memcpy(o[i].m, a.m, 48); o[i].tint = a.tint; o[i].seed = a.seed; o[i].wind = a.wind; o[i].kind = models[a.model].wind | (u32)mclamp(a.cal * 100 + 0.5f, 1.0f, 255.0f) << 8; } return o;

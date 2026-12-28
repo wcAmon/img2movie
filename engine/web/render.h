@@ -28,9 +28,9 @@ struct Renderer {
     bool answer(int* who, f64* z);                                            // 每一格叫一次（停下來不畫的時候也要叫）；有答案才回 true。z < 0：天空
     int scr[2] = {0, 0};                                                      // 畫布多大（瀏覽器說的）
 private:
-    struct Frame { f32 VP[16], prev[16], inv[16], sunVP[16], cam[4], eye[4], sun[4], sunE[4], avg[4], fogA[4], fogB[4], fogC[4], res[4], misc[4], jit[4], shadow[4], sh[36], vol[28], castVP[16], cast[4], room[4], env[16], skyX[4]; } D_ = {}; Ubo U_;
+    struct Frame { f32 VP[16], prev[16], inv[16], sunVP[16], cam[4], eye[4], sun[4], sunE[4], avg[4], fogA[4], fogB[4], fogC[4], res[4], misc[4], jit[4], shadow[4], sh[36], vol[36], castVP[16], cast[4], room[4], env[16], skyX[4]; } D_ = {}; Ubo U_;
     struct LampRow { f32 at[4], power[4], dir[4], map[4]; }; struct Lights { LampRow lamp[16]; f32 cast[2][16], n[4], range[2][4]; u32 open[16][64]; } L_ = {}; Ubo LU_;
-    static_assert(sizeof(Frame) == (16 * 4 + 4 * 28 + 24 + 20) * 4 && sizeof(Lights) == 1200 + 16 * 256);
+    static_assert(sizeof(Frame) == (16 * 4 + 4 * 30 + 24 + 20) * 4 && sizeof(Lights) == 1200 + 16 * 256);
     Uses uses_; Kit gbuf_, shadowKit_; Prog *solidS_ = nullptr, *castK_[32] = {}, *castZ_[32] = {}, *lining_ = nullptr, *castS_ = nullptr, *slabP_ = nullptr, *fillP_ = nullptr, *underP_ = nullptr, *glowP_ = nullptr, *hairPt_ = nullptr, *hair_ = nullptr, *hairS_ = nullptr, *veilP_ = nullptr, *who_ = nullptr; struct Comb { Fbo f; Tex x, z; struct { u32 b = 0, sync = 0; } ring[8]; std::vector<u32> hit; std::vector<u8> px; int at = 0, got = 0; } comb_;
     Prog *ao_, *far_, *fog_, *light_, *taa_, *acc_, *dofa_, *doft_, *dofg_, *dofu_, *down_, *up_, *post_, *probe_, *env_ = nullptr; struct Glass { Prog *tint = nullptr, *add = nullptr, *solid = nullptr, *back = nullptr; } still_, moving_; Defs defs_;
     // 太陽和場景

@@ -28,7 +28,9 @@ static_assert(sizeof(LiveItemRec) == 64);
 struct LiveGroup { Vec3 c; f32 r; u32 first, n; f32 big; u32 pad; };          // 靠在一起的十幾件，一起先檢查一次
 struct LiveRec { u32 w[4]; };                                                 // 顯示卡讀的一筆
 
+struct LeafField { Vec3 lo; f32 cell = 1; int n[3] = {1, 1, 1}; std::vector<u8> v{255}; };      // 全場景的葉子一起算的遮蔽（leafField）：格子的角落、一格多大、幾格；(v / 255)² 是剩幾成
 struct LiveScene {
+    LeafField field;
     std::vector<LiveRec> leaf, stem, blade, fuzz;
     std::vector<u32> vtx, idx;                                                // 固定網格：每個頂點 LIVE_VTX 個 u32
     std::vector<Vec4> limb; std::vector<f32> style;                           // 枝的支點與風；葉子的樣式（一筆 8 個數）
@@ -42,15 +44,17 @@ struct LiveScene {
 const u32 LIVE_VTX = 5;                                                       // x|y、z|枝、法線、顏色、槽|苔|縫|乾
 const f32 LIVE_STEP = 1.0f / 2048;                                            // 位置的一格（公尺）
 
-void liveBuild(const LiveSrc& src, LiveScene& out);                           // 內容 → 分好叢的清單
+void liveBuild(const LiveSrc& src, LiveScene& out, bool all = true);          // 內容 → 分好叢的清單。all：連 LeafField 也算（最大的場景六十毫秒）
 
 // 葉子之間互相遮多少（0 位元組：載入時算）：某個位置比周圍四十公分的空間暗多少
 struct LeafShade {
     Vec3 lo; int n[3] = {1, 1, 1}; f32 cell = 1; std::vector<f32> v;
     LeafShade(const std::vector<LeafRec>& L, const Box3& bb);
+    LeafShade(const std::vector<Vec4>& p, const Box3& bb, f32 least, f32 most, f32 R, f32 dark) { cast(p, bb, least, most, R, dark); }
     size_t id(int x, int y, int z) const { return ((size_t)z * n[1] + y) * n[0] + x; }
     f32 get(Vec3 p) const;
 private:
+    void cast(const std::vector<Vec4>& p, const Box3& bb, f32 least, f32 most, f32 R, f32 dark);      // p：位置、擋光的面積；格子至少多大、最多幾格；和周圍 R 公尺比；周圍暗到剩 dark 以下的當作剩 dark
     void blur(std::vector<f32>& a, int ax, int R) const;
 };
 
